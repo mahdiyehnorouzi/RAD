@@ -15,8 +15,9 @@ import {
 import { CartProvider } from "@/features/cart";
 import { LocaleProvider } from "@/components/i18n";
 import { CommerceProvider } from "@/components/commerce";
-import { CatalogIndexProvider } from "@/components/catalog";
+import { CatalogIndexProvider, CategoriesProvider } from "@/components/catalog";
 import { getCatalogIndex } from "@/lib/catalog/get-catalog-works";
+import { getCategories } from "@/lib/catalog/get-categories";
 import { recover } from "@/lib/log";
 import { ProductOverlayGate } from "@/features/product-detail/transition/product-overlay-gate";
 import { AppNavigationTracker } from "@/features/navigation/app-navigation-tracker";
@@ -125,6 +126,9 @@ export default async function RootLayout({
   const catalogIndex = await getCatalogIndex().catch(
     recover("layout catalog index", []),
   );
+  const categories = await getCategories().catch(
+    recover("layout categories", []),
+  );
   const gaMeasurementId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
   const gaEnabled = Boolean(
     gaMeasurementId && /^G-[A-Z0-9]+$/i.test(gaMeasurementId),
@@ -167,34 +171,36 @@ export default async function RootLayout({
         />
         <LocaleProvider locale={locale}>
           <CatalogIndexProvider entries={catalogIndex}>
-            <CommerceProvider>
-              <CartProvider>
-                {gaEnabled && gaMeasurementId ? (
-                  <GoogleAnalytics measurementId={gaMeasurementId} />
-                ) : null}
-                <RouteScrollReset />
-                <AppNavigationTracker />
-                {/* Rendered first (own in-flow banner when the catalog
-                    fell back to demo data) so its `position: sticky` sits
-                    at the true top of the page, ahead of everything else,
-                    rather than wherever it happened to mount in the tree. */}
-                {process.env.NODE_ENV === "development" ? (
-                  <DevDataBadge />
-                ) : null}
-                <Header />
-                {/* <PwaRegistrar /> */}
-                <RouteTrail />
-                <main>{children}</main>
-                <Footer />
-                {/* Mounted once, globally: the card -> PDP expandable-card
-                    overlay. Inert until a ProductCardStage click opens it —
-                    the route underneath stays mounted the whole time. The
-                    gate defers the overlay's own chunk (motion + the full
-                    ProductDetail tree) off every page's critical path —
-                    see product-overlay-gate.tsx. */}
-                <ProductOverlayGate />
-              </CartProvider>
-            </CommerceProvider>
+            <CategoriesProvider categories={categories}>
+              <CommerceProvider>
+                <CartProvider>
+                  {gaEnabled && gaMeasurementId ? (
+                    <GoogleAnalytics measurementId={gaMeasurementId} />
+                  ) : null}
+                  <RouteScrollReset />
+                  <AppNavigationTracker />
+                  {/* Rendered first (own in-flow banner when the catalog
+                      fell back to demo data) so its `position: sticky` sits
+                      at the true top of the page, ahead of everything else,
+                      rather than wherever it happened to mount in the tree. */}
+                  {process.env.NODE_ENV === "development" ? (
+                    <DevDataBadge />
+                  ) : null}
+                  <Header />
+                  {/* <PwaRegistrar /> */}
+                  <RouteTrail />
+                  <main>{children}</main>
+                  <Footer />
+                  {/* Mounted once, globally: the card -> PDP expandable-card
+                      overlay. Inert until a ProductCardStage click opens it —
+                      the route underneath stays mounted the whole time. The
+                      gate defers the overlay's own chunk (motion + the full
+                      ProductDetail tree) off every page's critical path —
+                      see product-overlay-gate.tsx. */}
+                  <ProductOverlayGate />
+                </CartProvider>
+              </CommerceProvider>
+            </CategoriesProvider>
           </CatalogIndexProvider>
         </LocaleProvider>
       </body>

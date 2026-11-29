@@ -1,4 +1,9 @@
-import type { Locale, Product, ProductVisual } from "@rad/types";
+import type {
+  Locale,
+  Product,
+  ProductVisual,
+  PublicCategory,
+} from "@rad/types";
 import { visualForCategory } from "@rad/types";
 import type { ArtworkCategory } from "@/types/artwork";
 
@@ -20,12 +25,15 @@ const budgetField = {
   },
 };
 
+/**
+ * Visual presentation and filter-field configuration, keyed by category
+ * slug — not a category registry. A category not listed here still works
+ * (no extra filter fields, a generic preview); see `artworkCategoryById`.
+ */
 export const artworkCategories: ArtworkCategory[] = [
   {
     id: "ceramics",
     visual: "vessel",
-    label: { fa: "سفال و سرامیک", en: "Ceramics" },
-    shortLabel: { fa: "سرامیک", en: "Ceramics" },
     preview: { color: "#9f4030", accent: "#ead9bd" },
     fields: [
       {
@@ -48,8 +56,6 @@ export const artworkCategories: ArtworkCategory[] = [
   {
     id: "painting",
     visual: "painting",
-    label: { fa: "نقاشی", en: "Painting" },
-    shortLabel: { fa: "نقاشی", en: "Painting" },
     preview: { color: "#31534a", accent: "#d87855" },
     fields: [
       {
@@ -75,8 +81,6 @@ export const artworkCategories: ArtworkCategory[] = [
   {
     id: "textile",
     visual: "textile",
-    label: { fa: "پارچه و بافت", en: "Textile & fibre" },
-    shortLabel: { fa: "پارچه", en: "Textile" },
     preview: { color: "#b86449", accent: "#e9d7b9" },
     fields: [
       {
@@ -102,8 +106,6 @@ export const artworkCategories: ArtworkCategory[] = [
   {
     id: "woodwork",
     visual: "wood",
-    label: { fa: "آثار چوبی", en: "Woodwork" },
-    shortLabel: { fa: "چوب", en: "Wood" },
     preview: { color: "#76523b", accent: "#d3ad7f" },
     fields: [
       {
@@ -129,8 +131,6 @@ export const artworkCategories: ArtworkCategory[] = [
   {
     id: "sculpture",
     visual: "sculpture",
-    label: { fa: "مجسمه و آبجکت", en: "Sculpture & objects" },
-    shortLabel: { fa: "مجسمه", en: "Sculpture" },
     preview: { color: "#4a5039", accent: "#d8c4a0" },
     fields: [
       {
@@ -156,8 +156,6 @@ export const artworkCategories: ArtworkCategory[] = [
   {
     id: "jewelry",
     visual: "jewelry",
-    label: { fa: "زیورآلات هنری", en: "Art jewellery" },
-    shortLabel: { fa: "زیورآلات", en: "Jewellery" },
     preview: { color: "#b78945", accent: "#22483d" },
     fields: [
       {
@@ -190,8 +188,6 @@ export const artworkCategories: ArtworkCategory[] = [
   {
     id: "print",
     visual: "print",
-    label: { fa: "چاپ دستی و تصویر", en: "Print & illustration" },
-    shortLabel: { fa: "چاپ دستی", en: "Print" },
     preview: { color: "#243e35", accent: "#b34b37" },
     fields: [
       {
@@ -216,15 +212,19 @@ export const artworkCategories: ArtworkCategory[] = [
   },
 ];
 
-const extraLabels: Record<string, { fa: string; en: string }> = {
-  vases: { fa: "گلدان", en: "Vases" },
-  tableware: { fa: "ظروف", en: "Tableware" },
-};
-
-export function categoryLabel(category: string, locale: Locale) {
-  const match = artworkCategories.find((item) => item.id === category);
-  if (match) return match.label[locale];
-  return extraLabels[category]?.[locale] ?? category;
+/** A root or child category's name in `locale`, by slug; the slug itself when unknown (legacy data). */
+export function categoryLabelFrom(
+  categories: PublicCategory[],
+  slug: string,
+  locale: Locale,
+) {
+  if (!slug) return "";
+  const root = categories.find((category) => category.slug === slug);
+  if (root) return root.name[locale];
+  const child = categories
+    .flatMap((category) => category.children)
+    .find((candidate) => candidate.slug === slug);
+  return child ? child.name[locale] : slug;
 }
 
 export function artworkVisual(
@@ -233,8 +233,10 @@ export function artworkVisual(
   return product.visual ?? visualForCategory(product.category);
 }
 
+/** This category's visual/filter configuration, or `undefined` when it has none (a category created in Admin with no entry above). */
 export function artworkCategoryById(id: string) {
-  return (
-    artworkCategories.find((item) => item.id === id) ?? artworkCategories[0]
-  );
+  return artworkCategories.find((item) => item.id === id);
 }
+
+/** Generic preview used for a category with no configured entry. */
+export const defaultCategoryPreview = { color: "#73766d", accent: "#ddd2bb" };

@@ -5,7 +5,8 @@ import type { Product } from "@rad/types";
 import { useLocale } from "@/components/i18n";
 import { ProductMedia } from "@/components/product/listing";
 import { ArtworkVisual } from "@/components/product/artwork-visual";
-import { artworkCategories } from "@/lib/catalog/artwork";
+import { artworkCategoryById } from "@/lib/catalog/artwork";
+import { useCategories } from "../categories-provider";
 import { categoryChipLabels } from "../const";
 
 /** The work that stands for a category: something still for sale, else anything shown. */
@@ -16,27 +17,27 @@ function representative(products: Product[], category?: string) {
   return pool.find((product) => product.status === "available") ?? pool[0];
 }
 
-export function CatalogCategories({
-  products,
+/** The work that stands for a subcategory, the same way {@link representative} picks one for a category. */
+function representativeSubcategory(products: Product[], subcategory: string) {
+  const pool = products.filter(
+    (product) => product.subcategory === subcategory,
+  );
+  return pool.find((product) => product.status === "available") ?? pool[0];
+}
+
+function ChipRail({
+  ariaLabel,
+  chips,
   active,
   onSelect,
 }: {
-  products: Product[];
+  ariaLabel: string;
+  chips: { id: string; label: string; work?: Product; preview?: boolean }[];
   active: string;
-  onSelect: (category: string) => void;
+  onSelect: (id: string) => void;
 }) {
-  const { t, locale } = useLocale();
   const railRef = useRef<HTMLDivElement>(null);
   const [overflowing, setOverflowing] = useState(false);
-  const chips = [
-    { id: "all", label: t("filterAll"), work: representative(products) },
-    ...artworkCategories.map((category) => ({
-      id: category.id,
-      label: (categoryChipLabels[category.id] ?? category.shortLabel)[locale],
-      work: representative(products, category.id),
-      preview: category,
-    })),
-  ];
 
   useEffect(() => {
     const node = railRef.current;
@@ -54,10 +55,11 @@ export function CatalogCategories({
         ref={railRef}
         className="plp-chip-rail"
         role="group"
-        aria-label={t("filterCategoriesAria")}
+        aria-label={ariaLabel}
       >
         {chips.map((chip) => {
           const selected = active === chip.id;
+          const preview = chip.preview ? artworkCategoryById(chip.id) : null;
           return (
             <button
               type="button"
@@ -73,11 +75,11 @@ export function CatalogCategories({
                     showStatusBadge={false}
                     sizes="45px"
                   />
-                ) : "preview" in chip && chip.preview ? (
+                ) : preview ? (
                   <ArtworkVisual
-                    visual={chip.preview.visual}
-                    color={chip.preview.preview.color}
-                    accent={chip.preview.preview.accent}
+                    visual={preview.visual}
+                    color={preview.preview.color}
+                    accent={preview.preview.accent}
                   />
                 ) : null}
               </span>
@@ -87,5 +89,58 @@ export function CatalogCategories({
         })}
       </div>
     </div>
+  );
+}
+
+export function CatalogCategories({
+  products,
+  active,
+  activeSubcategory,
+  onSelect,
+  onSelectSubcategory,
+}: {
+  products: Product[];
+  active: string;
+  activeSubcategory: string;
+  onSelect: (category: string) => void;
+  onSelectSubcategory: (subcategory: string) => void;
+}) {
+  const { t, locale } = useLocale();
+  const { categories, subcategoriesOf } = useCategories();
+  const chips = [
+    { id: "all", label: t("filterAll"), work: representative(products) },
+    ...categories.map((category) => ({
+      id: category.slug,
+      label: (categoryChipLabels[category.slug] ?? category.name)[locale],
+      work: representative(products, category.slug),
+      preview: true,
+    })),
+  ];
+  const subcategories = subcategoriesOf(active === "all" ? null : active);
+
+  return (
+    <>
+      <ChipRail
+        ariaLabel={t("filterCategoriesAria")}
+        chips={chips}
+        active={active}
+        onSelect={onSelect}
+      />
+      {subcategories.length ? (
+        <ChipRail
+          ariaLabel={t("filterSubcategoriesAria")}
+          chips={[
+            { id: "all", label: t("filterAll") },
+            ...subcategories.map((subcategory) => ({
+              id: subcategory.slug,
+              label: subcategory.name[locale],
+              work: representativeSubcategory(products, subcategory.slug),
+            })),
+          ]}
+          active={activeSubcategory}
+          onSelect={onSelectSubcategory}
+        />
+      ) : null}
+    </>
   );
 }

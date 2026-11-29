@@ -3,7 +3,11 @@ import { useState } from "react";
 import Image, { type ImageLoaderProps } from "next/image";
 import type { Product } from "@rad/types";
 import { useLocale } from "@/components/i18n";
-import { artworkVisual, artworkCategoryById } from "@/lib/catalog/artwork";
+import {
+  artworkVisual,
+  artworkCategoryById,
+  defaultCategoryPreview,
+} from "@/lib/catalog/artwork";
 import {
   isFileProductImage,
   productPhotoSrc,
@@ -127,7 +131,8 @@ export function ProductMedia({
     locale === "fa"
       ? media?.alt || product.name
       : media?.enAlt || product.en.name;
-  const preview = artworkCategoryById(product.category).preview;
+  const preview =
+    artworkCategoryById(product.category)?.preview ?? defaultCategoryPreview;
 
   if (!src) {
     return (

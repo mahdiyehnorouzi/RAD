@@ -410,6 +410,7 @@ export const fa = {
   certificateNumber: "شماره یکتا و نشان ۱/۱",
   certificatePhotoAlt: "اثر تمام‌شده در فضای کارگاه",
   filterCategoriesAria: "فیلتر دسته‌بندی آثار",
+  filterSubcategoriesAria: "فیلتر زیردسته آثار",
   titleAccount: "حساب کاربری",
   titleFavorites: "علاقه‌مندی‌ها",
   titleCart: "کیسه خرید",

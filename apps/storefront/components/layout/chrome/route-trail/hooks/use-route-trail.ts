@@ -1,11 +1,10 @@
 "use client";
 
 import { usePublicPathname } from "@/hooks/use-public-pathname";
-import { useCatalogIndex } from "@/components/catalog";
+import { useCatalogIndex, useCategories } from "@/components/catalog";
 import { formatPolicyDate, policyDocument } from "@/components/help";
 import { useLocale } from "@/components/i18n";
 import { useCommissionLookup } from "@/hooks/use-making-workspace";
-import { categoryLabel } from "@/lib/catalog/artwork";
 import { copy } from "@/lib/making";
 import { TRAIL_HIDDEN_PATHS, trailCopy } from "../const";
 import type { Crumb } from "../type";
@@ -27,6 +26,7 @@ export function useRouteTrail() {
   const pathname = usePublicPathname();
   const { locale } = useLocale();
   const { find } = useCatalogIndex();
+  const { labelOf } = useCategories();
   const findCommission = useCommissionLookup();
   const c = trailCopy[locale];
 
@@ -43,7 +43,7 @@ export function useRouteTrail() {
         entry?.inShop && entry.slug === second ? entry : undefined;
       if (product) {
         add(
-          categoryLabel(product.category, locale),
+          labelOf(product.category, locale),
           `/products?category=${product.category}`,
         );
       }
