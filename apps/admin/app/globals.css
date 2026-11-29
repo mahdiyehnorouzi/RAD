@@ -97,8 +97,13 @@
   --font-weight-semibold: 600;
   --font-weight-bold: 700;
   --text-body: 16px;
+  --text-h1: clamp(1.35rem, 3vw, 1.75rem);
+  --text-h2: clamp(1.45rem, 2.8vw, 1.85rem);
+  --text-display: clamp(1.5rem, 3vw, 2rem);
+  --text-h3: clamp(1.15rem, 2vw, 1.35rem);
   --text-label: 0.8rem;
-  --text-caption: 0.75rem;
+  --text-helper: 0.8rem;
+  --text-caption: 12px;
   --text-button: 0.95rem;
   --leading-body: 1.8;
   --leading-tight: 1.2;
@@ -339,14 +344,14 @@ nav.admin-nav > :is(a, button) svg:last-child {
 }
 .admin-topbar h1 {
   margin: 5px 0 0;
-  font-size: clamp(1.35rem, 3vw, 1.75rem);
+  font-size: var(--text-h1);
   line-height: var(--leading-tight);
   font-weight: var(--font-weight-medium);
 }
 .context-label,
 .eyebrow {
   color: var(--oxide);
-  font-size: 12px;
+  font-size: var(--text-caption);
   font-weight: var(--font-weight-medium);
   letter-spacing: 0.02em;
 }
@@ -442,7 +447,7 @@ button.rad-button.topbar-bell:focus-visible {
 .overview-hero h2 {
   max-width: 760px;
   margin: 10px 0 6px;
-  font-size: clamp(1.5rem, 3vw, 2rem);
+  font-size: var(--text-display);
   line-height: var(--leading-tight);
   font-weight: var(--font-weight-medium);
 }
@@ -564,7 +569,7 @@ button.rad-button.topbar-bell:focus-visible {
 }
 .panel-heading h3 {
   margin: 8px 0 0;
-  font-size: clamp(1.15rem, 2vw, 1.35rem);
+  font-size: var(--text-h3);
   font-weight: var(--font-weight-regular);
   line-height: var(--leading-tight);
 }
@@ -629,7 +634,7 @@ button.rad-button.topbar-bell:focus-visible {
 }
 .view-heading h2 {
   margin: 5px 0;
-  font-size: clamp(1.45rem, 2.8vw, 1.85rem);
+  font-size: var(--text-h2);
   line-height: var(--leading-tight);
   font-weight: var(--font-weight-regular);
 }
@@ -992,7 +997,10 @@ td select,
   padding: 11px 12px;
   border-radius: var(--radius-md);
   color: var(--ink);
-  font-size: 16px;
+  font-size: var(--text-body);
+}
+.field :is(input, select, textarea):disabled {
+  cursor: not-allowed;
 }
 .field textarea {
   resize: none;
@@ -1003,10 +1011,12 @@ td select,
 }
 .field-error {
   color: #9b4034;
+  font-size: var(--text-helper);
 }
 .field-hint {
   color: #6b6358;
   margin-top: -2px;
+  font-size: var(--text-helper);
 }
 .attribute-switch {
   display: flex;
@@ -4151,6 +4161,26 @@ button.identity-card {
   width: 100%;
   font: inherit;
   cursor: pointer;
+}
+button.rad-button.identity-card {
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  display: grid;
+  gap: 8px;
+  justify-content: stretch;
+  align-items: stretch;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  text-align: right;
+}
+button.rad-button.identity-card:focus-visible {
+  outline: 2px solid var(--oxide);
+  outline-offset: 3px;
 }
 
 .identity-card-head,
