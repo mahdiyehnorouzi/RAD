@@ -306,7 +306,7 @@ function AccountLoginForm({ returnTo }: { returnTo?: string }) {
           {passwordMode === "signin" || passwordMode === "signup" ? (
             <>
               <a
-                className="button outline auth-google"
+                className="button auth-google"
                 href={`/backend/auth/google?from=${encodeURIComponent(href(nextPath))}`}
               >
                 <GoogleGlyph aria-hidden="true" />
