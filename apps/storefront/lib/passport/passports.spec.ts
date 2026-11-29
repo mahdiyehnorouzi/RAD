@@ -21,7 +21,11 @@ function artwork(overrides: Partial<Artwork> = {}): Artwork {
     currency: "IRT",
     usdPrice: 10,
     year: 2026,
-    materials: { body: { fa: "سفال", en: "Clay" }, surface: null, process: null },
+    materials: {
+      body: { fa: "سفال", en: "Clay" },
+      surface: null,
+      process: null,
+    },
     dimensions: null,
     description: { fa: "", en: "" },
     story: { fa: "داستان واقعی", en: "Real story" },
@@ -43,7 +47,9 @@ test("an unrecorded construction diary stays empty, never a finished photo relab
 });
 
 test("a recorded construction diary passes through untouched", () => {
-  const diary = [{ src: "/diary-1.webp", note: { fa: "قدم اول", en: "First step" } }];
+  const diary = [
+    { src: "/diary-1.webp", note: { fa: "قدم اول", en: "First step" } },
+  ];
   const passport = passportFromArtwork(
     artwork({ passport: { ...emptyRecord(), construction: diary } }),
   );
@@ -86,7 +92,9 @@ test("a recorded difference stage image and note are used for hand/material, not
       difference: {
         permission: "hand",
         imaginedNote: { fa: "", en: "" },
-        artistNotes: [{ fa: "دست یک انحنا اضافه کرد", en: "The hand added a curve" }],
+        artistNotes: [
+          { fa: "دست یک انحنا اضافه کرد", en: "The hand added a curve" },
+        ],
         materialNotes: [],
         irregularity: { fa: "", en: "" },
         palette: {
@@ -110,7 +118,10 @@ test("a recorded difference stage image and note are used for hand/material, not
 test("a sold work with no editorial whereabouts states only the verified ownership transfer, not a specific delivery location", () => {
   const passport = passportFromArtwork(artwork({ status: "sold" }));
   assert.equal(passport?.owner.en, "The first keeper");
-  assert.doesNotMatch(passport!.whereabouts.current.en, /home|arrived|delivered/i);
+  assert.doesNotMatch(
+    passport!.whereabouts.current.en,
+    /home|arrived|delivered/i,
+  );
   assert.doesNotMatch(
     passport!.whereabouts.trail.map((stop) => stop.note.en).join(" "),
     /home|arrived|delivered/i,

@@ -10,20 +10,35 @@ type Print = { photo: PassportPhoto; tag: MessageKey };
 export function PassportLife({ passport }: { passport: RadPassport }) {
   const { locale, t } = useLocale();
   const prints: Print[] = [
-    ...(passport.firstSketch ? [{ photo: passport.firstSketch, tag: "passportSketch" as const }] : []),
-    ...passport.construction.map((photo) => ({ photo, tag: "passportTagMaking" as const })),
-    ...passport.finalPhotos.map((photo) => ({ photo, tag: "passportTagFinal" as const })),
+    ...(passport.firstSketch
+      ? [{ photo: passport.firstSketch, tag: "passportSketch" as const }]
+      : []),
+    ...passport.construction.map((photo) => ({
+      photo,
+      tag: "passportTagMaking" as const,
+    })),
+    ...passport.finalPhotos.map((photo) => ({
+      photo,
+      tag: "passportTagFinal" as const,
+    })),
   ];
 
   return (
-    <section className="passport-life passport-band" aria-labelledby="passport-life-title">
+    <section
+      className="passport-life passport-band"
+      aria-labelledby="passport-life-title"
+    >
       <header className="passport-head">
         <h2 id="passport-life-title">{t("passportLogTitle")}</h2>
         <p>{t("passportLogBody")}</p>
       </header>
 
       {prints.length ? (
-        <ol className="passport-prints" tabIndex={0} aria-label={t("passportLogTitle")}>
+        <ol
+          className="passport-prints"
+          tabIndex={0}
+          aria-label={t("passportLogTitle")}
+        >
           {prints.map(({ photo, tag }, index) => (
             <li key={`${photo.src}-${index}`} className="passport-print">
               <figure>

@@ -196,9 +196,9 @@ export function PassportEditor({
       </summary>
       <div className="editor-accordion-body">
         <p>
-          این بخش جدا از توضیحات اصلی اثر است و دقیقاً همان چیزی را نشان
-          می‌دهد که در گذرنامهٔ عمومی این رَد دیده می‌شود. فیلدهای خالی در
-          صفحهٔ عمومی نمایش داده نمی‌شوند؛ هرگز متنی جایگزین ساخته نمی‌شود.
+          این بخش جدا از توضیحات اصلی اثر است و دقیقاً همان چیزی را نشان می‌دهد
+          که در گذرنامهٔ عمومی این رَد دیده می‌شود. فیلدهای خالی در صفحهٔ عمومی
+          نمایش داده نمی‌شوند؛ هرگز متنی جایگزین ساخته نمی‌شود.
         </p>
 
         <fieldset className="editor-fields" disabled={locked}>
@@ -241,7 +241,10 @@ export function PassportEditor({
             onChange={(src) =>
               update({
                 firstSketch: src
-                  ? { src, note: passport.firstSketch?.note ?? emptyLocalized() }
+                  ? {
+                      src,
+                      note: passport.firstSketch?.note ?? emptyLocalized(),
+                    }
                   : undefined,
               })
             }
@@ -308,8 +311,8 @@ export function PassportEditor({
         <fieldset className="editor-fields" disabled={locked}>
           <h3>تغییرهای غیرمنتظره</h3>
           <p className="passport-editor-hint">
-            خالی بگذارید اگر چیز خاصی برای ثبت نیست؛ این بخش در صفحهٔ عمومی
-            نشان داده نمی‌شود.
+            خالی بگذارید اگر چیز خاصی برای ثبت نیست؛ این بخش در صفحهٔ عمومی نشان
+            داده نمی‌شود.
           </p>
           <LocalizedFields
             value={passport.unexpectedChanges ?? emptyLocalized()}

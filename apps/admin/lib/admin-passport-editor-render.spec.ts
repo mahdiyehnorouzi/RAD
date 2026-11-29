@@ -62,17 +62,42 @@ test("a fully populated Passport record round-trips into the form fields without
       passport: {
         dateCreated: { fa: "اردیبهشت ۱۴۰۵", en: "May 2026" },
         city: { fa: "تهران", en: "Tehran" },
-        firstSketch: { src: "/a.webp", note: { fa: "طرح اول", en: "First sketch" } },
-        construction: [{ src: "/a.webp", note: { fa: "قدم اول", en: "Step one" } }],
+        firstSketch: {
+          src: "/a.webp",
+          note: { fa: "طرح اول", en: "First sketch" },
+        },
+        construction: [
+          { src: "/a.webp", note: { fa: "قدم اول", en: "Step one" } },
+        ],
         unexpectedChanges: { fa: "یک ترک ماند", en: "A crack stayed" },
-        transfers: [{ from: { fa: "", en: "" }, to: { fa: "", en: "" }, when: { fa: "", en: "" } }],
-        marks: [{ x: 10, y: 20, title: { fa: "نقطه", en: "Mark" }, note: { fa: "", en: "" } }],
+        transfers: [
+          {
+            from: { fa: "", en: "" },
+            to: { fa: "", en: "" },
+            when: { fa: "", en: "" },
+          },
+        ],
+        marks: [
+          {
+            x: 10,
+            y: 20,
+            title: { fa: "نقطه", en: "Mark" },
+            note: { fa: "", en: "" },
+          },
+        ],
         whereabouts: {
           current: { fa: "کارگاه", en: "Workshop" },
-          trail: [{ place: { fa: "تهران", en: "Tehran" }, note: { fa: "", en: "" } }],
+          trail: [
+            { place: { fa: "تهران", en: "Tehran" }, note: { fa: "", en: "" } },
+          ],
         },
         beforeRad: [
-          { id: "idea", color: "#000", accent: "#fff", caption: { fa: "ایده", en: "Idea" } },
+          {
+            id: "idea",
+            color: "#000",
+            accent: "#fff",
+            caption: { fa: "ایده", en: "Idea" },
+          },
         ],
       },
     }),
