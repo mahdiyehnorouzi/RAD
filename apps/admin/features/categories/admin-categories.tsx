@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Plus } from "lucide-react";
+import { ChevronDown, Plus } from "lucide-react";
 import type { AdminCategory } from "@rad/types";
 import { Button } from "@rad/ui";
 import { AdminAsyncRegion } from "../../components/admin-async-region";
@@ -89,55 +89,69 @@ export function AdminCategories({
           <ol className="category-tree">
             {parents.map((parent) => (
               <li key={parent.id}>
-                <CategoryCard
-                  category={parent}
-                  canWrite={canWrite}
-                  onEdit={() => {
-                    setActionError("");
-                    setEditing(parent);
-                  }}
-                  onAddChild={() => openCreate(parent.id)}
-                  onToggle={() => {
-                    setActionError("");
-                    void onToggleActive(parent).catch((error: unknown) => {
-                      setActionError(
-                        error instanceof Error && error.message
-                          ? error.message
-                          : "تغییر وضعیت دسته ناموفق بود.",
-                      );
-                    });
-                  }}
-                  onDelete={() => setDeleteTarget(parent)}
-                />
-                {parent.children.length ? (
-                  <ol className="category-children">
-                    {parent.children.map((child) => (
-                      <li key={child.id} className="category-child">
-                        <CategoryCard
-                          category={child}
-                          canWrite={canWrite}
-                          onEdit={() => {
-                            setActionError("");
-                            setEditing(child);
-                          }}
-                          onToggle={() => {
-                            setActionError("");
-                            void onToggleActive(child).catch(
-                              (error: unknown) => {
-                                setActionError(
-                                  error instanceof Error && error.message
-                                    ? error.message
-                                    : "تغییر وضعیت دسته ناموفق بود.",
-                                );
-                              },
-                            );
-                          }}
-                          onDelete={() => setDeleteTarget(child)}
-                        />
-                      </li>
-                    ))}
-                  </ol>
-                ) : null}
+                <details className="category-parent" open>
+                  <summary className="category-parent-summary">
+                    <ChevronDown className="accordion-chevron" />
+                    <CategoryHeading
+                      category={parent}
+                      childCount={parent.children.length}
+                    />
+                  </summary>
+                  {canWrite ? (
+                    <CategoryActions
+                      category={parent}
+                      onAddChild={() => openCreate(parent.id)}
+                      onToggle={() => {
+                        setActionError("");
+                        void onToggleActive(parent).catch((error: unknown) => {
+                          setActionError(
+                            error instanceof Error && error.message
+                              ? error.message
+                              : "تغییر وضعیت دسته ناموفق بود.",
+                          );
+                        });
+                      }}
+                      onEdit={() => {
+                        setActionError("");
+                        setEditing(parent);
+                      }}
+                      onDelete={() => setDeleteTarget(parent)}
+                    />
+                  ) : null}
+                  {parent.children.length ? (
+                    <ol className="category-children">
+                      {parent.children.map((child) => (
+                        <li key={child.id} className="category-child">
+                          <CategoryCard
+                            category={child}
+                            canWrite={canWrite}
+                            onEdit={() => {
+                              setActionError("");
+                              setEditing(child);
+                            }}
+                            onToggle={() => {
+                              setActionError("");
+                              void onToggleActive(child).catch(
+                                (error: unknown) => {
+                                  setActionError(
+                                    error instanceof Error && error.message
+                                      ? error.message
+                                      : "تغییر وضعیت دسته ناموفق بود.",
+                                  );
+                                },
+                              );
+                            }}
+                            onDelete={() => setDeleteTarget(child)}
+                          />
+                        </li>
+                      ))}
+                    </ol>
+                  ) : (
+                    <p className="category-children-empty">
+                      این دسته زیردسته‌ای ندارد.
+                    </p>
+                  )}
+                </details>
               </li>
             ))}
           </ol>
@@ -187,6 +201,73 @@ function deleteDescription(category: AdminCategory) {
   return `${name} حذف می‌شود. اثرها دست نمی‌خورند.`;
 }
 
+// Phrasing-content-only header used inside a parent's <summary>: no block
+// elements and no buttons, so it can't interfere with the browser's native
+// details/summary content model or its click-to-toggle behaviour.
+function CategoryHeading({
+  category,
+  childCount,
+}: {
+  category: AdminCategory;
+  childCount?: number;
+}) {
+  return (
+    <span
+      className={`category-heading${category.active ? "" : " category-inactive"}`}
+    >
+      <h3>{category.name.fa}</h3>
+      <span dir="ltr" className="category-heading-en">
+        {category.name.en}
+      </span>
+      <span className="category-meta">
+        <span>
+          شناسه <bdi dir="ltr">{category.slug}</bdi>
+        </span>
+        <span>{category.active ? "فعال" : "غیرفعال"}</span>
+        <span>{number.format(category.productCount)} اثر</span>
+        {typeof childCount === "number" ? (
+          <span>{number.format(childCount)} زیردسته</span>
+        ) : null}
+      </span>
+    </span>
+  );
+}
+
+// Rendered as a sibling of <summary>, not inside it, so clicking an action
+// never also toggles the parent's expand/collapse state.
+function CategoryActions({
+  category,
+  onEdit,
+  onAddChild,
+  onToggle,
+  onDelete,
+}: {
+  category: AdminCategory;
+  onEdit: () => void;
+  onAddChild?: () => void;
+  onToggle: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <div className="category-actions">
+      {onAddChild ? (
+        <Button type="button" variant="secondary" onClick={onAddChild}>
+          زیردسته
+        </Button>
+      ) : null}
+      <Button type="button" variant="secondary" onClick={onToggle}>
+        {category.active ? "غیرفعال کردن" : "فعال کردن"}
+      </Button>
+      <Button type="button" variant="secondary" onClick={onEdit}>
+        ویرایش
+      </Button>
+      <Button type="button" variant="secondary" onClick={onDelete}>
+        حذف
+      </Button>
+    </div>
+  );
+}
+
 function CategoryCard({
   category,
   canWrite,
@@ -219,22 +300,13 @@ function CategoryCard({
           </div>
         </div>
         {canWrite ? (
-          <div className="category-actions">
-            {onAddChild ? (
-              <Button type="button" variant="secondary" onClick={onAddChild}>
-                زیردسته
-              </Button>
-            ) : null}
-            <Button type="button" variant="secondary" onClick={onToggle}>
-              {category.active ? "غیرفعال کردن" : "فعال کردن"}
-            </Button>
-            <Button type="button" variant="secondary" onClick={onEdit}>
-              ویرایش
-            </Button>
-            <Button type="button" variant="secondary" onClick={onDelete}>
-              حذف
-            </Button>
-          </div>
+          <CategoryActions
+            category={category}
+            onAddChild={onAddChild}
+            onToggle={onToggle}
+            onEdit={onEdit}
+            onDelete={onDelete}
+          />
         ) : null}
       </div>
     </article>
