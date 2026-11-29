@@ -16,6 +16,9 @@ import { authErrorCode, authErrorMessage } from "../auth-login";
 import { usePhoneOtp } from "../use-phone-otp";
 import "./account-page.css";
 
+// Temporarily hide Google sign-in while the production certificate endpoint is unavailable.
+const GOOGLE_SIGN_IN_ENABLED = false;
+
 type AuthMethod = "otp" | "password";
 type PasswordMode = "signin" | "signup" | "forgot" | "reset";
 
@@ -303,7 +306,8 @@ function AccountLoginForm({ returnTo }: { returnTo?: string }) {
             </p>
           ) : null}
 
-          {passwordMode === "signin" || passwordMode === "signup" ? (
+          {GOOGLE_SIGN_IN_ENABLED &&
+          (passwordMode === "signin" || passwordMode === "signup") ? (
             <>
               <a
                 className="button auth-google"
