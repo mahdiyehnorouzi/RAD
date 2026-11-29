@@ -27,9 +27,14 @@ export class LocalizedTextDto {
 }
 
 export class PassportPhotoDto {
+  // No length cap: this references an already-uploaded product image (a
+  // short CDN URL for seaweedfs-backed storage, or a full legacy_base64
+  // data URI — the same shape apps/admin/lib/admin-data.ts's `images`
+  // already carries with no length limit of its own; the editor only ever
+  // sets this from one of those, it is not a fresh upload needing its own
+  // size validation here).
   @ApiPropertyOptional({ example: "https://cdn.rad-object.com/…" })
   @IsString()
-  @MaxLength(2048)
   src!: string;
 
   @ApiPropertyOptional({ type: LocalizedTextDto })
@@ -43,10 +48,10 @@ export class BeforeRadFrameDto {
   @IsIn(BEFORE_RAD_STAGES as unknown as string[])
   id!: BeforeRadStageId;
 
+  // Same as PassportPhotoDto.src above: an already-uploaded image reference, no length cap.
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MaxLength(2048)
   src?: string;
 
   @ApiPropertyOptional()
