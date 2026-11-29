@@ -16,10 +16,12 @@ export type GoogleOAuthStage = "token_exchange" | "id_token_verification";
 /**
  * Explicit allowlist of safe reason codes for a failed OAuth step: the
  * OAuth 2.0 token-endpoint `error` values we actually expect from Google
- * (https://www.rfc-editor.org/rfc/rfc6749#section-5.2), plus the DNS/network
- * `code`s seen on this VPS, plus our own `invalid_token` for an ID token
- * that fails local verification. Never log the underlying error message —
- * it may contain request/response details.
+ * (https://www.rfc-editor.org/rfc/rfc6749#section-5.2), the DNS/network
+ * `code`s seen on this VPS, our own `invalid_token` for an ID token that
+ * fails local verification, the `certificate_fetch_*`/`invalid_token_*`/
+ * `token_expired` codes below (RAD-002 follow-up — see `reasonFromError`),
+ * and `unknown`. Never log the underlying error message — it may contain
+ * request/response details.
  */
 export const GOOGLE_OAUTH_REASON_CODES = [
   "invalid_client",
@@ -32,6 +34,20 @@ export const GOOGLE_OAUTH_REASON_CODES = [
   "ETIMEDOUT",
   "ECONNREFUSED",
   "ECONNRESET",
+  // Specific to `getFederatedSignonCertsAsync` (Google's signing-certs
+  // fetch inside `verifyIdToken`) failing — distinguished from the
+  // generic network codes above because the request *reached* a server
+  // and got a response, it just wasn't a usable one.
+  "certificate_fetch_forbidden",
+  "certificate_fetch_timeout",
+  "certificate_fetch_failed",
+  // Specific to `verifySignedJwtWithCertsAsync` rejecting an otherwise
+  // successfully-fetched token: a real cryptographic/claims failure, not
+  // a network problem.
+  "invalid_token_signature",
+  "invalid_token_audience",
+  "invalid_token_issuer",
+  "token_expired",
   "unknown",
 ] as const;
 export type GoogleOAuthReason = (typeof GOOGLE_OAUTH_REASON_CODES)[number];
@@ -44,11 +60,46 @@ function isSafeReason(value: unknown): value is GoogleOAuthReason {
 }
 
 /**
+ * `getFederatedSignonCertsAsync` (google-auth-library ^11.3.3,
+ * `build/src/auth/oauth2client.js`) mutates the *same* thrown error's
+ * `.message` to prepend this exact prefix before rethrowing it — so this
+ * is real, version-pinned evidence that the certs HTTP fetch itself
+ * failed, not a signature/claims problem further down in
+ * `verifySignedJwtWithCertsAsync`. If a future library upgrade changes
+ * this wording, these three reasons silently stop matching and fall back
+ * to the generic network-`code` check below, then `unknown` — never to a
+ * wrong, more specific code.
+ */
+const CERT_FETCH_ERROR_PREFIX = "Failed to retrieve verification certificates";
+
+/**
+ * Exact message prefixes `verifySignedJwtWithCertsAsync` throws (same
+ * file/version as above) once certs were fetched successfully — a real
+ * cryptographic or claims failure, never a network one. Matched by prefix
+ * only (the full message also embeds the token/payload, which must never
+ * be logged — see `GoogleOAuthStageError`'s docstring).
+ */
+const JWT_CLAIM_ERROR_REASON: ReadonlyArray<
+  [prefix: string, reason: GoogleOAuthReason]
+> = [
+  ["Invalid token signature:", "invalid_token_signature"],
+  ["Invalid issuer,", "invalid_token_issuer"],
+  ["Wrong recipient, payload audience", "invalid_token_audience"],
+  ["Token used too early,", "token_expired"],
+  ["Token used too late,", "token_expired"],
+  ["Expiration time too far in future:", "token_expired"],
+];
+
+/**
  * Duck-typed in place of `instanceof GaxiosError`: `gaxios` is only a
  * transitive dependency of `google-auth-library`, not one of ours, so we
  * don't import its class directly. Both the token-exchange and the
  * certs-fetch HTTP calls throw this shape on a network failure or a
- * non-2xx response.
+ * non-2xx response. `status`/`response.status` is the HTTP status gaxios
+ * recorded for the response it actually got back (see GaxiosError in
+ * `gaxios/build/cjs/src/common.js`) — present only when a response came
+ * back at all, which is what separates `certificate_fetch_forbidden`
+ * (got a 403) from `certificate_fetch_timeout`/`_failed` (never got one).
  */
 function reasonFromError(err: unknown): GoogleOAuthReason {
   if (typeof err !== "object" || err === null) return "unknown";
@@ -58,6 +109,26 @@ function reasonFromError(err: unknown): GoogleOAuthReason {
       ? (data as { error?: unknown }).error
       : undefined;
   if (isSafeReason(oauthError)) return oauthError;
+
+  const message = (err as { message?: unknown }).message;
+  if (typeof message === "string") {
+    if (message.startsWith(CERT_FETCH_ERROR_PREFIX)) {
+      const status =
+        (err as { status?: unknown }).status ??
+        (err as { response?: { status?: unknown } }).response?.status;
+      if (status === 403) return "certificate_fetch_forbidden";
+      const code = (err as { code?: unknown }).code;
+      if (code === "ETIMEDOUT" || code === "TimeoutError") {
+        return "certificate_fetch_timeout";
+      }
+      return "certificate_fetch_failed";
+    }
+    const claim = JWT_CLAIM_ERROR_REASON.find(([prefix]) =>
+      message.startsWith(prefix),
+    );
+    if (claim) return claim[1];
+  }
+
   const code = (err as { code?: unknown }).code;
   if (isSafeReason(code)) return code;
   return "unknown";

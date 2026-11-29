@@ -53,7 +53,7 @@ test("a token-exchange failure with an OAuth error body is reason=invalid_grant,
   );
 });
 
-test("an unclassified verifyIdToken failure (e.g. a bad signature, not missing claims) stays reason=unknown, not invalid_token", async () => {
+test("a bad signature is reported as its own reason, not invalid_token or unknown", async () => {
   const service = serviceWithClient({
     getToken: async () => ({ tokens: { id_token: "some.jwt.token" } }),
     verifyIdToken: async () => {
@@ -66,10 +66,135 @@ test("an unclassified verifyIdToken failure (e.g. a bad signature, not missing c
     (error: unknown) => {
       assert.ok(error instanceof GoogleOAuthStageError);
       assert.equal(error.stage, "id_token_verification");
+      assert.equal(error.reason, "invalid_token_signature");
+      return true;
+    },
+  );
+});
+
+test("an unrecognized verifyIdToken failure still stays reason=unknown, not a guess", async () => {
+  const service = serviceWithClient({
+    getToken: async () => ({ tokens: { id_token: "some.jwt.token" } }),
+    verifyIdToken: async () => {
+      throw new Error("something unexpected the library has never said before");
+    },
+  });
+
+  await assert.rejects(
+    () => service.resolveProfile("auth-code", "verifier"),
+    (error: unknown) => {
+      assert.ok(error instanceof GoogleOAuthStageError);
+      assert.equal(error.stage, "id_token_verification");
       assert.equal(error.reason, "unknown");
       return true;
     },
   );
+});
+
+test("a 403 fetching Google's signing certs is certificate_fetch_forbidden, not unknown", async () => {
+  const service = serviceWithClient({
+    getToken: async () => ({ tokens: { id_token: "some.jwt.token" } }),
+    verifyIdToken: async () => {
+      const err = Object.assign(
+        new Error(
+          "Failed to retrieve verification certificates: Request failed with status code 403",
+        ),
+        { status: 403, response: { status: 403 } },
+      );
+      throw err;
+    },
+  });
+
+  await assert.rejects(
+    () => service.resolveProfile("auth-code", "verifier"),
+    (error: unknown) => {
+      assert.ok(error instanceof GoogleOAuthStageError);
+      assert.equal(error.stage, "id_token_verification");
+      assert.equal(error.reason, "certificate_fetch_forbidden");
+      return true;
+    },
+  );
+});
+
+test("a timeout fetching Google's signing certs is certificate_fetch_timeout", async () => {
+  const service = serviceWithClient({
+    getToken: async () => ({ tokens: { id_token: "some.jwt.token" } }),
+    verifyIdToken: async () => {
+      const err = Object.assign(
+        new Error("Failed to retrieve verification certificates: timeout"),
+        { code: "ETIMEDOUT" },
+      );
+      throw err;
+    },
+  });
+
+  await assert.rejects(
+    () => service.resolveProfile("auth-code", "verifier"),
+    (error: unknown) => {
+      assert.ok(error instanceof GoogleOAuthStageError);
+      assert.equal(error.stage, "id_token_verification");
+      assert.equal(error.reason, "certificate_fetch_timeout");
+      return true;
+    },
+  );
+});
+
+test("any other failure fetching Google's signing certs is certificate_fetch_failed", async () => {
+  const service = serviceWithClient({
+    getToken: async () => ({ tokens: { id_token: "some.jwt.token" } }),
+    verifyIdToken: async () => {
+      const err = Object.assign(
+        new Error("Failed to retrieve verification certificates: ECONNRESET"),
+        { code: "ECONNRESET" },
+      );
+      throw err;
+    },
+  });
+
+  await assert.rejects(
+    () => service.resolveProfile("auth-code", "verifier"),
+    (error: unknown) => {
+      assert.ok(error instanceof GoogleOAuthStageError);
+      assert.equal(error.stage, "id_token_verification");
+      assert.equal(error.reason, "certificate_fetch_failed");
+      return true;
+    },
+  );
+});
+
+test("a rejected issuer, audience, or expiry is reported as its own reason", async () => {
+  const cases: Array<[string, string]> = [
+    [
+      "Invalid issuer, expected one of [accounts.google.com], but got evil.example.com",
+      "invalid_token_issuer",
+    ],
+    [
+      "Wrong recipient, payload audience != requiredAudience",
+      "invalid_token_audience",
+    ],
+    ["Token used too late, 100 > 50: {}", "token_expired"],
+    ["Token used too early, 10 < 50: {}", "token_expired"],
+    ["Expiration time too far in future: {}", "token_expired"],
+  ];
+
+  for (const [message, reason] of cases) {
+    const service = serviceWithClient({
+      getToken: async () => ({ tokens: { id_token: "some.jwt.token" } }),
+      verifyIdToken: async () => {
+        throw new Error(message);
+      },
+    });
+
+    await assert.rejects(
+      () => service.resolveProfile("auth-code", "verifier"),
+      (error: unknown) => {
+        assert.ok(error instanceof GoogleOAuthStageError);
+        assert.equal(error.stage, "id_token_verification");
+        assert.equal(error.reason, reason);
+        return true;
+      },
+    );
+  }
 });
 
 test("missing sub/email after verification is explicitly reason=invalid_token", async () => {
