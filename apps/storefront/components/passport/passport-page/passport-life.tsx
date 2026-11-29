@@ -40,13 +40,15 @@ export function PassportLife({ passport }: { passport: RadPassport }) {
         </ol>
       ) : null}
 
-      <blockquote className="passport-change">
-        <span>{t("passportChanges")}</span>
-        <p>{passport.unexpectedChanges[locale]}</p>
-        <svg viewBox="0 0 160 14" aria-hidden="true" focusable="false">
-          <path d="M3 9c18-5 34-6 52-3s30 5 47 1 34-6 55-2" pathLength={1} />
-        </svg>
-      </blockquote>
+      {passport.unexpectedChanges ? (
+        <blockquote className="passport-change">
+          <span>{t("passportChanges")}</span>
+          <p>{passport.unexpectedChanges[locale]}</p>
+          <svg viewBox="0 0 160 14" aria-hidden="true" focusable="false">
+            <path d="M3 9c18-5 34-6 52-3s30 5 47 1 34-6 55-2" pathLength={1} />
+          </svg>
+        </blockquote>
+      ) : null}
     </section>
   );
 }

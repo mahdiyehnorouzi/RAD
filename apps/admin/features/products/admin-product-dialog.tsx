@@ -21,6 +21,7 @@ import { storefrontUrl } from "../../lib/storefront-url";
 import { StatusBadge } from "../../components/admin-list-chrome";
 import { productStatusTone } from "./admin-products";
 import { productSnapshot } from "./product-workspace";
+import { PassportEditor } from "./admin-passport-editor";
 import "./products-workspace.css";
 import {
   isVideoStorage,
@@ -1087,6 +1088,8 @@ export function ProductDialog({
           />
         </div>
       </details>
+
+      <PassportEditor draft={draft} setDraft={setDraft} locked={locked} />
 
       <div className="product-editor-dock">
         <PreviewLink href={previewHref} />

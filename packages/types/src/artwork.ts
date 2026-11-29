@@ -43,7 +43,8 @@ export interface BeforeRadFrame {
   src?: string;
   color: string;
   accent: string;
-  caption: LocalizedText;
+  /** Absent when this stage has no authored caption yet — never a placeholder sentence. */
+  caption?: LocalizedText;
 }
 
 export interface WorkMark {
@@ -78,7 +79,8 @@ export interface ArtworkPassport {
   city: LocalizedText;
   firstSketch?: PassportPhoto;
   construction: PassportPhoto[];
-  unexpectedChanges: LocalizedText;
+  /** Absent when nothing unexpected was recorded — never a placeholder sentence. */
+  unexpectedChanges?: LocalizedText;
   /** `radNumber` of the work this one grew out of. */
   inspiredBy?: number;
   inspiredNote?: LocalizedText;

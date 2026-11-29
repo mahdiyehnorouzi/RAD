@@ -48,7 +48,7 @@ export type RadPassport = {
   inspiration: LocaleCopy;
   firstSketch?: PassportPhoto;
   construction: PassportPhoto[];
-  unexpectedChanges: LocaleCopy;
+  unexpectedChanges?: LocaleCopy;
   finalPhotos: PassportPhoto[];
   owner: LocaleCopy;
   city: LocaleCopy;

@@ -78,6 +78,7 @@ import {
   toAdminProduct,
   toAdminUser,
 } from "./admin.mapper";
+import { mergePassport } from "./merge-passport";
 import type {
   InviteMemberDto,
   SaveProductDto,
@@ -366,6 +367,12 @@ export class AdminService {
           storyEn: input.storyEn?.trim() || undefined,
           vendorId,
           ...(subcategoryId !== undefined ? { subcategoryId } : {}),
+          ...(input.passport !== undefined
+            ? { passport: input.passport as unknown as Record<string, unknown> }
+            : {}),
+          ...(input.care !== undefined
+            ? { care: input.care as unknown as Record<string, unknown> }
+            : {}),
         })
       : await this.createProductWithRadNumber(
           {
@@ -384,6 +391,8 @@ export class AdminService {
             details,
             en,
             vendorId,
+            passport: input.passport ?? null,
+            care: input.care ?? null,
             year: new Date().getFullYear(),
             sortOrder: await this.nextSortOrder(),
           },
@@ -723,6 +732,15 @@ export class AdminService {
        * otherwise `en.story` keeps whatever it already held (previously it
        * was frozen at create time and never updatable at all). */
       storyEn?: string;
+      /** Only written when admin explicitly set/edited the Passport
+       * section; merged field-by-field onto the existing jsonb value so an
+       * unrelated save (or a save from a flow that never loaded Passport)
+       * neither erases it nor drops a property this DTO doesn't know about. */
+      passport?: Record<string, unknown>;
+      /** Only written when admin explicitly set it; otherwise the column
+       * keeps its current value (including `null`, meaning "use the
+       * storefront's generic per-category default"). */
+      care?: Record<string, unknown>;
       vendorId: string | null;
     },
   ) {
@@ -762,6 +780,10 @@ export class AdminService {
               },
             }
           : {}),
+        ...(data.passport !== undefined
+          ? { passport: mergePassport(current.passport, data.passport) }
+          : {}),
+        ...(data.care !== undefined ? { care: data.care } : {}),
         vendorId: data.vendorId,
       },
     );

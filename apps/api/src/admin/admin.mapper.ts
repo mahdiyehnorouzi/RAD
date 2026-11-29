@@ -74,6 +74,11 @@ export function toAdminProduct(
       })),
     updatedAt: product.updatedAt.getTime(),
     attributeValues,
+    // Round-trippable, same as `images` above: the editor loads this,
+    // may leave it untouched, and re-sends it on save — fields left out of
+    // a save payload merge onto whatever this held, they don't replace it.
+    passport: (product.passport as Record<string, unknown> | null) ?? null,
+    care: (product.care as { fa: string; en: string } | null) ?? null,
   };
 }
 
