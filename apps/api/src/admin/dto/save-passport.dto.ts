@@ -201,4 +201,26 @@ export class SavePassportDto {
   @ValidateNested({ each: true })
   @Type(() => BeforeRadFrameDto)
   beforeRad?: BeforeRadFrameDto[];
+
+  /**
+   * Lineage/family fields — out of scope for this PR (see the hardcoded
+   * `artworkFamilies` registry backlog note in the PR description). Declared
+   * here only so round-tripping a record that already has one (seeded, or
+   * written by a future feature) does not fail whitelist validation; no
+   * admin control here reads or writes them.
+   */
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsNumber()
+  inspiredBy?: number;
+
+  @ApiPropertyOptional({ type: LocalizedTextDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LocalizedTextDto)
+  inspiredNote?: LocalizedTextDto;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  traits?: Record<string, number>;
 }
