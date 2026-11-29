@@ -128,13 +128,28 @@
   cursor: default;
 }
 
+/* RAD-004: deliberately not `.button.outline` — a later sitewide rule
+   (button-link.css) turns `.outline` into an underlined text link with no
+   border box (right for marketing CTAs like the home hero/cart-empty
+   secondary links, wrong for an auth action that must read as a tappable
+   button like its siblings, OTP/password submit). Plain `.button` is the
+   same filled look those two already use, so this only adds the flex
+   centering/gap for the icon+label and lets height/radius/padding/font
+   come from `.button` itself — never a one-off size here. The mobile
+   rounding below matches `.auth-otp-action`'s (checkout-page.css's
+   `.checkout-account-action`). */
 .auth-google {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 0.6rem;
   width: 100%;
-  min-height: 48px;
+}
+
+@media (--phone) {
+  .auth-google {
+    border-radius: 30px;
+  }
 }
 
 .auth-divider {
