@@ -3,9 +3,13 @@
 Status: this document separates the architecture that exists today from the
 approved target (ADR-002/ADR-003). The target is only partly built:
 customer reviews (`/reviews`), help questions (`/help`), messages
-(`/messages`), the shape questionnaire (`/shape`), and products
-(`/products`) are independent routes. The other staff sections are still
-one dashboard.
+(`/messages`), the shape questionnaire (`/shape`), products
+(`/products`), categories (`/categories`), tags (`/tags`), orders
+(`/orders`), damage (`/damage`), commissions (`/commissions`),
+attributes (`/attributes`), users (`/users`), members (`/members`), and
+account (`/account`) are independent routes. `/` is the overview.
+Fetch and mutations still live in `useAdminWorkspace()`; see
+`admin-data-ownership.md`.
 
 ## Current architecture
 

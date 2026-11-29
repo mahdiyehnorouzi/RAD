@@ -573,7 +573,7 @@ function IdentityResult({
 }) {
   const thumb = product ? coverImage(product.images)?.src : null;
   return (
-    <button type="button" className="identity-card" onClick={onOpen}>
+    <Button variant="ghost" className="identity-card" onClick={onOpen}>
       <span className="identity-card-head">
         {thumb ? <img src={thumb} alt="" /> : <QrCode />}
         <strong dir="ltr">{row.label}</strong>
@@ -583,7 +583,7 @@ function IdentityResult({
         <span>{row.productName ?? "بدون اثر"}</span>
         <span>{row.printed ? "چاپ شده" : "چاپ نشده"}</span>
       </span>
-    </button>
+    </Button>
   );
 }
 

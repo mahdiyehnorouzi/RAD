@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
+  commissionsHashRedirect,
   initialDashboardSection,
   isHelpPath,
   isMessagesPath,
@@ -26,6 +27,14 @@ import {
   type StudioAuth,
   type StudioView,
 } from "./staff-navigation";
+
+test("a commissions hash on / redirects to the commissions route", () => {
+  assert.equal(
+    commissionsHashRedirect("/", "#commissions/c1"),
+    "/commissions#commissions/c1",
+  );
+  assert.equal(commissionsHashRedirect("/orders", "#commissions/c1"), null);
+});
 
 test("reviews is a path, and a commissions hash still opens that section on /", () => {
   assert.equal(isReviewsPath("/reviews"), true);
@@ -67,6 +76,25 @@ test("the studio shell owns the one workspace hook for /, /reviews, /help, and /
   assert.match(read("app/(studio)/reviews/page.tsx"), /ReviewsPage/);
   assert.match(read("app/(studio)/help/page.tsx"), /HelpPage/);
   assert.match(read("app/(studio)/messages/page.tsx"), /MessagesPage/);
+  for (const route of [
+    "orders",
+    "damage",
+    "commissions",
+    "attributes",
+    "users",
+    "members",
+    "account",
+  ]) {
+    assert.match(read(`app/(studio)/${route}/page.tsx`), /Page/);
+  }
+  assert.match(
+    read("features/overview/overview-page.tsx"),
+    /function Overview/,
+  );
+  assert.match(
+    read("features/orders/orders-page.tsx"),
+    /workspace\.approvePayment/,
+  );
   assert.doesNotMatch(read("components/admin-dashboard.tsx"), /AdminReviews/);
   assert.doesNotMatch(
     read("components/admin-dashboard.tsx"),
@@ -110,7 +138,10 @@ test("explicit section choices replace memory, and history back restores it", ()
   assert.deepEqual(chooseOverview.view, { pathname: "/", section: "overview" });
   assert.equal(chooseOverview.load, "overview");
   const chooseOrders = planSectionSelect(ordersToReviews.view, "orders");
-  assert.deepEqual(chooseOrders.view, { pathname: "/", section: "orders" });
+  assert.deepEqual(chooseOrders.view, {
+    pathname: "/orders",
+    section: "orders",
+  });
   assert.equal(chooseOrders.load, "orders");
   const chooseMessages = planSectionSelect(ordersToReviews.view, "messages");
   assert.deepEqual(chooseMessages.view, {
@@ -174,9 +205,10 @@ test("the shell gates session restore and logs out through the one workspace", (
   assert.match(shell, /workspace\.retryAuth\(\)/);
   assert.match(shell, /workspace\.logout\(\)/);
   assert.match(shell, /startSectionSelect\(/);
-  assert.match(shell, /startReviewsLink\(visible, pendingNav\.current\)/);
-  assert.match(shell, /startHelpLink\(visible, pendingNav\.current\)/);
-  assert.match(shell, /startMessagesLink\(visible, pendingNav\.current\)/);
+  assert.match(
+    shell,
+    /startStudioRoute\(visible, route, pendingNav\.current\)/,
+  );
   assert.match(
     shell,
     /if \(action\.replace\) router\.replace\(action\.replace\)/,
@@ -185,7 +217,7 @@ test("the shell gates session restore and logs out through the one workspace", (
   assert.match(shell, /withOrderFocus\(action\.pending, orderId\)/);
   assert.match(shell, /setHandedOrderId\(null\)/);
   assert.match(
-    readFileSync(join(root, "components/admin-dashboard.tsx"), "utf8"),
+    readFileSync(join(root, "features/orders/orders-page.tsx"), "utf8"),
     /handedOrderId/,
   );
   assert.match(shell, /addEventListener\("popstate"/);
@@ -384,7 +416,7 @@ test("navigation races still load the section that remains on screen", () => {
   openReviews(rapid);
   commit(rapid);
   assert.equal(rapid.pathname, "/reviews");
-  assert.equal(rapid.section, "orders");
+  assert.equal(rapid.section, "overview");
   assert.ok(rapid.loaded.includes("reviews"));
 
   const burst = boot("/reviews", "overview");
@@ -392,7 +424,7 @@ test("navigation races still load the section that remains on screen", () => {
   select(burst, "messages");
   commit(burst);
   assert.equal(burst.pathname, "/messages");
-  assert.equal(burst.section, "orders");
+  assert.equal(burst.section, "overview");
   assert.equal(visible(burst), "messages");
   assert.ok(burst.loaded.includes("messages"));
 
@@ -409,8 +441,8 @@ test("navigation races still load the section that remains on screen", () => {
   setAuth(signedOut, "unauthenticated");
   commit(signedOut);
   setAuth(signedOut, "authenticated");
-  assert.equal(visible(signedOut), signedOut.section);
-  assert.ok(signedOut.loaded.includes(visible(signedOut)));
+  assert.equal(visible(signedOut), "orders");
+  assert.ok(signedOut.loaded.includes("orders"));
 
   const restored = settleStudioPath({
     auth: "authenticated",
@@ -560,8 +592,8 @@ test("help navigation fetches once, and logout does not keep a stale skip", () =
   assert.equal(signedOut.pending, null);
   commit(signedOut);
   setAuth(signedOut, "authenticated");
-  assert.equal(visible(signedOut), signedOut.section);
-  assert.ok(signedOut.loads.includes(visible(signedOut)));
+  assert.equal(visible(signedOut), "orders");
+  assert.ok(signedOut.loads.includes("orders"));
 
   const hashed = boot("/", "commissions");
   openHelp(hashed);
@@ -631,13 +663,13 @@ test("pending help and reviews navigation cannot overwrite a newer choice", () =
   const duringHelp = boot("/", "overview");
   openHelp(duringHelp);
   select(duringHelp, "orders");
-  assert.equal(duringHelp.section, "orders");
-  assert.equal(duringHelp.pending, null);
-  assert.equal(duringHelp.inFlight, "/");
+  assert.equal(duringHelp.section, "overview");
+  assert.equal(duringHelp.pending?.pathname, "/orders");
+  assert.equal(duringHelp.inFlight, "/orders");
   arrive(duringHelp, "/help");
   commit(duringHelp);
-  assert.equal(duringHelp.pathname, "/");
-  assert.equal(duringHelp.section, "orders");
+  assert.equal(duringHelp.pathname, "/orders");
+  assert.equal(duringHelp.section, "overview");
   assert.equal(visible(duringHelp), "orders");
   assert.equal(duringHelp.pending, null);
 
@@ -780,21 +812,21 @@ test("an order handoff from messages is kept only for that navigation", () => {
   assert.equal(done.pending?.focusOrderId, "ord-9");
   assert.equal(done.focus, null);
   commit(done);
-  assert.equal(done.pathname, "/");
-  assert.equal(done.section, "orders");
+  assert.equal(done.pathname, "/orders");
+  assert.equal(done.section, "overview");
   assert.equal(done.pending, null);
   assert.equal(consumeFocus(done), "ord-9");
   assert.equal(done.focus, null);
   select(done, "damage");
   select(done, "orders");
-  assert.equal(done.section, "orders");
+  assert.equal(done.section, "overview");
   assert.equal(done.focus, null);
   assert.equal(consumeFocus(done), null);
 
   const replaced = boot("/messages", "overview");
   openOrderFromMessages(replaced, "ord-9");
   select(replaced, "damage");
-  assert.equal(replaced.pending?.section, "damage");
+  assert.equal(replaced.pending?.pathname, "/damage");
   assert.equal(replaced.pending?.focusOrderId, undefined);
   commit(replaced);
   assert.equal(replaced.focus, null);
@@ -809,8 +841,8 @@ test("an order handoff from messages is kept only for that navigation", () => {
   assert.equal(backed.focus, null);
   select(backed, "orders");
   commit(backed);
-  assert.equal(backed.pathname, "/");
-  assert.equal(backed.section, "orders");
+  assert.equal(backed.pathname, "/orders");
+  assert.equal(backed.section, "overview");
   assert.equal(backed.focus, null);
   assert.equal(consumeFocus(backed), null);
 
@@ -928,11 +960,10 @@ test("a dashboard selection or Back/Forward supersedes a pending Shape navigatio
   const supersededByDashboard = boot("/", "overview");
   openShape(supersededByDashboard);
   select(supersededByDashboard, "orders");
-  // The dashboard choice targets the URL already on screen ("/"), so it
-  // wins immediately rather than waiting behind the pending Shape link.
-  assert.equal(supersededByDashboard.pending, null);
+  // Orders is its own URL, so it replaces the in-flight Shape navigation.
+  assert.equal(supersededByDashboard.pending?.pathname, "/orders");
   assert.equal(supersededByDashboard.pathname, "/");
-  assert.equal(supersededByDashboard.section, "orders");
+  assert.equal(supersededByDashboard.section, "overview");
   // If the superseded Shape navigation still arrives, it must not reopen.
   arrive(supersededByDashboard, "/shape");
   commit(supersededByDashboard);
@@ -981,7 +1012,8 @@ test("navigating through Shape cannot resurrect a canceled order focus from Mess
   // Messages handoff tried to carry.
   select(shell, "orders");
   commit(shell);
-  assert.equal(shell.section, "orders");
+  assert.equal(shell.pathname, "/orders");
+  assert.equal(shell.section, "overview");
   assert.equal(shell.focus, null);
   assert.equal(consumeFocus(shell), null);
 });

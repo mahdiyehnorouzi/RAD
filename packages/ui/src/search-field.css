@@ -6,14 +6,14 @@
   align-items: center;
   gap: 10px;
   padding: 0 13px;
-  border: 1px solid var(--line, #ddd0b7);
-  border-radius: var(--radius-sm, 10px);
-  background: var(--paper, #fffaf2);
+  border: 1px solid var(--rad-color-border, #ddd0b7);
+  border-radius: var(--rad-radius-control, 10px);
+  background: var(--rad-color-surface, #fffaf2);
   box-sizing: border-box;
 }
 
 .rad-search-field:focus-within {
-  outline: 2px solid var(--oxide, #a8572f);
+  outline: 2px solid var(--rad-color-highlight, #a8572f);
   outline-offset: 1px;
 }
 
@@ -30,14 +30,14 @@
   border: 0;
   outline: 0;
   background: transparent;
-  color: var(--ink, #1f1a14);
+  color: var(--rad-color-text, #1f1a14);
   /* 16px minimum keeps iOS Safari from zooming the page on focus. */
   font-size: 16px;
   font-family: inherit;
 }
 
 .rad-search-field input::placeholder {
-  color: var(--muted, #6b6459);
+  color: var(--rad-color-muted, #6b6459);
 }
 
 /* `type="search"` gives WebKit/Blink a native clear ("x") button that
@@ -58,7 +58,7 @@
   width: 28px;
   height: 28px;
   padding: 0;
-  color: var(--muted, #6b6459);
+  color: var(--rad-color-muted, #6b6459);
   cursor: pointer;
   border-radius: 999px;
 }
