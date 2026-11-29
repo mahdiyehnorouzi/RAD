@@ -418,6 +418,7 @@ export const en = {
   certificateNumber: "A unique number and the 1/1 mark",
   certificatePhotoAlt: "A finished work in the workshop",
   filterCategoriesAria: "Filter artwork categories",
+  filterSubcategoriesAria: "Filter artwork subcategories",
   titleAccount: "Account",
   titleFavorites: "Favourites",
   titleCart: "Shopping bag",

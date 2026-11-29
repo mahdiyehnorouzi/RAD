@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { Star } from "lucide-react";
 import { useLocale } from "@/components/i18n";
-import { categoryLabel } from "@/lib/catalog/artwork";
+import { useCategories } from "@/components/catalog";
 import {
   categoryDefaultImage,
   isFileProductImage,
@@ -23,6 +23,7 @@ function workPhoto({ product }: ReviewEntry) {
 
 export function ReviewCard({ entry }: { entry: ReviewEntry }) {
   const { locale, number, href } = useLocale();
+  const { labelOf } = useCategories();
   const c = reviewsPageCopy[locale];
   const { review, product } = entry;
   const work = product ? productCopy(product, locale).name : "";
@@ -53,7 +54,7 @@ export function ReviewCard({ entry }: { entry: ReviewEntry }) {
             <Star aria-hidden="true" fill="currentColor" strokeWidth={0} />
             <span aria-hidden="true">{fill(c.rating, rating)}</span>
           </li>
-          {product ? <li>{categoryLabel(product.category, locale)}</li> : null}
+          {product ? <li>{labelOf(product.category, locale)}</li> : null}
         </ul>
 
         <blockquote className="review-entry-quote">
@@ -77,7 +78,11 @@ export function ReviewCard({ entry }: { entry: ReviewEntry }) {
         <figure className="review-entry-photo">
           <img
             src={photo}
-            alt={review.image ? fill(c.customerPhoto, { author: review.author, work }) : work}
+            alt={
+              review.image
+                ? fill(c.customerPhoto, { author: review.author, work })
+                : work
+            }
             loading="lazy"
             decoding="async"
           />

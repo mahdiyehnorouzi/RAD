@@ -32,6 +32,7 @@ export function productFromArtwork(artwork: Artwork): Product {
     accent: artwork.accent,
     shape: artwork.shape,
     category: artwork.category,
+    subcategory: artwork.subcategory ?? null,
     visual: visualForCategory(artwork.category),
     status: artwork.status,
     reservedUntil: artwork.reservedUntil,

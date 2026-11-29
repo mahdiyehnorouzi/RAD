@@ -2,6 +2,7 @@ import {
   isPurchasableStatus,
   type Locale,
   type Product,
+  type PublicCategory,
   type Vendor,
 } from "@rad/types";
 import { priceToNumber } from "@/lib/money";
@@ -59,16 +60,40 @@ export function shopFloor(products: Product[]) {
   return products.filter((product) => isShopStatus(product.status));
 }
 
-/** Drops an artist the collection does not know, so a stale link shows every work instead of none. */
+/**
+ * Drops an artist the collection does not know, and a category/subcategory
+ * the live Category API does not know (or that isn't active, or whose
+ * subcategory doesn't belong to the selected category) — so a stale or
+ * tampered link shows every work instead of none, the same way an unknown
+ * artist already does.
+ */
 export function resolveCatalogFilters(
   filters: CatalogFilters,
   products: Product[],
+  categories: PublicCategory[] = [],
 ): CatalogFilters {
-  if (filters.artist === "all") return filters;
-  const known = products.some(
-    (product) => product.vendor && artistKey(product.vendor) === filters.artist,
-  );
-  return known ? filters : { ...filters, artist: "all" };
+  let resolved = filters;
+  if (resolved.artist !== "all") {
+    const knownArtist = products.some(
+      (product) =>
+        product.vendor && artistKey(product.vendor) === resolved.artist,
+    );
+    if (!knownArtist) resolved = { ...resolved, artist: "all" };
+  }
+  if (resolved.category !== "all") {
+    const category = categories.find((item) => item.slug === resolved.category);
+    if (!category) {
+      resolved = { ...resolved, category: "all", subcategory: "all" };
+    } else if (
+      resolved.subcategory !== "all" &&
+      !category.children.some((child) => child.slug === resolved.subcategory)
+    ) {
+      resolved = { ...resolved, subcategory: "all" };
+    }
+  } else if (resolved.subcategory !== "all") {
+    resolved = { ...resolved, subcategory: "all" };
+  }
+  return resolved;
 }
 
 function matchesStatus(product: Product, status: StatusFilter) {
@@ -117,17 +142,20 @@ export function refineCatalog(
   products: Product[],
   filters: CatalogFilters,
   locale: Locale,
+  categories: PublicCategory[] = [],
 ) {
   const query = normalizeQuery(filters.query, locale);
   return products
     .filter(
       (product) =>
         (filters.category === "all" || product.category === filters.category) &&
+        (filters.subcategory === "all" ||
+          product.subcategory === filters.subcategory) &&
         matchesStatus(product, filters.status) &&
         (filters.artist === "all" ||
           (product.vendor && artistKey(product.vendor) === filters.artist)) &&
         matchesPrice(product, filters) &&
-        productMatchesQuery(product, query, locale),
+        productMatchesQuery(product, query, locale, categories),
     )
     .sort(comparators[filters.sort]);
 }
