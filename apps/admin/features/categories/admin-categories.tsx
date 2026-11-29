@@ -103,15 +103,13 @@ export function AdminCategories({
                       onAddChild={() => openCreate(parent.id)}
                       onToggle={() => {
                         setActionError("");
-                        void onToggleActive(parent).catch(
-                          (error: unknown) => {
-                            setActionError(
-                              error instanceof Error && error.message
-                                ? error.message
-                                : "تغییر وضعیت دسته ناموفق بود.",
-                            );
-                          },
-                        );
+                        void onToggleActive(parent).catch((error: unknown) => {
+                          setActionError(
+                            error instanceof Error && error.message
+                              ? error.message
+                              : "تغییر وضعیت دسته ناموفق بود.",
+                          );
+                        });
                       }}
                       onEdit={() => {
                         setActionError("");
