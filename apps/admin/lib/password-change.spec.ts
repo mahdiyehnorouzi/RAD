@@ -44,7 +44,7 @@ test("admin password validation rejects a short, mismatched, or reused password"
 
 test("the staff password form has visibility, busy, success, and a stacked phone layout", () => {
   const source = readFileSync(
-    join(root, "components/admin-dashboard.tsx"),
+    join(root, "features/account/account-settings.tsx"),
     "utf8",
   );
   const css = readFileSync(join(root, "app/globals.css"), "utf8");
