@@ -3,10 +3,10 @@
 import { useMemo, useState } from "react";
 import { RotateCw } from "lucide-react";
 import { useLocale } from "@/components/i18n";
+import { useCategories } from "@/components/catalog";
 import { StateScreen } from "@/components/states";
 import { ButtonLink } from "@/components/ui/button-link";
 import { CardListSkeleton } from "@/components/ui/skeleton";
-import { categoryLabel } from "@/lib/catalog/artwork";
 import { reviewsPageCopy } from "../const";
 import { useReviewFeed } from "./hooks";
 import { ReviewCard } from "./review-card";
@@ -16,19 +16,22 @@ const ALL = "all";
 
 export function ReviewsPage() {
   const { locale } = useLocale();
+  const { labelOf } = useCategories();
   const c = reviewsPageCopy[locale];
   const { entries, status, retry } = useReviewFeed();
   const [filter, setFilter] = useState(ALL);
 
-  const categories = useMemo<string[]>(
+  const reviewedCategories = useMemo<string[]>(
     () => [
       ...new Set(
-        entries.flatMap((entry) => (entry.product ? [entry.product.category] : [])),
+        entries.flatMap((entry) =>
+          entry.product ? [entry.product.category] : [],
+        ),
       ),
     ],
     [entries],
   );
-  const active = categories.includes(filter) ? filter : ALL;
+  const active = reviewedCategories.includes(filter) ? filter : ALL;
   const visible =
     active === ALL
       ? entries
@@ -41,9 +44,13 @@ export function ReviewsPage() {
         <p>{c.lede}</p>
       </header>
 
-      {status === "ready" && categories.length > 1 ? (
-        <div className="reviews-page-filters" role="group" aria-label={c.filters}>
-          {[ALL, ...categories].map((id) => (
+      {status === "ready" && reviewedCategories.length > 1 ? (
+        <div
+          className="reviews-page-filters"
+          role="group"
+          aria-label={c.filters}
+        >
+          {[ALL, ...reviewedCategories].map((id) => (
             <button
               key={id}
               type="button"
@@ -51,7 +58,7 @@ export function ReviewsPage() {
               aria-pressed={active === id}
               onClick={() => setFilter(id)}
             >
-              {id === ALL ? c.all : categoryLabel(id, locale)}
+              {id === ALL ? c.all : labelOf(id, locale)}
             </button>
           ))}
         </div>

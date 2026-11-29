@@ -13,6 +13,7 @@ export {
 export { submitArtistApplication } from "./artist-collaboration";
 export { fetchArtwork, fetchArtworks } from "./artworks";
 export { fetchProduct } from "./catalog";
+export { fetchCategories } from "./categories";
 export {
   api,
   ApiError,

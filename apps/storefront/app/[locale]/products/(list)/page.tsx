@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { CatalogPage } from "@/components/catalog";
 import { getCatalog } from "@/lib/catalog/get-catalog-works";
+import { getCategories } from "@/lib/catalog/get-categories";
 import { catalogMetadata } from "@/lib/catalog/catalog-metadata";
 import { catalogHref, parseCatalogFilters } from "@/lib/catalog/filters";
 import {
@@ -15,25 +16,31 @@ type Props = {
 };
 
 async function loadCatalogView(searchParams: Props["searchParams"]) {
-  const [{ products, origin }, params] = await Promise.all([
+  const [{ products, origin }, categories, params] = await Promise.all([
     getCatalog(),
+    getCategories().catch(() => []),
     searchParams,
   ]);
-  const filters = resolveCatalogFilters(parseCatalogFilters(params), products);
-  return { products, live: origin === "api", filters };
+  const filters = resolveCatalogFilters(
+    parseCatalogFilters(params),
+    products,
+    categories,
+  );
+  return { products, live: origin === "api", filters, categories };
 }
 
 export async function generateMetadata({
   searchParams,
 }: Props): Promise<Metadata> {
-  const { products, filters } = await loadCatalogView(searchParams);
-  return catalogMetadata(filters, products);
+  const { products, filters, categories } = await loadCatalogView(searchParams);
+  return catalogMetadata(filters, products, categories);
 }
 
 export default async function Products({ searchParams }: Props) {
-  const { products, live, filters } = await loadCatalogView(searchParams);
+  const { products, live, filters, categories } =
+    await loadCatalogView(searchParams);
   const href = catalogHref(filters);
-  const listed = refineCatalog(shopFloor(products), filters, "fa");
+  const listed = refineCatalog(shopFloor(products), filters, "fa", categories);
 
   return (
     <>
