@@ -165,12 +165,46 @@ function base64url(buffer: Buffer) {
  * Disabled (both methods throw) when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET`
  * aren't configured, so the rest of the API boots and runs fine without
  * real Google credentials — see `AuthController`'s `configured` check.
+ *
+ * `client()` memoizes one `OAuth2Client` for this service's lifetime
+ * (NestJS instantiates `GoogleAuthService` as a singleton, so this is one
+ * instance per process, not per request) instead of building a fresh one
+ * on every call — RAD-002 follow-up. This is safe to share across
+ * concurrent requests precisely because every call already threads its
+ * own request-specific data through as *arguments*, never through
+ * instance state this class sets:
+ *  - `state`/the PKCE `code_verifier` are generated fresh per call in
+ *    `buildAuthorizationRequest` and round-tripped through the caller's
+ *    own cookie (see `auth.controller.ts`) — never stored on the client.
+ *  - `getToken({ code, codeVerifier })` and `verifyIdToken({ idToken,
+ *    audience })` both take the request's code/token/audience as
+ *    arguments; neither this service nor `resolveProfile` ever calls
+ *    `client.setCredentials(...)`, so `OAuth2Client.credentials` (the one
+ *    piece of real auth state the library *would* let a caller stash on
+ *    the instance) simply stays empty for the lifetime of this process —
+ *    nothing to leak between requests.
+ * The only state actually shared is the library's own signing-certs
+ * cache (`certificateCache`/`certificateExpiry`/`certificateCacheFormat`,
+ * all private to `OAuth2Client`): public Google signing keys, not a
+ * secret, and the library — not this code — decides when that cache is
+ * stale from Google's own `Cache-Control: max-age` on the certs response
+ * (see `getFederatedSignonCertsAsync` in google-auth-library's
+ * `oauth2client.js`) and fetches a fresh copy once it expires. Signature,
+ * issuer, audience, and expiry validation (`verifySignedJwtWithCertsAsync`)
+ * are untouched by this change and still run on every call; a cert-fetch
+ * failure still throws and still fails the sign-in closed, same as
+ * before. This does NOT address a persistent HTTP 403 fetching those
+ * certs (RAD-002's open network-restriction question) — it only avoids
+ * re-fetching certs on every request once they're already cached and not
+ * yet expired; the first fetch in any given cache window still goes over
+ * the network and still fails if that network path is blocked.
  */
 @Injectable()
 export class GoogleAuthService {
   private readonly clientId?: string;
   private readonly clientSecret?: string;
   private readonly redirectUri?: string;
+  private oauthClient?: OAuth2Client;
 
   constructor(private readonly config: ConfigService) {
     this.clientId = this.config.get<string>("GOOGLE_CLIENT_ID") || undefined;
@@ -188,11 +222,14 @@ export class GoogleAuthService {
     if (!this.configured) {
       throw new Error("Google OAuth is not configured");
     }
-    return new OAuth2Client({
-      clientId: this.clientId,
-      clientSecret: this.clientSecret,
-      redirectUri: this.redirectUri,
-    });
+    if (!this.oauthClient) {
+      this.oauthClient = new OAuth2Client({
+        clientId: this.clientId,
+        clientSecret: this.clientSecret,
+        redirectUri: this.redirectUri,
+      });
+    }
+    return this.oauthClient;
   }
 
   /** `state`/`codeVerifier` to store in the round-trip cookie, plus the URL to redirect the browser to. */
