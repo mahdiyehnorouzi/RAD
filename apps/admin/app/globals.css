@@ -383,6 +383,30 @@ nav.admin-nav > :is(a, button) svg:last-child {
 .topbar-bell svg {
   width: 17px;
 }
+/* Shared Button adds its own box, icon size, and focus ring. These rules
+   keep the circular bell geometry ahead of `.rad-button` and `.rad-button-icon`. */
+button.rad-button.topbar-bell {
+  width: 40px;
+  height: 40px;
+  min-height: 0;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  gap: 0;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  font-size: inherit;
+}
+button.rad-button.topbar-bell svg {
+  width: 17px;
+  height: 17px;
+}
+button.rad-button.topbar-bell:focus-visible {
+  outline: 2px solid var(--oxide);
+  outline-offset: 3px;
+}
 .topbar-bell .nav-count {
   position: absolute;
   top: -4px;
@@ -2566,6 +2590,36 @@ button.stat-tile.is-active {
   border-color: var(--mineral);
   box-shadow: inset 0 0 0 1px var(--mineral);
 }
+/* Beat `.rad-button` / `.rad-button-md` / `[aria-pressed]` so a selectable
+   tile stays a stacked paper card, including its pressed outline. */
+button.rad-button.stat-tile {
+  width: 100%;
+  min-height: 0;
+  height: auto;
+  padding: 20px 18px;
+  display: grid;
+  gap: 10px;
+  align-content: start;
+  align-items: stretch;
+  justify-content: stretch;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--paper);
+  color: inherit;
+  font: inherit;
+  text-align: right;
+  cursor: pointer;
+}
+button.rad-button.stat-tile.is-active,
+button.rad-button.stat-tile[aria-pressed="true"] {
+  background: var(--paper);
+  border-color: var(--mineral);
+  box-shadow: inset 0 0 0 1px var(--mineral);
+}
+button.rad-button.stat-tile:focus-visible {
+  outline: 2px solid var(--oxide);
+  outline-offset: 3px;
+}
 .stat-tile .stat-icon {
   width: 34px;
   height: 34px;
@@ -3918,6 +3972,38 @@ button.commission-lightbox-nav {
   background: var(--canvas);
   color: var(--ink);
   text-decoration: none;
+}
+/* Notice rows that are actions use Button. Links keep `.admin-notice-row`. */
+button.rad-button.admin-notice-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  min-height: 48px;
+  height: auto;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: var(--font-weight-medium);
+  line-height: 1.4;
+  text-align: right;
+  text-decoration: none;
+}
+button.rad-button.admin-notice-row:hover,
+button.rad-button.admin-notice-row:focus-visible {
+  background: var(--canvas);
+  color: var(--ink);
+  text-decoration: none;
+}
+button.rad-button.admin-notice-row:focus-visible {
+  outline: 2px solid var(--oxide);
+  outline-offset: 3px;
 }
 
 .admin-notice-copy {

@@ -641,9 +641,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <h1>{title}</h1>
             </div>
             <div className="admin-notice-menu" ref={noticeMenuRef}>
-              <button
+              <Button
                 ref={noticeBellRef}
-                type="button"
+                variant="ghost"
+                shape="icon"
                 className="topbar-bell"
                 aria-label="اعلان‌های استودیو"
                 aria-expanded={noticesOpen}
@@ -656,7 +657,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                     {number.format(notificationCount)}
                   </em>
                 )}
-              </button>
+              </Button>
               {noticesOpen && (
                 <section
                   id="admin-notices"
@@ -665,8 +666,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 >
                   <strong>اعلان‌های خوانده‌نشده</strong>
                   {openMessages > 0 && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      fullWidth
                       className="admin-notice-row"
                       onClick={() => {
                         setNoticesOpen(false);
@@ -679,12 +681,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
                           {number.format(openMessages)} گفت‌وگوی خوانده‌نشده
                         </b>
                       </span>
-                    </button>
+                    </Button>
                   )}
                   {pendingOrders.map((order) => (
-                    <button
+                    <Button
                       key={order.id}
-                      type="button"
+                      variant="ghost"
+                      fullWidth
                       className="admin-notice-row"
                       onClick={() => {
                         setNoticesOpen(false);
@@ -696,7 +699,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                         <b>سفارش فروشگاه</b>
                         <span className="admin-notice-id">{order.id}</span>
                       </span>
-                    </button>
+                    </Button>
                   ))}
                   {pendingCommissions.map((commission) => {
                     const message = latestCustomerMessage(commission);
