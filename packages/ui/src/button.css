@@ -4,9 +4,9 @@
   justify-content: center;
   gap: 8px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: var(--rad-radius-control, 12px);
   font-weight: 500;
-  font-family: inherit;
+  font-family: var(--rad-font-body, inherit);
   cursor: pointer;
   transition:
     background-color 0.15s ease,
@@ -68,15 +68,15 @@
 
 /* Variants */
 .rad-button-primary {
-  background: var(--mineral, #4a3b2f);
-  border-color: var(--mineral, #4a3b2f);
+  background: var(--rad-color-accent, #4a3b2f);
+  border-color: var(--rad-color-accent, #4a3b2f);
   color: #fff;
 }
 
 .rad-button-secondary {
   background: transparent;
-  border-color: var(--mineral, #4a3b2f);
-  color: var(--mineral, #4a3b2f);
+  border-color: var(--rad-color-accent, #4a3b2f);
+  color: var(--rad-color-accent, #4a3b2f);
 }
 
 .rad-button-danger {
@@ -88,13 +88,13 @@
 .rad-button-ghost {
   background: transparent;
   border-color: transparent;
-  color: var(--mineral, #4a3b2f);
+  color: var(--rad-color-accent, #4a3b2f);
 }
 
 .rad-button-link {
   background: transparent;
   border-color: transparent;
-  color: var(--mineral, #4a3b2f);
+  color: var(--rad-color-accent, #4a3b2f);
   text-decoration: underline;
   padding-inline: 0;
   min-height: auto;
@@ -102,8 +102,12 @@
 }
 
 .rad-button[aria-pressed="true"] {
-  background: rgba(74, 59, 47, 0.12);
-  border-color: var(--mineral, #4a3b2f);
+  background: color-mix(
+    in srgb,
+    var(--rad-color-accent, #4a3b2f) 12%,
+    transparent
+  );
+  border-color: var(--rad-color-accent, #4a3b2f);
 }
 
 .rad-button-loading {
@@ -132,7 +136,7 @@
 
 .rad-button-secondary.rad-button-loading::after,
 .rad-button-ghost.rad-button-loading::after {
-  color: var(--mineral, #4a3b2f);
+  color: var(--rad-color-accent, #4a3b2f);
 }
 
 @keyframes rad-button-spin {

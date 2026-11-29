@@ -1,4 +1,4 @@
-# UI inventory (RAD-165) and shared-primitive pilot (RAD-166)
+# UI inventory (RAD-165), shared primitives, and design-system work
 
 Source check: `origin/main` plus this branch. Themes stay separate. Admin canvas and 12px radius are not the storefront canvas and 4px radius.
 
@@ -21,6 +21,12 @@ Source check: `origin/main` plus this branch. Themes stay separate. Admin canvas
 | Stat tile | `components/admin-stat-tile.tsx` | Overview stats and Tags summary cards | Admin-local. Tags uses `onSelect`, so the control is a button. |
 | Empty and loading | `admin-async-region.tsx`, `admin-list-chrome.tsx`; storefront `state-panel.tsx`, `skeleton.tsx` | Each app | Keep local. |
 | Dialog | `components/admin-dialog.tsx` | Admin editors | Keep local. |
+
+## Shared design-system foundation
+
+`packages/ui/src/tokens.css` defines the semantic token contract for package components (`--rad-color-*`, `--rad-radius-control`, and `--rad-font-body`). Admin and Storefront import that contract while keeping their palette values in their own theme files. `packages/ui/.storybook/` previews the primitives with an Admin/Storefront theme switch. Use `npm run storybook --workspace @rad/ui` to open it.
+
+Tailwind remains the utility layer for layout, spacing, and simple responsive composition. Keep component CSS for interaction states, complex selectors, animation, and styles where semantic class names make the structure easier to maintain. Migrate Storefront one feature at a time, removing the old rules only after checking the same states and breakpoints in the app and Storybook.
 
 ## Deferred
 

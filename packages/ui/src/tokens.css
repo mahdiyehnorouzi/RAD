@@ -1,0 +1,19 @@
+/*
+ * Semantic token contract for @rad/ui.
+ *
+ * Each app keeps its own palette and maps its existing theme variables into
+ * these roles. Components in this package depend on the roles below instead
+ * of knowing which app supplied the value.
+ */
+:root,
+[data-rad-theme] {
+  --rad-color-canvas: var(--canvas, #eee7dc);
+  --rad-color-surface: var(--paper, #f7f2e9);
+  --rad-color-text: var(--ink, #18231f);
+  --rad-color-accent: var(--mineral, var(--moss, #263d34));
+  --rad-color-border: var(--line, #d6cfc3);
+  --rad-color-muted: var(--muted, #6f726b);
+  --rad-color-highlight: var(--oxide, #8a4938);
+  --rad-radius-control: var(--radius-md, var(--radius, 4px));
+  --rad-font-body: var(--font-sans, var(--font, Tahoma, sans-serif));
+}

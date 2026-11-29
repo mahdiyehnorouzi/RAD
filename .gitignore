@@ -18,3 +18,4 @@ pricing-report.json
 test-results/
 playwright-report/
 tests/reports/
+**/storybook-static/

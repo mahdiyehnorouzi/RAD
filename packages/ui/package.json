@@ -3,11 +3,24 @@
   "version": "1.5.1",
   "private": true,
   "type": "module",
+  "scripts": {
+    "storybook": "storybook dev -p 6006",
+    "build-storybook": "storybook build"
+  },
+  "dependencies": {
+    "@rad/types": "1.5.1"
+  },
   "peerDependencies": {
-    "react": "^19",
-    "next": ">=16"
+    "next": ">=16",
+    "react": "^19"
+  },
+  "devDependencies": {
+    "@storybook/addon-docs": "^10.6.9",
+    "@storybook/react-vite": "^10.6.9",
+    "storybook": "^10.6.9"
   },
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./tokens.css": "./src/tokens.css"
   }
 }
