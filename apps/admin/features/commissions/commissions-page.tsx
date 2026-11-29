@@ -1,0 +1,46 @@
+"use client";
+
+import { useAdminChrome } from "../../components/admin-shell";
+import { AdminCommissions } from "../../components/admin-commissions";
+
+export function CommissionsPage() {
+  const { workspace, announce } = useAdminChrome();
+  return (
+    <AdminCommissions
+      commissions={workspace.commissions}
+      loading={
+        !workspace.loadedKeys.has("commissions") &&
+        !workspace.loadErrors.has("commissions")
+      }
+      loadError={workspace.loadErrors.has("commissions")}
+      onRetry={() => workspace.retryResource("commissions")}
+      canWrite={workspace.can("order.write")}
+      onBeginReview={async (id) => {
+        try {
+          await workspace.beginCommissionReview(id);
+        } catch (error) {
+          announce((error as Error).message);
+          throw error;
+        }
+      }}
+      onDecide={async (input) => {
+        try {
+          await workspace.decideCommission(input);
+          announce("تصمیم برای مشتری ارسال شد.");
+        } catch (error) {
+          announce((error as Error).message);
+          throw error;
+        }
+      }}
+      onMessage={async (id, body, internal, operationId) => {
+        try {
+          await workspace.messageCommission(id, body, internal, operationId);
+          announce("پیام برای مشتری ارسال شد.");
+        } catch (error) {
+          announce((error as Error).message);
+          throw error;
+        }
+      }}
+    />
+  );
+}
