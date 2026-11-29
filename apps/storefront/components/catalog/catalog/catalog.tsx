@@ -5,6 +5,7 @@ import { Check, ChevronLeft, ChevronRight, ShoppingBag } from "lucide-react";
 import type { Product } from "@rad/types";
 import { useCart } from "@/features/cart";
 import { useLocale } from "@/components/i18n";
+import { useCategories } from "../categories-provider";
 import { useCommerce } from "@/components/commerce";
 import { useCatalogRefresh } from "@/hooks/use-catalog-refresh";
 import { ApiError, isNetworkError } from "@/lib/api";
@@ -35,6 +36,7 @@ const clearedPanel: Partial<CatalogFilters> = {
 const clearedRefinements: Partial<CatalogFilters> = {
   ...clearedPanel,
   category: "all",
+  subcategory: "all",
 };
 
 function panelRefinements(filters: CatalogFilters) {
@@ -59,13 +61,14 @@ export function Catalog({
   intro?: React.ReactNode;
 }) {
   const { locale } = useLocale();
+  const { categories } = useCategories();
   const refresh = useCatalogRefresh();
   const failed = !live;
   const { filters: state, update } = useCatalogFilters(initialFilters);
   const panelId = useId();
   const [filtersOpen, setFiltersOpen] = useState(false);
   const shopProducts = shopFloor(products);
-  const visible = refineCatalog(shopProducts, state, locale);
+  const visible = refineCatalog(shopProducts, state, locale, categories);
   const artists = catalogArtists(shopProducts);
   const activeFilters = panelRefinements(state);
 
@@ -85,7 +88,9 @@ export function Catalog({
       <CatalogCategories
         products={shopProducts}
         active={state.category}
-        onSelect={(category) => update({ category })}
+        activeSubcategory={state.subcategory}
+        onSelect={(category) => update({ category, subcategory: "all" })}
+        onSelectSubcategory={(subcategory) => update({ subcategory })}
       />
       <CatalogBar
         count={visible.length}

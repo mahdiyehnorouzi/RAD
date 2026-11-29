@@ -12,6 +12,7 @@ import {
   Palette,
   Ruler,
   ScrollText,
+  Shapes,
   SquareStack,
   Weight,
   type LucideIcon,
@@ -21,11 +22,13 @@ import {
   type Artwork,
   type Locale,
   type Product,
+  type PublicCategory,
 } from "@rad/types";
 import { RadFingerprint } from "@/components/identity";
 import { useLocale } from "@/components/i18n";
+import { useCategories } from "@/components/catalog";
 import type { RadPassport } from "@/components/passport/type";
-import { categoryLabel } from "@/lib/catalog/artwork";
+import { categoryLabelFrom } from "@/lib/catalog/artwork";
 import type { WorkTexture } from "@/lib/catalog/material-texture";
 import { productCopy } from "@/lib/catalog/products";
 import { formatArtworkNumber } from "@/components/product/listing";
@@ -103,6 +106,7 @@ function specRows(
   textures: WorkTexture[],
   locale: Locale,
   recordNumber: string | null,
+  categories: PublicCategory[],
 ): SpecRow[] {
   const c = pdpCopy[locale];
   const copy = productCopy(product, locale);
@@ -113,7 +117,7 @@ function specRows(
       ? product.vendor.displayName
       : product.vendor.displayNameEn
     : c.studio;
-  const Category = CATEGORY_ICONS[product.category];
+  const Category = CATEGORY_ICONS[product.category] ?? Shapes;
   const body = artwork?.materials.body[locale];
   const materialProse = body && !described(body) ? body : undefined;
   const namedSpots = textures.filter((texture) => texture.spot).length >= 2;
@@ -203,7 +207,15 @@ function specRows(
     {
       key: "category",
       label: c.specCategory,
-      value: categoryLabel(product.category, locale),
+      value: categoryLabelFrom(categories, product.category, locale),
+      icon: <Category />,
+    },
+    {
+      key: "subcategory",
+      label: c.specSubcategory,
+      value: product.subcategory
+        ? categoryLabelFrom(categories, product.subcategory, locale)
+        : undefined,
       icon: <Category />,
     },
     ...recorded,
@@ -247,6 +259,7 @@ export function ProductSpecs({
   textures: WorkTexture[];
 }) {
   const { locale, number } = useLocale();
+  const { categories } = useCategories();
   const c = pdpCopy[locale];
   const recordNumber = formatArtworkNumber(product, number, locale);
   const rows = specRows(
@@ -256,6 +269,7 @@ export function ProductSpecs({
     textures,
     locale,
     recordNumber,
+    categories,
   );
 
   return (

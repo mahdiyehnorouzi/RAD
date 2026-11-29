@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
-import type { Product } from "@rad/types";
-import { categoryLabel } from "@/lib/catalog/artwork";
+import type { Product, PublicCategory } from "@rad/types";
+import { categoryLabelFrom } from "@/lib/catalog/artwork";
 import {
   catalogHref,
   defaultCatalogFilters,
@@ -28,9 +28,12 @@ function catalogLandingFilters(filters: CatalogFilters): CatalogFilters {
 export function catalogMetadata(
   filters: CatalogFilters,
   products: Product[],
+  categories: PublicCategory[] = [],
 ): Metadata {
   const category =
-    filters.category === "all" ? null : categoryLabel(filters.category, "fa");
+    filters.category === "all"
+      ? null
+      : categoryLabelFrom(categories, filters.category, "fa");
   const artist =
     filters.artist === "all"
       ? null

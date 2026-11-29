@@ -50,3 +50,9 @@ test("commerce lookup never invents unpriced products or substitutes registry da
   assert.deepEqual(commerceProducts([]), []);
   assert.deepEqual(commerceProducts([{ ...work, price: null }]), []);
 });
+
+test("a work's subcategory carries through to the shop product, so subcategory filtering has something to match", () => {
+  const withSubcategory = { ...work, subcategory: "mugs" } as Artwork;
+  assert.equal(commerceProducts([withSubcategory])[0].subcategory, "mugs");
+  assert.equal(commerceProducts([work])[0].subcategory, null);
+});

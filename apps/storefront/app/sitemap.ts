@@ -5,7 +5,7 @@ import { livePiecesFrom } from "@/lib/now";
 import { passportsFrom } from "@/lib/passport";
 import { CURRENT_POLICY_VERSIONS, POLICY_SLUGS } from "@rad/types";
 import { absoluteUrl } from "@/lib/seo";
-import { artworkCategories } from "@/lib/catalog/artwork";
+import { getCategories } from "@/lib/catalog/get-categories";
 import {
   catalogHref,
   defaultCatalogFilters,
@@ -16,13 +16,13 @@ import { PRODUCT_SEO, productSeoState } from "@/lib/catalog/product-seo";
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const { artworks, products } = await getCatalog();
+  const categories = await getCategories().catch(() => []);
+  const categorySlugs = new Set(categories.map((category) => category.slug));
   const lastModified = new Date();
   const shelf = shopFloor(products);
   const catalogLandings: CatalogFilters[] = [
     ...[...new Set(shelf.map((product) => product.category))]
-      .filter((category) =>
-        artworkCategories.some((item) => item.id === category),
-      )
+      .filter((category) => categorySlugs.has(category))
       .map((category) => ({ ...defaultCatalogFilters, category })),
     ...catalogArtists(shelf).map((artist) => ({
       ...defaultCatalogFilters,
