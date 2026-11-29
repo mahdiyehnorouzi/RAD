@@ -21,7 +21,10 @@ const categories = [ceramics];
 
 test("categoryLabelFrom resolves a root category's name", () => {
   assert.equal(categoryLabelFrom(categories, "ceramics", "en"), "Ceramics");
-  assert.equal(categoryLabelFrom(categories, "ceramics", "fa"), "سفال و سرامیک");
+  assert.equal(
+    categoryLabelFrom(categories, "ceramics", "fa"),
+    "سفال و سرامیک",
+  );
 });
 
 test("categoryLabelFrom resolves a subcategory's name", () => {

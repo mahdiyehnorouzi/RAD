@@ -10,9 +10,13 @@ type CategoriesValue = {
   /** A root or child category's name in `locale`, by slug; the slug itself when unknown (legacy data). */
   labelOf: (slug: string | null | undefined, locale: Locale) => string;
   /** The active subcategories under a root category's slug, or `[]` when it has none or is unknown. */
-  subcategoriesOf: (parentSlug: string | null | undefined) => PublicCategoryChild[];
+  subcategoriesOf: (
+    parentSlug: string | null | undefined,
+  ) => PublicCategoryChild[];
   /** The root category a subcategory slug belongs to, or `undefined` when unknown. */
-  parentOf: (subcategorySlug: string | null | undefined) => PublicCategory | undefined;
+  parentOf: (
+    subcategorySlug: string | null | undefined,
+  ) => PublicCategory | undefined;
 };
 
 const CategoriesContext = createContext<CategoriesValue | null>(null);

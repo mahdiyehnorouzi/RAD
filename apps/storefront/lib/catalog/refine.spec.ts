@@ -80,8 +80,16 @@ test("availability sort puts in-stock works before sold/gone ones, newest first 
 });
 
 test("refineCatalog matches a product's subcategory, not just its parent category", () => {
-  const mug = product({ slug: "mug", category: "ceramics", subcategory: "mugs" });
-  const bowl = product({ slug: "bowl", category: "ceramics", subcategory: null });
+  const mug = product({
+    slug: "mug",
+    category: "ceramics",
+    subcategory: "mugs",
+  });
+  const bowl = product({
+    slug: "bowl",
+    category: "ceramics",
+    subcategory: null,
+  });
 
   const result = refineCatalog(
     [mug, bowl],

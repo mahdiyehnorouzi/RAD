@@ -28,9 +28,10 @@ const budgetField = {
 /**
  * Visual presentation and filter-field configuration, keyed by category
  * slug — not a category registry. A category not listed here still works
- * (no extra filter fields, a generic preview); see `artworkCategoryById`.
+ * (no extra filter fields, a generic preview). Not exported: every caller
+ * goes through `artworkCategoryById`.
  */
-export const artworkCategories: ArtworkCategory[] = [
+const artworkCategories: ArtworkCategory[] = [
   {
     id: "ceramics",
     visual: "vessel",

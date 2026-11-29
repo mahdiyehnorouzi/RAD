@@ -1,4 +1,4 @@
-import type {ProductCategory, ProductVisual} from "@rad/types";
+import type { ProductCategory, ProductVisual } from "@rad/types";
 
 export type ArtworkField = {
   key: string;

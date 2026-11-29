@@ -78,7 +78,11 @@ export function ReviewCard({ entry }: { entry: ReviewEntry }) {
         <figure className="review-entry-photo">
           <img
             src={photo}
-            alt={review.image ? fill(c.customerPhoto, { author: review.author, work }) : work}
+            alt={
+              review.image
+                ? fill(c.customerPhoto, { author: review.author, work })
+                : work
+            }
             loading="lazy"
             decoding="async"
           />

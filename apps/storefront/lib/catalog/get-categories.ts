@@ -25,7 +25,10 @@ function loadCategoriesForProcess(): Promise<PublicCategory[]> {
   const value = fetchCategories({
     next: { revalidate: 30, tags: [CATALOG_TAG] },
   });
-  processCategoriesCache = { value, expiresAt: now + CATEGORIES_PROCESS_CACHE_MS };
+  processCategoriesCache = {
+    value,
+    expiresAt: now + CATEGORIES_PROCESS_CACHE_MS,
+  };
   // Don't cache a rejection: let the next caller retry instead of failing
   // every request for the rest of the window.
   value.catch(() => {

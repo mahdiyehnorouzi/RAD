@@ -24,7 +24,9 @@ export function ReviewsPage() {
   const reviewedCategories = useMemo<string[]>(
     () => [
       ...new Set(
-        entries.flatMap((entry) => (entry.product ? [entry.product.category] : [])),
+        entries.flatMap((entry) =>
+          entry.product ? [entry.product.category] : [],
+        ),
       ),
     ],
     [entries],
@@ -43,7 +45,11 @@ export function ReviewsPage() {
       </header>
 
       {status === "ready" && reviewedCategories.length > 1 ? (
-        <div className="reviews-page-filters" role="group" aria-label={c.filters}>
+        <div
+          className="reviews-page-filters"
+          role="group"
+          aria-label={c.filters}
+        >
           {[ALL, ...reviewedCategories].map((id) => (
             <button
               key={id}

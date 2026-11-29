@@ -39,7 +39,10 @@ test("applyCatalogFilters writes and clears the subcategory key the same way it 
   });
   assert.equal(withSub.get("subcategory"), "mugs");
 
-  const cleared = applyCatalogFilters(new URLSearchParams(), defaultCatalogFilters);
+  const cleared = applyCatalogFilters(
+    new URLSearchParams(),
+    defaultCatalogFilters,
+  );
   assert.equal(cleared.get("subcategory"), null);
 });
 
