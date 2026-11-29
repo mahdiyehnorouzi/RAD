@@ -501,7 +501,7 @@ export function PassportEditor({
               برای افزودن نقطه، ابتدا حداقل یک عکس برای اثر بارگذاری کنید.
             </p>
           )}
-          {marks.length ? (
+          {markImage ? (
             <Button
               type="button"
               variant="secondary"

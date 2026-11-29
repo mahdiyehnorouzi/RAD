@@ -54,6 +54,17 @@ test("a product with images can place marks against the first one", () => {
   assert.match(html, /passport-marks-stage/);
 });
 
+test("a product with images but no marks yet still shows the edit-mode toggle, so a first mark can be placed", () => {
+  // Regression: the toggle used to be gated on `marks.length`, which made it
+  // impossible to leave preview mode (where clicks on the stage are ignored)
+  // for any product that doesn't already have a mark — i.e. every product
+  // before its first mark is placed.
+  const html = markup(
+    product({ images: [{ storage: "legacy_base64", src: "/a.webp" }] }),
+  );
+  assert.match(html, /نمایش برای ویرایش/);
+});
+
 test("a fully populated Passport record round-trips into the form fields without crashing", () => {
   const html = markup(
     product({
