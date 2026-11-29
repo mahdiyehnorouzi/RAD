@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Button } from "@rad/ui";
 
 const number = new Intl.NumberFormat("fa-IR");
 
@@ -32,13 +33,13 @@ export function StatTile({
   );
   if (!onSelect) return <article className="stat-tile">{body}</article>;
   return (
-    <button
-      type="button"
+    <Button
+      variant="ghost"
       className={`stat-tile${pressed ? " is-active" : ""}`}
       aria-pressed={pressed}
       onClick={onSelect}
     >
       {body}
-    </button>
+    </Button>
   );
 }

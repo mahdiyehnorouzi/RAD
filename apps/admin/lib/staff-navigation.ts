@@ -28,14 +28,21 @@ export function isTagsPath(pathname: string) {
   return pathname === "/tags" || pathname.startsWith("/tags/");
 }
 
-type StudioRoute =
+export type StudioRoute =
   | "reviews"
   | "help"
   | "messages"
   | "shape"
   | "products"
   | "categories"
-  | "tags";
+  | "tags"
+  | "orders"
+  | "damage"
+  | "commissions"
+  | "attributes"
+  | "users"
+  | "members"
+  | "account";
 
 const studioPath: Record<StudioRoute, string> = {
   reviews: "/reviews",
@@ -45,9 +52,20 @@ const studioPath: Record<StudioRoute, string> = {
   products: "/products",
   categories: "/categories",
   tags: "/tags",
+  orders: "/orders",
+  damage: "/damage",
+  commissions: "/commissions",
+  attributes: "/attributes",
+  users: "/users",
+  members: "/members",
+  account: "/account",
 };
 
-/** Independent studio routes. Every other section still lives on `/`. */
+export function isStudioSection(section: AdminSection): section is StudioRoute {
+  return Object.prototype.hasOwnProperty.call(studioPath, section);
+}
+
+/** Independent studio routes. Overview stays on `/`. */
 function studioRoute(pathname: string): StudioRoute | null {
   if (isReviewsPath(pathname)) return "reviews";
   if (isHelpPath(pathname)) return "help";
@@ -56,7 +74,29 @@ function studioRoute(pathname: string): StudioRoute | null {
   if (isProductsPath(pathname)) return "products";
   if (isCategoriesPath(pathname)) return "categories";
   if (isTagsPath(pathname)) return "tags";
+  if (pathname === "/orders" || pathname.startsWith("/orders/"))
+    return "orders";
+  if (pathname === "/damage" || pathname.startsWith("/damage/"))
+    return "damage";
+  if (pathname === "/commissions" || pathname.startsWith("/commissions/")) {
+    return "commissions";
+  }
+  if (pathname === "/attributes" || pathname.startsWith("/attributes/")) {
+    return "attributes";
+  }
+  if (pathname === "/users" || pathname.startsWith("/users/")) return "users";
+  if (pathname === "/members" || pathname.startsWith("/members/"))
+    return "members";
+  if (pathname === "/account" || pathname.startsWith("/account/"))
+    return "account";
   return null;
+}
+
+/** Old bookmarks `/#commissions/<id>` open the commissions route and keep the hash. */
+export function commissionsHashRedirect(pathname: string, hash: string) {
+  if (normalizeStudioPath(pathname) !== "/") return null;
+  if (!hash.startsWith("#commissions/")) return null;
+  return `/commissions${hash.startsWith("#") ? hash : `#${hash}`}`;
 }
 
 /** Sidebar href for a section that has left `/`. Null for dashboard sections. */
@@ -106,15 +146,7 @@ export function planSectionSelect(
   current: StudioView,
   next: AdminSection,
 ): NavigationPlan {
-  if (
-    next === "reviews" ||
-    next === "help" ||
-    next === "messages" ||
-    next === "shape" ||
-    next === "products" ||
-    next === "categories" ||
-    next === "tags"
-  ) {
+  if (isStudioSection(next)) {
     const pathname = studioPath[next];
     if (normalizeStudioPath(current.pathname) === pathname) {
       return { view: current, load: null };
@@ -124,7 +156,7 @@ export function planSectionSelect(
       load: next,
     };
   }
-  const view = { pathname: "/", section: next };
+  const view = { pathname: "/", section: "overview" as AdminSection };
   const unchanged = current.pathname === "/" && current.section === next;
   return { view, load: unchanged ? null : next };
 }
@@ -179,11 +211,7 @@ export function withOrderFocus(
   pending: PendingNavigation | null,
   orderId: string,
 ): PendingNavigation | null {
-  if (
-    !pending ||
-    normalizeStudioPath(pending.pathname) !== "/" ||
-    pending.section !== "orders"
-  ) {
+  if (!pending || normalizeStudioPath(pending.pathname) !== "/orders") {
     return pending;
   }
   return { ...pending, focusOrderId: orderId };
@@ -264,6 +292,14 @@ export type StudioLinkAction = {
  * when one exists, so a second click does not treat the stale rendered URL
  * as current. The pathname effect performs the one fetch. `skip` stays null.
  */
+export function startStudioRoute(
+  visible: StudioView,
+  route: StudioRoute,
+  pending: PendingNavigation | null = null,
+) {
+  return startStudioLink(visible, route, pending);
+}
+
 function startStudioLink(
   visible: StudioView,
   route: StudioRoute,

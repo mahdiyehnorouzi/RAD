@@ -49,27 +49,18 @@ import { useAdminWorkspace } from "../hooks/use-admin-workspace";
 import { roleLabels, type AdminSection } from "../lib/admin-data";
 import {
   initialDashboardSection,
-  isHelpPath,
-  isMessagesPath,
-  isCategoriesPath,
-  isProductsPath,
-  isTagsPath,
-  isReviewsPath,
-  isShapePath,
+  sectionDataTarget,
   settleStudioPath,
   staffGate,
-  startHelpLink,
-  startMessagesLink,
-  startCategoriesLink,
-  startProductsLink,
-  startTagsLink,
-  startReviewsLink,
   startSectionSelect,
-  startShapeLink,
+  startStudioRoute,
   studioHistoryHref,
+  commissionsHashRedirect,
+  isStudioSection,
   studioNavHref,
   withOrderFocus,
   type PendingNavigation,
+  type StudioRoute,
 } from "../lib/staff-navigation";
 import { AdminLogin } from "./admin-login";
 
@@ -153,21 +144,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const [noticesOpen, setNoticesOpen] = useState(false);
   const noticeMenuRef = useRef<HTMLDivElement>(null);
   const noticeBellRef = useRef<HTMLButtonElement>(null);
-  const reviewsActive = isReviewsPath(pathname);
-  const helpActive = isHelpPath(pathname);
-  const messagesActive = isMessagesPath(pathname);
-  const shapeActive = isShapePath(pathname);
-  const productsActive = isProductsPath(pathname);
-  const categoriesActive = isCategoriesPath(pathname);
-  const tagsActive = isTagsPath(pathname);
-  const routeActive =
-    reviewsActive ||
-    helpActive ||
-    messagesActive ||
-    shapeActive ||
-    productsActive ||
-    categoriesActive ||
-    tagsActive;
+  const pathSection = sectionDataTarget(pathname, "overview");
+  const routeActive = pathSection !== "overview";
   // skip: go() already fetched for a path change. pending: latest choice
   // whose URL has not committed. seen: last pathname this effect applied.
   const skipPathLoad = useRef<AdminSection | null>(null);
@@ -229,7 +207,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     skipPathLoad.current = action.skip;
     if (action.section !== sectionRef.current) setSection(action.section);
     sectionRef.current = action.section;
-    const url = `/${targetHash}`;
+    const url = `/commissions${targetHash.startsWith("#") ? targetHash : `#${targetHash}`}`;
     if (action.push) router.push(url);
     else if (action.replace) router.replace(url);
     else applyCommissionHash(targetHash);
@@ -256,33 +234,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
     };
   }, [noticesOpen]);
 
-  const followStudioLink = (
-    route:
-      | "reviews"
-      | "help"
-      | "messages"
-      | "shape"
-      | "products"
-      | "categories"
-      | "tags",
-  ) => {
+  const followStudioLink = (route: StudioRoute) => {
     setMobileNav(false);
     setNoticesOpen(false);
     const visible = { pathname, section: sectionRef.current };
-    const action =
-      route === "reviews"
-        ? startReviewsLink(visible, pendingNav.current)
-        : route === "help"
-          ? startHelpLink(visible, pendingNav.current)
-          : route === "messages"
-            ? startMessagesLink(visible, pendingNav.current)
-            : route === "shape"
-              ? startShapeLink(visible, pendingNav.current)
-              : route === "products"
-                ? startProductsLink(visible, pendingNav.current)
-                : route === "categories"
-                  ? startCategoriesLink(visible, pendingNav.current)
-                  : startTagsLink(visible, pendingNav.current);
+    const action = startStudioRoute(visible, route, pendingNav.current);
     pendingNav.current = action.pending;
     skipPathLoad.current = action.skip;
     if (action.replace) router.replace(action.replace);
@@ -325,6 +281,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
     if (settled.load) void workspace.loadSection(settled.load);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [workspace.authStatus, pathname]);
+
+  useEffect(() => {
+    if (workspace.authStatus !== "authenticated") return;
+    const next = commissionsHashRedirect(pathname, window.location.hash);
+    if (next) router.replace(next);
+  }, [pathname, router, workspace.authStatus]);
 
   const gate = staffGate(
     workspace.authStatus,
@@ -428,21 +390,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const openDamage = workspace.damageReports.filter(
     (report) => report.status === "submitted" || report.status === "reviewing",
   ).length;
-  const title = reviewsActive
-    ? "نظر مشتریان"
-    : helpActive
-      ? "پرسش‌های راهنما"
-      : messagesActive
-        ? "پیام‌ها"
-        : shapeActive
-          ? "پرسشنامه‌ی شکل"
-          : productsActive
-            ? "آثار و محصولات"
-            : categoriesActive
-              ? "دسته‌بندی‌ها"
-              : tagsActive
-                ? "تگ‌ها و QR"
-                : navItems.find((item) => item.id === section)?.label;
+  const title = navItems.find(
+    (item) => item.id === (routeActive ? pathSection : section),
+  )?.label;
 
   return (
     <AdminChromeContext.Provider
@@ -492,38 +442,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
           </div>
           <nav className="admin-nav">
             {navItems.map(({ id, label, icon: Icon }) => {
-              const className =
-                id === "reviews"
-                  ? reviewsActive
-                    ? "active"
-                    : ""
-                  : id === "help"
-                    ? helpActive
-                      ? "active"
-                      : ""
-                    : id === "messages"
-                      ? messagesActive
-                        ? "active"
-                        : ""
-                      : id === "shape"
-                        ? shapeActive
-                          ? "active"
-                          : ""
-                        : id === "products"
-                          ? productsActive
-                            ? "active"
-                            : ""
-                          : id === "categories"
-                            ? categoriesActive
-                              ? "active"
-                              : ""
-                            : id === "tags"
-                              ? tagsActive
-                                ? "active"
-                                : ""
-                              : !routeActive && section === id
-                                ? "active"
-                                : "";
+              const activeId = routeActive ? pathSection : section;
+              const className = id === activeId ? "active" : "";
               const body = (
                 <>
                   <Icon />
@@ -559,15 +479,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   <ChevronLeft />
                 </>
               );
-              if (
-                id === "reviews" ||
-                id === "help" ||
-                id === "messages" ||
-                id === "shape" ||
-                id === "products" ||
-                id === "categories" ||
-                id === "tags"
-              ) {
+              if (isStudioSection(id)) {
                 return (
                   <Link
                     key={id}
@@ -641,9 +553,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <h1>{title}</h1>
             </div>
             <div className="admin-notice-menu" ref={noticeMenuRef}>
-              <button
+              <Button
                 ref={noticeBellRef}
-                type="button"
+                variant="ghost"
+                shape="icon"
                 className="topbar-bell"
                 aria-label="اعلان‌های استودیو"
                 aria-expanded={noticesOpen}
@@ -656,7 +569,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                     {number.format(notificationCount)}
                   </em>
                 )}
-              </button>
+              </Button>
               {noticesOpen && (
                 <section
                   id="admin-notices"
@@ -665,8 +578,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
                 >
                   <strong>اعلان‌های خوانده‌نشده</strong>
                   {openMessages > 0 && (
-                    <button
-                      type="button"
+                    <Button
+                      variant="ghost"
+                      fullWidth
                       className="admin-notice-row"
                       onClick={() => {
                         setNoticesOpen(false);
@@ -679,12 +593,13 @@ export function AdminShell({ children }: { children: ReactNode }) {
                           {number.format(openMessages)} گفت‌وگوی خوانده‌نشده
                         </b>
                       </span>
-                    </button>
+                    </Button>
                   )}
                   {pendingOrders.map((order) => (
-                    <button
+                    <Button
                       key={order.id}
-                      type="button"
+                      variant="ghost"
+                      fullWidth
                       className="admin-notice-row"
                       onClick={() => {
                         setNoticesOpen(false);
@@ -696,7 +611,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                         <b>سفارش فروشگاه</b>
                         <span className="admin-notice-id">{order.id}</span>
                       </span>
-                    </button>
+                    </Button>
                   ))}
                   {pendingCommissions.map((commission) => {
                     const message = latestCustomerMessage(commission);

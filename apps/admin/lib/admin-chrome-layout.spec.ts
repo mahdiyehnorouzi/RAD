@@ -50,6 +50,28 @@ test("the notice panel closes from outside, Escape, and the mobile drawer", () =
   assert.doesNotMatch(css, /admin-notice-panel > a \{/);
 });
 
+test("shell action buttons use the shared Button without changing notice links", () => {
+  assert.doesNotMatch(shell, /<button[\s>]/);
+  assert.match(shell, /className="topbar-bell"/);
+  assert.match(shell, /aria-label="اعلان‌های استودیو"/);
+  assert.match(shell, /aria-expanded=\{noticesOpen\}/);
+  assert.match(shell, /aria-controls="admin-notices"/);
+  assert.match(shell, /className="admin-notice-row"/);
+  assert.match(shell, /<a[\s\S]*?className="admin-notice-row"/);
+  assert.match(
+    css,
+    /button\.rad-button\.topbar-bell \{[^}]*border-radius: 50%/,
+  );
+  assert.match(
+    css,
+    /button\.rad-button\.stat-tile\[aria-pressed="true"\] \{[^}]*box-shadow: inset 0 0 0 1px var\(--mineral\)/,
+  );
+  assert.match(
+    css,
+    /button\.rad-button\.admin-notice-row \{[^}]*min-height: 48px/,
+  );
+});
+
 test("password fields use the shared rounded field and a centered toggle", () => {
   assert.match(
     css,
