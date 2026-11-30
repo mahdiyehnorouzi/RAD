@@ -12,6 +12,8 @@ import {
   type DamageResolution,
   type PolicyAcceptance,
   type PolicySlug,
+  type ArtworkPassport,
+  type LocalizedText,
   type ProductAttributeValue,
   type ProductStatus,
   type ShapeTrait,
@@ -179,6 +181,12 @@ export interface AdminProduct {
   updatedAt: number;
   /** This product's saved attribute values, keyed by attribute id. */
   attributeValues?: Record<string, ProductAttributeValue>;
+  /** Editorial Passport content (construction stages, workshop diary,
+   * whereabouts, marks, …). `null` until an editor first saves one. */
+  passport?: ArtworkPassport | null;
+  /** Public care-instructions tag. `null` falls back to a generic
+   * per-category default on the storefront. */
+  care?: LocalizedText | null;
 }
 
 export interface AdminOrder {

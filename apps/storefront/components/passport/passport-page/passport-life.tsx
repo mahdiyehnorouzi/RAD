@@ -10,20 +10,35 @@ type Print = { photo: PassportPhoto; tag: MessageKey };
 export function PassportLife({ passport }: { passport: RadPassport }) {
   const { locale, t } = useLocale();
   const prints: Print[] = [
-    ...(passport.firstSketch ? [{ photo: passport.firstSketch, tag: "passportSketch" as const }] : []),
-    ...passport.construction.map((photo) => ({ photo, tag: "passportTagMaking" as const })),
-    ...passport.finalPhotos.map((photo) => ({ photo, tag: "passportTagFinal" as const })),
+    ...(passport.firstSketch
+      ? [{ photo: passport.firstSketch, tag: "passportSketch" as const }]
+      : []),
+    ...passport.construction.map((photo) => ({
+      photo,
+      tag: "passportTagMaking" as const,
+    })),
+    ...passport.finalPhotos.map((photo) => ({
+      photo,
+      tag: "passportTagFinal" as const,
+    })),
   ];
 
   return (
-    <section className="passport-life passport-band" aria-labelledby="passport-life-title">
+    <section
+      className="passport-life passport-band"
+      aria-labelledby="passport-life-title"
+    >
       <header className="passport-head">
         <h2 id="passport-life-title">{t("passportLogTitle")}</h2>
         <p>{t("passportLogBody")}</p>
       </header>
 
       {prints.length ? (
-        <ol className="passport-prints" tabIndex={0} aria-label={t("passportLogTitle")}>
+        <ol
+          className="passport-prints"
+          tabIndex={0}
+          aria-label={t("passportLogTitle")}
+        >
           {prints.map(({ photo, tag }, index) => (
             <li key={`${photo.src}-${index}`} className="passport-print">
               <figure>
@@ -40,13 +55,15 @@ export function PassportLife({ passport }: { passport: RadPassport }) {
         </ol>
       ) : null}
 
-      <blockquote className="passport-change">
-        <span>{t("passportChanges")}</span>
-        <p>{passport.unexpectedChanges[locale]}</p>
-        <svg viewBox="0 0 160 14" aria-hidden="true" focusable="false">
-          <path d="M3 9c18-5 34-6 52-3s30 5 47 1 34-6 55-2" pathLength={1} />
-        </svg>
-      </blockquote>
+      {passport.unexpectedChanges ? (
+        <blockquote className="passport-change">
+          <span>{t("passportChanges")}</span>
+          <p>{passport.unexpectedChanges[locale]}</p>
+          <svg viewBox="0 0 160 14" aria-hidden="true" focusable="false">
+            <path d="M3 9c18-5 34-6 52-3s30 5 47 1 34-6 55-2" pathLength={1} />
+          </svg>
+        </blockquote>
+      ) : null}
     </section>
   );
 }

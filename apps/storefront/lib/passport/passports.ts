@@ -33,13 +33,13 @@ const statusCopy: Record<
     current: copy("تهران → قفسه کارگاه", "Tehran → the workshop shelf"),
     note: copy("منتظر رفتن است", "Waiting to leave"),
   },
+  // `sold` only reports the verified ownership-transfer fact (the live
+  // order/payment state), never a specific delivery event or destination —
+  // whether and where it has physically arrived isn't data this system has.
   sold: {
     owner: copy("صاحب اول", "The first keeper"),
-    current: copy(
-      "تهران → خانه‌ی صاحب اول",
-      "Tehran → the first keeper's home",
-    ),
-    note: copy("از اینجا رفت", "It left from here"),
+    current: copy("نزد صاحب تازه‌اش", "With its new keeper"),
+    note: copy("از کارگاه رَد بیرون رفت", "Left the RAD workshop"),
   },
   archived: {
     owner: copy("در آرشیو رَد", "In the RAD archive"),
@@ -94,12 +94,20 @@ function photoNote(artwork: Artwork, index: number): LocaleCopy {
     : copy("نمای دوم", "Second view");
 }
 
+/**
+ * Never falls back to a finished-product photo (`artwork.images`) for the
+ * idea/hand/material stages — only `difference.stageImages` (real recorded
+ * process images) or an authored `beforeRad` entry count as construction
+ * photography. The `rad` stage is the one place a finished photo belongs:
+ * it IS the finished piece. A stage with nothing recorded gets no image and
+ * no caption, rendered by `BeforeRad` as an honest blank frame, never an
+ * invented one.
+ */
 function beforeRadFrames(artwork: Artwork): BeforeRadFrame[] {
   if (artwork.passport?.beforeRad?.length) return artwork.passport.beforeRad;
   const stages = artwork.difference?.stageImages;
   const palette = artwork.difference?.palette;
   const first = artwork.images[0]?.src;
-  const second = artwork.images[1]?.src ?? first;
   return [
     {
       id: "idea",
@@ -110,21 +118,17 @@ function beforeRadFrames(artwork: Artwork): BeforeRadFrame[] {
     },
     {
       id: "hand",
-      src: stages?.artist ?? first,
+      src: stages?.artist,
       color: palette?.artist.color ?? artwork.color,
       accent: palette?.artist.accent ?? artwork.accent,
-      caption:
-        artwork.difference?.artistNotes[0] ??
-        copy("دست فرم را گذاشت", "The hand set the form"),
+      caption: artwork.difference?.artistNotes[0],
     },
     {
       id: "material",
-      src: stages?.material ?? second,
+      src: stages?.material,
       color: palette?.material.color ?? artwork.color,
       accent: palette?.material.accent ?? artwork.accent,
-      caption:
-        artwork.difference?.materialNotes[0] ??
-        copy("ماده مسیر خودش را رفت", "The material took its own path"),
+      caption: artwork.difference?.materialNotes[0],
     },
     {
       id: "rad",
@@ -183,22 +187,13 @@ export function passportFromArtwork(artwork: Artwork): RadPassport | null {
       copy("پخت استودیو رَد، تهران", "RAD studio firing, Tehran"),
     inspiration: artwork.story,
     firstSketch: record?.firstSketch,
-    construction:
-      record?.construction ??
-      (artwork.images[0]?.src
-        ? [
-            {
-              src: artwork.images[0].src,
-              note: copy("در کارگاه", "In the workshop"),
-            },
-          ]
-        : []),
-    unexpectedChanges:
-      record?.unexpectedChanges ??
-      copy(
-        "اختلاف‌های کوچک سطح و لبه همان‌طور که از آتش درآمدند باقی ماندند.",
-        "Small shifts in surface and rim were left as they came from the fire.",
-      ),
+    // No fallback: a finished-product photo is never relabeled as a
+    // workshop-diary photo, and an empty diary renders as nothing, not an
+    // invented one-photo entry.
+    construction: record?.construction ?? [],
+    // No fallback: unrecorded is not the same as "nothing unexpected
+    // happened" — the section is omitted, never filled with a guess.
+    unexpectedChanges: record?.unexpectedChanges,
     finalPhotos: artwork.images
       .slice(0, 2)
       .flatMap((image, index) =>

@@ -148,7 +148,7 @@ export function BeforeRad({
         ))}
       </ol>
 
-      {active ? (
+      {active?.caption ? (
         <p className="before-rad-caption" aria-live="polite">
           {active.caption[locale]}
         </p>
