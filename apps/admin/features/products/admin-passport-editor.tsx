@@ -156,6 +156,11 @@ export function PassportEditor({
   locked: boolean;
 }) {
   const passport = draft.passport ?? emptyPassport();
+  // Some older records predate the complete whereabouts shape. Normalize at
+  // the editor boundary so opening them is safe and saving one field keeps
+  // every other saved Passport field intact.
+  const whereabouts = passport.whereabouts ?? emptyPassport().whereabouts;
+  const currentWhereabouts = whereabouts.current ?? emptyLocalized();
   const update = (patch: Partial<ArtworkPassport>) =>
     setDraft((item) => ({
       ...item,
@@ -175,9 +180,9 @@ export function PassportEditor({
   const setConstruction = (next: PassportPhoto[]) =>
     update({ construction: next });
 
-  const trail = passport.whereabouts.trail;
+  const trail = Array.isArray(whereabouts.trail) ? whereabouts.trail : [];
   const setTrail = (next: PassportPlace[]) =>
-    update({ whereabouts: { ...passport.whereabouts, trail: next } });
+    update({ whereabouts: { ...whereabouts, trail: next } });
 
   const transfers = passport.transfers ?? [];
   const setTransfers = (next: PassportTransfer[]) =>
@@ -334,9 +339,9 @@ export function PassportEditor({
             مالکیت رسمی از جای دیگری ثبت می‌شود و اینجا قابل تغییر نیست.
           </p>
           <LocalizedFields
-            value={passport.whereabouts.current}
+            value={currentWhereabouts}
             onChange={(current) =>
-              update({ whereabouts: { ...passport.whereabouts, current } })
+              update({ whereabouts: { ...whereabouts, current } })
             }
             labelFa="موقعیت فعلی (فارسی)"
             labelEn="موقعیت فعلی (انگلیسی)"
