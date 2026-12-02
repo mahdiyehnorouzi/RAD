@@ -14,4 +14,14 @@ export const orderMedia = {
     width: 1672,
     height: 941,
   },
+  ctaPotterySketch: {
+    src: "/studio/cta-pottery-sketch.webp",
+    width: 1898,
+    height: 829,
+  },
+  sentEnvelope: {
+    src: "/studio/sent-envelope.webp",
+    width: 1672,
+    height: 941,
+  },
 } as const;

@@ -18,24 +18,24 @@ export const ORDER_STEPS: OrderStep[] = [
     id: "idea",
     title: { fa: "بگو چی تو ذهنته", en: "Tell us your idea" },
     note: {
-      fa: "یه عکس، یه نقاشی یا حتی چند تا جمله کافیه.",
-      en: "A photo, a sketch, or a few lines.",
+      fa: "هرجوری راحتی بگو. یه عکس، یه ویس یا حتی دو خط توضیح کافیه.",
+      en: "Tell us however you prefer — a photo, a voice note, or just a line or two.",
     },
   },
   {
     id: "design",
-    title: { fa: "با هم سر و شکلش می‌دیم", en: "We design it together" },
+    title: { fa: "با هم شکلش می‌دیم", en: "We shape it together" },
     note: {
-      fa: "درباره‌ی رنگ، اندازه و جزئیاتش با هم تصمیم می‌گیریم.",
-      en: "We work out the details and material.",
+      fa: "با هم انتخاب می‌کنیم چه شکلی باشه، چه رنگی باشه و چه اندازه‌ای داشته باشه.",
+      en: "Together we choose its shape, its colour and its size.",
     },
   },
   {
     id: "making",
-    title: { fa: "می‌سازیمش، می‌فرستیمش", en: "Made and shipped" },
+    title: { fa: "می‌سازیم و می‌فرستیمش", en: "We make it and send it" },
     note: {
-      fa: "می‌ره توی کارگاه و وقتی آماده شد، میاد پیشت.",
-      en: "Made with care, just for you.",
+      fa: "ایده‌ات رو می‌سازیم و می‌فرستیمش پیشت.",
+      en: "We make your idea and send it to you.",
     },
   },
 ];

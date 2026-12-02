@@ -5,53 +5,59 @@ type Option = { id: string; label: LocaleCopy };
 
 type FormOption = Option & { category: ProductCategory; image: string };
 
-/** Reading order: two wide cards, then three narrow ones. */
+/**
+ * The six categories the Studio page and this designer both offer — the
+ * real RAD OBJECT category photos supplied for this card set (see
+ * `public/studio/category-*.webp`), the same files `ORDER_CATEGORIES`
+ * (the Studio page's own category cards) uses.
+ */
 export const FORM_OPTIONS: FormOption[] = [
   {
-    id: "container",
-    label: { fa: "ماگ و فنجان", en: "Mugs & cups" },
+    id: "chocolate",
+    label: { fa: "شکلات‌خوری", en: "Chocolate dish" },
+    category: "ceramics",
+    image: "/studio/category-chocolate.webp",
+  },
+  {
+    id: "mug",
+    label: { fa: "ماگ", en: "Mug" },
     category: "tableware",
-    image: "/catalog/photos/transparent/speckled-sculpted-mug.webp",
+    image: "/studio/category-mug.webp",
+  },
+  {
+    id: "vessel",
+    label: { fa: "ظرف", en: "Vessel" },
+    category: "tableware",
+    image: "/studio/category-vessel.webp",
   },
   {
     id: "vase",
-    label: { fa: "گلدان", en: "Vase" },
+    label: { fa: "گلدون", en: "Vase" },
     category: "ceramics",
-    image: "/catalog/photos/transparent/blue-flower-portrait.webp",
-  },
-  {
-    id: "serving",
-    label: { fa: "ظروف سرو", en: "Serving ware" },
-    category: "tableware",
-    image: "/catalog/photos/transparent/cobalt-fold-bowl.webp",
-  },
-  {
-    id: "open",
-    label: { fa: "ایده‌ی آزاد", en: "Open idea" },
-    category: "ceramics",
-    image: "/catalog/photos/transparent/olive-loop-vessel.webp",
-  },
-  {
-    id: "accessory",
-    label: { fa: "اکسسوری", en: "Accessory" },
-    category: "jewelry",
-    image: "/catalog/photos/transparent/silver-orbit.webp",
+    image: "/studio/category-vase.webp",
   },
   {
     id: "light",
-    label: { fa: "نور", en: "Lighting" },
+    label: { fa: "آباژور", en: "Lamp" },
     category: "ceramics",
-    image: "/catalog/graphic/orbit-sculpture-lamp.webp",
+    image: "/studio/category-light.webp",
+  },
+  {
+    id: "sculpture",
+    label: { fa: "مجسمه", en: "Sculpture" },
+    category: "sculpture",
+    image: "/studio/category-sculpture.webp",
   },
 ];
 
-/** Ids from the earlier multi-select studio, so saved drafts still land somewhere. */
+/** Ids from earlier versions of this designer, so saved drafts still land somewhere. */
 export const LEGACY_FORM_IDS: Record<string, string> = {
-  mug: "container",
-  sculpture: "open",
-  object: "open",
-  lamp: "light",
-  unsure: "open",
+  container: "mug",
+  serving: "vessel",
+  accessory: "vessel",
+  open: "sculpture",
+  object: "sculpture",
+  unsure: "sculpture",
 };
 
 export const USE_OPTIONS: Option[] = [

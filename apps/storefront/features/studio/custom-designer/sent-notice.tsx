@@ -29,7 +29,7 @@ export function SentNotice({
     <div className={styles.sentNotice} role="status">
       <figure className={styles.sentNoticePhoto} aria-hidden="true">
         <Image
-          {...orderMedia.arch}
+          {...orderMedia.sentEnvelope}
           alt=""
           sizes="(min-width: 700px) 42rem, 100vw"
         />

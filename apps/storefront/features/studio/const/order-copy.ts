@@ -1,14 +1,15 @@
 export const orderCopy = {
   fa: {
-    heroTitle: "یه چیزی تو ذهنته که هیچ‌جا پیداش نمی‌کنی؟",
-    heroLede: "بهمون بگو چی تو ذهنته، با هم یه راه برای ساختنش پیدا می‌کنیم.",
+    heroTitle: "دنبالش گشتی، پیداش نکردی؟",
+    heroLede:
+      "شاید یه ماگ با شکل گربه‌ات باشه، یا یه چراغ برای گوشهٔ اتاقت یا یه هدیه که فقط برای یه نفر ساخته شده. هرچی که هست، بگو تا برات بسازیمش.",
     heroCta: "بیا بسازیمش",
     heroExamples: "ببین چی ساختیم",
     heroHand: ["تو فکرش رو بکن،", "ما می‌سازیمش"],
     heroAlt: "آباژور سفالی قارچی‌شکل با نور گرم، روی یک جفت کتاب",
-    stepsTitle: "از فکر تو تا کارگاه ما",
+    stepsTitle: "امروز تو خیالته، فردا تو بغلت",
     stepsLede:
-      "لازم نیست همه‌چیز رو از قبل بدونی؛ قدم‌به‌قدم با هم جلو می‌ریم.",
+      "ایده‌ات هرجا که هست، از همون‌جا شروع کنیم. هرچی تو ذهنته برامون بگو، حتی اگه فقط یه تصویر مبهمه. با هم بهش شکل می‌دیم و می‌سازیمش.",
     stepsCta: "شروع سفارش",
     sketchAlt: "طرح مدادی یک کاسه روی کاغذ",
     bowlAlt: "کاسه‌ی سفالی خاکی با لبه‌ی نرم",
@@ -31,13 +32,11 @@ export const orderCopy = {
     samplesLede:
       "چند تا ایده که از حرف شروع شدن و آخرش یه چیز واقعی از آب دراومدن.",
     samplesViewAll: "بقیه‌شون رو هم ببین",
-    samplesPrev: "نمونه‌ی قبلی",
-    samplesNext: "نمونه‌ی بعدی",
-    samplesGoTo: "رفتن به نمونه‌ی",
+    samplesStory: "دربارهٔ اثر",
     ctaTitle: "حالا نوبت ایده‌ی توئه",
     ctaBody: "لازم نیست کامل باشه؛ از همون چیزی که تو ذهنته شروع می‌کنیم.",
     ctaButton: "بریم سراغش",
-    ctaAlt: "گلدان سفالی کوچک با شاخه‌ی زیتون روی دیوار آفتاب‌خورده",
+    ctaAlt: "طرح مدادی یک پارچ سفالی خال‌خالی در دفتر طرح",
   },
   en: {
     heroTitle: "Want something that doesn't exist yet?",
@@ -71,12 +70,10 @@ export const orderCopy = {
     samplesTitle: "Previous orders",
     samplesLede: "A few recent, one-of-a-kind handmade custom orders.",
     samplesViewAll: "See all examples",
-    samplesPrev: "Previous example",
-    samplesNext: "Next example",
-    samplesGoTo: "Go to example",
+    samplesStory: "About this piece",
     ctaTitle: "Have an idea in mind?",
     ctaBody: "Let’s turn it into a real handmade piece together.",
     ctaButton: "Start a custom order",
-    ctaAlt: "A small ceramic vase with an olive branch against a sunlit wall",
+    ctaAlt: "A pencil sketch of a spotted ceramic pitcher in a sketchbook",
   },
 } as const;

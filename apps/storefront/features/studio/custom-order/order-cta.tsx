@@ -24,7 +24,7 @@ export function OrderCta() {
       >
         <figure className={styles.csCtaArt}>
           <Image
-            {...orderMedia.ctaOliveVase}
+            {...orderMedia.ctaPotterySketch}
             alt={c.ctaAlt}
             sizes="(min-width: 960px) 26rem, 42vw"
             loading="lazy"

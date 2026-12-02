@@ -6,7 +6,6 @@ import { useLocale } from "@/components/i18n";
 import type { Designer } from "./hooks";
 import { DesignerImages } from "./idea-step/designer-images";
 import { OrderVoice } from "./order-voice";
-import { FORM_OPTIONS } from "./const";
 import styles from "./idea-phase.module.css";
 
 type RowId = "write" | "photo" | "voice";
@@ -45,7 +44,7 @@ export function IdeaPhase({
     {
       id: "write",
       icon: Pencil,
-      image: "/studio/sketch.webp",
+      image: "/studio/idea-write.webp",
       title: txt("بنویس", "Write"),
       desc: txt("هر چی تو ذهنته", "Whatever is on your mind"),
       filled: Boolean(d.prompt.trim()),
@@ -88,7 +87,7 @@ export function IdeaPhase({
     {
       id: "photo",
       icon: ImagePlus,
-      image: "/studio/bowl.webp",
+      image: "/studio/idea-photo.webp",
       title: txt("عکس بفرست", "Send a photo"),
       desc: txt(
         "عکس، طرح یا هر چیزی که کمک می‌کنه",
@@ -116,9 +115,9 @@ export function IdeaPhase({
           />
           <div className={styles.referenceExamples}>
             {[
-              FORM_OPTIONS[0].image,
-              "/studio/bowl.webp",
-              "/studio/sketch.webp",
+              "/studio/idea-photo-1.webp",
+              "/studio/idea-photo-2.webp",
+              "/studio/idea-photo-3.webp",
             ].map((src) => (
               // eslint-disable-next-line @next/next/no-img-element
               <img key={src} src={src} alt="" />
@@ -136,7 +135,7 @@ export function IdeaPhase({
     {
       id: "voice",
       icon: Mic,
-      image: "/studio/window.webp",
+      image: "/studio/idea-voice.webp",
       title: txt("بگو", "Say it"),
       desc: txt("اگه گفتنش راحت‌تره", "If it’s easier to say it out loud"),
       filled: Boolean(d.voice),
@@ -168,20 +167,30 @@ export function IdeaPhase({
                 aria-controls={`idea-panel-${row.id}`}
                 onClick={() => setOpen(expanded ? null : row.id)}
               >
-                <span className={styles.rowThumb}>
+                <span className={styles.rowPhoto} aria-hidden="true">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={row.image} alt="" />
-                  <i className={styles.rowThumbIcon} data-filled={row.filled}>
-                    <Icon aria-hidden="true" />
-                  </i>
+                  <span className={styles.rowFade} />
                 </span>
-                <span className={styles.rowText}>
+                <span className={styles.rowContent}>
+                  <i className={styles.rowIconBadge} data-filled={row.filled}>
+                    {row.filled ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Icon aria-hidden="true" />
+                    )}
+                  </i>
                   <b>{row.title}</b>
+                  <svg
+                    className={styles.rowSquiggle}
+                    viewBox="0 0 60 10"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M2 6c8-6 12 5 20 1s12-6 18-1" />
+                  </svg>
                   <small>{row.desc}</small>
                 </span>
-                {row.filled && (
-                  <Check className={styles.rowCheck} aria-hidden="true" />
-                )}
                 <ChevronDown className={styles.rowChevron} aria-hidden="true" />
               </button>
               {expanded && (

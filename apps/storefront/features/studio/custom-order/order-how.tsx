@@ -39,10 +39,12 @@ export function OrderHow() {
             style={{ "--cs-i": index } as React.CSSProperties}
           >
             <span className={styles.csHowIcon} aria-hidden="true">
-              <StudioIcon name={icons[step.id]} size={18} />
+              <StudioIcon name={icons[step.id]} size={20} />
             </span>
-            <strong>{step.title[locale]}</strong>
-            <span>{step.note[locale]}</span>
+            <span className={styles.csHowText}>
+              <strong>{step.title[locale]}</strong>
+              <span>{step.note[locale]}</span>
+            </span>
           </li>
         ))}
       </ol>

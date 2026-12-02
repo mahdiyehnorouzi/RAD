@@ -22,14 +22,14 @@ export const ORDER_MAKES: OrderMake[] = [
       en: "Mugs, plates, bowls and more",
     },
     image: "/catalog/photos/transparent/cobalt-ripple-tray.webp",
-    form: "container",
+    form: "vessel",
   },
   {
     id: "object",
     title: { fa: "شیء", en: "Objects" },
     examples: { fa: "فرم‌های انتزاعی و رومیزی", en: "Abstract and desk forms" },
     image: "/catalog/photos/transparent/dachshund-sculpture.webp",
-    form: "open",
+    form: "sculpture",
     use: "decor",
   },
   {
@@ -37,7 +37,7 @@ export const ORDER_MAKES: OrderMake[] = [
     title: { fa: "اکسسوری", en: "Accessories" },
     examples: { fa: "انگشتر، آویز و …", en: "Rings, pendants and more" },
     image: "/catalog/photos/transparent/silver-orbit.webp",
-    form: "accessory",
+    form: "vessel",
   },
   {
     id: "sculpture",

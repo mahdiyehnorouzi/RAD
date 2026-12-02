@@ -6,10 +6,8 @@ import { Pencil } from "lucide-react";
 import { useLocale } from "@/components/i18n";
 import type { Designer } from "./hooks";
 import {
-  BUDGET_OPTIONS,
   DESIGNER_COLORS,
   FORM_OPTIONS,
-  SIZE_OPTIONS,
   TIMELINE_OPTIONS,
   colorLabel,
   optionLabel,
@@ -39,7 +37,6 @@ export function ReviewPhase({
   const { locale, href } = useLocale();
   const fa = locale === "fa";
   const txt = (faText: string, en: string) => (fa ? faText : en);
-  const hasReference = Boolean(d.uploads.length || d.sketch);
   const images = [...d.uploads, d.sketch].filter(Boolean);
 
   function swatchColor(value: string) {
@@ -59,40 +56,12 @@ export function ReviewPhase({
       target: "category",
     },
     {
-      label: txt("اندازه", "Size"),
-      value: [
-        optionLabel(SIZE_OPTIONS, d.size, locale),
-        [d.length, d.width, d.height].filter(Boolean).join(" × "),
-      ]
-        .filter(Boolean)
-        .join(" — "),
-      target: "size",
-    },
-    {
       label: txt("رنگ", "Color"),
       value: [...d.colors.map((v) => colorLabel(v, locale)), d.colorNote]
         .filter(Boolean)
         .join("، "),
       target: "color",
       swatches: d.colors,
-    },
-    ...(hasReference
-      ? [
-          {
-            label: txt("شباهت به مرجع", "Reference similarity"),
-            value: [
-              txt("کاملاً شبیه", "Very close"),
-              txt("با کمی تغییر", "Some changes"),
-              txt("فقط الهام بگیریم", "Just inspiration"),
-            ][Math.min(2, Math.floor(d.freedom / 50))],
-            target: "similarity" as const,
-          },
-        ]
-      : []),
-    {
-      label: txt("بودجه", "Budget"),
-      value: optionLabel(BUDGET_OPTIONS, d.budget, locale),
-      target: "budget",
     },
     {
       label: txt("زمان", "Time"),

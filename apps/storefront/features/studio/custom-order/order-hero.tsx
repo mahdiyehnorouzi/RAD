@@ -74,7 +74,7 @@ export function OrderHero() {
           href="#samples"
           onClick={scrollToSamples}
         >
-          <StudioIcon name="play" size={18} />
+          <StudioIcon name="chevron_down" size={18} />
           <span>{c.heroExamples}</span>
         </Link>
       </div>

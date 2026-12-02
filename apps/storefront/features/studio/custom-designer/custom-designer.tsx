@@ -11,7 +11,7 @@ import { useOnline } from "@/hooks/use-online";
 import { isNetworkError, isSessionExpired } from "@/lib/api";
 import { OrderFlow } from "./order-flow";
 import { SentNotice } from "./sent-notice";
-import { freedomToPermission, useDesignerDraft, type Designer } from "./hooks";
+import { useDesignerDraft, type Designer } from "./hooks";
 import {
   BUDGET_OPTIONS,
   DATED_TIMELINE,
@@ -21,7 +21,6 @@ import {
   USE_OPTIONS,
   colorLabel,
   designerCopy,
-  fidelityKey,
   optionLabel,
 } from "./const";
 import styles from "./custom-designer.module.css";
@@ -120,7 +119,6 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
       uses.length ? `${c.conceptUse}: ${uses.join(separator)}` : "",
       dimensions ? `${c.conceptSize}: ${dimensions}` : "",
       colors.length ? `${c.conceptColors}: ${colors.join(" / ")}` : "",
-      `${c.conceptFidelity}: ${c[fidelityKey(designer.freedom)]}`,
       time ? `${c.conceptTime}: ${time}` : "",
       designer.hasVoice ? c.conceptVoice : "",
     ].filter(Boolean);
@@ -132,8 +130,11 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
       dimensions,
       material: "",
       intendedUse: [form, ...uses].filter(Boolean).join(separator),
+      // No visible step sets budget or reference fidelity any more
+      // (sectionOrder() in type/choices-section.ts) — sent empty rather
+      // than the designer's unused, never-chosen defaults.
       budget: optionLabel(BUDGET_OPTIONS, designer.budget, locale),
-      permission: freedomToPermission(designer.freedom),
+      permission: "",
       category,
       image: designer.sketch || designer.uploads[0],
       images: [designer.sketch, ...designer.uploads].filter(Boolean),

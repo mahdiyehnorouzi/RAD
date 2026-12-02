@@ -27,27 +27,12 @@ test("phaseFromFlowScreen groups every remaining screen under Choices", () => {
   }
 });
 
-test("sectionOrder omits the similarity section without a reference", () => {
-  assert.deepEqual(sectionOrder(false), [
-    "category",
-    "size",
-    "color",
-    "budget",
-    "timeline",
-  ]);
+test("sectionOrder no longer shows size, similarity or budget as steps", () => {
+  assert.deepEqual(sectionOrder(false), ["category", "color", "timeline"]);
 });
 
-test("sectionOrder inserts similarity right after color when a reference exists", () => {
-  const order = sectionOrder(true);
-  assert.deepEqual(order, [
-    "category",
-    "size",
-    "color",
-    "similarity",
-    "budget",
-    "timeline",
-  ]);
-  assert.equal(order.indexOf("similarity"), order.indexOf("color") + 1);
+test("sectionOrder is unaffected by whether a reference was attached", () => {
+  assert.deepEqual(sectionOrder(true), ["category", "color", "timeline"]);
 });
 
 test("validDimension accepts empty input (dimensions are optional)", () => {
