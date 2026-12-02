@@ -708,6 +708,14 @@ export function useAdminWorkspace() {
               : { storage: image.storage, src: image.src },
           ),
           attributeValues: product.attributeValues ?? {},
+          // Round-tripped exactly as loaded unless the Passport section
+          // edited it — `undefined` (never loaded, e.g. an older cached
+          // draft) leaves the stored value untouched; see
+          // `AdminService.updateProduct`.
+          ...(product.passport !== undefined
+            ? { passport: product.passport }
+            : {}),
+          ...(product.care !== undefined ? { care: product.care } : {}),
           ...(exists || product.reservedRadNumber == null
             ? {}
             : { radNumber: product.reservedRadNumber }),

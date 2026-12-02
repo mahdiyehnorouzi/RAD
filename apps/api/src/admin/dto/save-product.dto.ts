@@ -16,6 +16,7 @@ import {
 import { PRODUCT_STATUSES } from "../../inventory/const/product-status";
 import type { ProductStatus } from "../../inventory/type";
 import { AdminProductImageInputDto } from "./product-image-input.dto";
+import { LocalizedTextDto, SavePassportDto } from "./save-passport.dto";
 import type { ProductAttributeValue } from "@rad/types";
 
 export class SaveProductDto {
@@ -134,4 +135,24 @@ export class SaveProductDto {
   @IsOptional()
   @IsString()
   storyEn?: string;
+
+  /**
+   * Passport section (editorial life record). Every field left out keeps
+   * its current stored value — see `SavePassportDto` and the merge in
+   * `AdminService.updateProduct`. Omitting this object entirely leaves the
+   * whole `passport` column untouched (e.g. a save from a flow that never
+   * loaded the Passport section).
+   */
+  @ApiPropertyOptional({ type: SavePassportDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => SavePassportDto)
+  passport?: SavePassportDto;
+
+  /** Public care-instructions tag. Falls back to a generic per-category default when unset. */
+  @ApiPropertyOptional({ type: LocalizedTextDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => LocalizedTextDto)
+  care?: LocalizedTextDto;
 }

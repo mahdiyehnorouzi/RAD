@@ -822,3 +822,99 @@
     grid-template-columns: 1fr;
   }
 }
+
+.passport-editor-hint {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.6;
+}
+
+.passport-editor-stage {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.passport-editor-stage h4,
+.editor-fields h4 {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.editor-fields h4 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.editor-fields h4 svg {
+  width: 16px;
+  height: 16px;
+}
+
+.passport-editor-thumb {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+
+.passport-editor-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.passport-editor-row-body {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.passport-marks-editor {
+  display: grid;
+  gap: 12px;
+}
+
+.passport-marks-stage {
+  position: relative;
+  border-radius: 12px;
+  overflow: hidden;
+  cursor: crosshair;
+}
+
+.passport-marks-stage img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.passport-marks-stage button {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin: -12px 0 0 -12px;
+  border-radius: 999px;
+  border: 2px solid var(--paper);
+  background: var(--oxide);
+  color: var(--paper);
+  font-size: 0.72rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.passport-marks-stage button.is-open {
+  background: var(--mineral);
+}
