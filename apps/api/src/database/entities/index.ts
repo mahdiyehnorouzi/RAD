@@ -1,6 +1,8 @@
 import { ArtistApplication } from "./artist-application.entity";
 import { CartItem } from "./cart-item.entity";
 import { Commission } from "./commission.entity";
+import { CommissionCommandReceipt } from "./commission-command-receipt.entity";
+import { CommissionPaymentEvidence } from "./commission-payment-evidence.entity";
 import { ContactMessage } from "./contact-message.entity";
 import { CustomerAddress } from "./customer-address.entity";
 import { DamageReport } from "./damage-report.entity";
@@ -51,6 +53,8 @@ export const entities = [
   OtpRequestLog,
   Notice,
   Commission,
+  CommissionCommandReceipt,
+  CommissionPaymentEvidence,
   PaymentIntent,
   ContactMessage,
   CustomerAddress,
@@ -66,6 +70,8 @@ export {
   ArtistApplication,
   CartItem,
   Commission,
+  CommissionCommandReceipt,
+  CommissionPaymentEvidence,
   ContactMessage,
   CustomerAddress,
   DamageReport,

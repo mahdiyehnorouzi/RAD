@@ -46,7 +46,7 @@ import {
   orderNoticeKey,
 } from "../lib/staff-notice-keys";
 import { useAdminWorkspace } from "../hooks/use-admin-workspace";
-import { roleLabels, type AdminSection } from "../lib/admin-data";
+import { permissions, roleLabels, type AdminSection } from "../lib/admin-data";
 import {
   initialDashboardSection,
   sectionDataTarget,
@@ -441,68 +441,76 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <nav className="admin-nav">
-            {navItems.map(({ id, label, icon: Icon }) => {
-              const activeId = routeActive ? pathSection : section;
-              const className = id === activeId ? "active" : "";
-              const body = (
-                <>
-                  <Icon />
-                  <span>
-                    {label}
-                    {id === "messages" && openMessages ? (
-                      <em
-                        className="nav-count"
-                        aria-label={`${number.format(openMessages)} پیام خوانده‌نشده`}
-                      >
-                        {number.format(openMessages)}
-                      </em>
-                    ) : null}
-                    {id === "orders" && pendingOrders.length ? (
-                      <em className="nav-count">
-                        {number.format(pendingOrders.length)}
-                      </em>
-                    ) : null}
-                    {id === "commissions" && pendingCommissions.length ? (
-                      <em className="nav-count">
-                        {number.format(pendingCommissions.length)}
-                      </em>
-                    ) : null}
-                    {id === "damage" && openDamage ? (
-                      <em
-                        className="nav-count"
-                        aria-label={`${number.format(openDamage)} گزارش آسیب باز`}
-                      >
-                        {number.format(openDamage)}
-                      </em>
-                    ) : null}
-                  </span>
-                  <ChevronLeft />
-                </>
-              );
-              if (isStudioSection(id)) {
+            {navItems
+              .filter(
+                ({ id }) =>
+                  id !== "commissions" ||
+                  permissions[workspace.currentRole].includes(
+                    "commission.read",
+                  ),
+              )
+              .map(({ id, label, icon: Icon }) => {
+                const activeId = routeActive ? pathSection : section;
+                const className = id === activeId ? "active" : "";
+                const body = (
+                  <>
+                    <Icon />
+                    <span>
+                      {label}
+                      {id === "messages" && openMessages ? (
+                        <em
+                          className="nav-count"
+                          aria-label={`${number.format(openMessages)} پیام خوانده‌نشده`}
+                        >
+                          {number.format(openMessages)}
+                        </em>
+                      ) : null}
+                      {id === "orders" && pendingOrders.length ? (
+                        <em className="nav-count">
+                          {number.format(pendingOrders.length)}
+                        </em>
+                      ) : null}
+                      {id === "commissions" && pendingCommissions.length ? (
+                        <em className="nav-count">
+                          {number.format(pendingCommissions.length)}
+                        </em>
+                      ) : null}
+                      {id === "damage" && openDamage ? (
+                        <em
+                          className="nav-count"
+                          aria-label={`${number.format(openDamage)} گزارش آسیب باز`}
+                        >
+                          {number.format(openDamage)}
+                        </em>
+                      ) : null}
+                    </span>
+                    <ChevronLeft />
+                  </>
+                );
+                if (isStudioSection(id)) {
+                  return (
+                    <Link
+                      key={id}
+                      href={studioNavHref(id)}
+                      className={className}
+                      onClick={() => followStudioLink(id)}
+                    >
+                      {body}
+                    </Link>
+                  );
+                }
                 return (
-                  <Link
+                  <Button
                     key={id}
-                    href={studioNavHref(id)}
+                    variant="ghost"
+                    fullWidth
                     className={className}
-                    onClick={() => followStudioLink(id)}
+                    onClick={() => go(id)}
                   >
                     {body}
-                  </Link>
+                  </Button>
                 );
-              }
-              return (
-                <Button
-                  key={id}
-                  variant="ghost"
-                  fullWidth
-                  className={className}
-                  onClick={() => go(id)}
-                >
-                  {body}
-                </Button>
-              );
-            })}
+              })}
           </nav>
           <div className="sidebar-foot">
             <div className="avatar">

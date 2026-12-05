@@ -1,3 +1,7 @@
+import type { AdminRole } from "./admin-permissions";
+
+export * from "./commission-lifecycle";
+export * from "./admin-permissions";
 export * from "./artwork";
 export * from "./rad-identity";
 export * from "./contact";
@@ -204,7 +208,7 @@ export interface AuthUser {
    */
   phone?: string | null;
   role: "customer" | "artist" | "admin";
-  adminRole?: "owner" | "manager" | "editor" | "viewer" | null;
+  adminRole?: AdminRole | null;
 }
 /**
  * pending_payment → pending_verification → confirmed → packing → shipped → delivered

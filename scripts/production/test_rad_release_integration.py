@@ -19,6 +19,7 @@ tearDownClass (and via --rm if the process is killed before that runs).
 """
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -79,13 +80,17 @@ BACKFILL_CONTACT_PHONE_MIGRATION = (
 # notice to the specific `StageMessage.id` it was created for (BUG-03).
 # Purely additive, no constraint to loosen or tighten.
 ADD_NOTICE_MESSAGE_ID_MIGRATION = "1794400000000-AddNoticeMessageId.ts"
-# Parent category rows plus nullable Product.subcategoryId. Chronologically
-# the newest migration, so it is the one `migration:revert` reverts first.
+# Parent category rows plus nullable Product.subcategoryId.
 CATEGORIES_MIGRATION = "1794500000000-AddCategories.ts"
+# Normalized commission lifecycle and durable command receipts. Chronologically
+# the newest migration as of this PR, so it is the one `migration:revert`
+# reverts first below.
+COMMISSION_LIFECYCLE_MIGRATION = "1794600000000-AddCommissionLifecycle.ts"
 CLI_DATA_SOURCE = API_DIR / "src" / "database" / "cli-data-source.ts"
 
 DOCKER = shutil.which("docker")
 NPM = shutil.which("npm")
+NODE = shutil.which("node")
 
 
 def _docker_daemon_reachable():
@@ -101,7 +106,7 @@ def _docker_daemon_reachable():
 
 def _prerequisites_met():
     return bool(
-        DOCKER and NPM and (MIGRATIONS_DIR / PHONE_MIGRATION).exists()
+        DOCKER and NPM and NODE and (MIGRATIONS_DIR / PHONE_MIGRATION).exists()
         and CLI_DATA_SOURCE.exists()
         and (REPO_ROOT / "node_modules" / "typeorm" / "cli.js").exists()
         and _docker_daemon_reachable()
@@ -221,7 +226,12 @@ class RealPostgresMigrationTests(unittest.TestCase):
              ');'
              """INSERT INTO "Order" (id, name, city, phone, address) VALUES
                 ('o1', 'سارا', 'تهران، تهران', '09121234567', 'خیابان ولیعصر، پلاک ۱۲');"""
-             'CREATE TABLE IF NOT EXISTS "Notice" (id text PRIMARY KEY);'],
+             'CREATE TABLE IF NOT EXISTS "Notice" (id text PRIMARY KEY);'
+             'CREATE TABLE IF NOT EXISTS "Commission" ('
+             '  id text PRIMARY KEY, payload jsonb NOT NULL'
+             ');'
+             "INSERT INTO \"Commission\" (id, payload) VALUES "
+             "('c1', '{\"stage\":\"complete\",\"payments\":[{\"amount\":10}]}');"],
             check=True, capture_output=True, text=True, timeout=15)
 
     @classmethod
@@ -346,13 +356,15 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertIn(ORDER_GIFT_DELIVERY_MIGRATION, names)
         self.assertIn(ADD_NOTICE_MESSAGE_ID_MIGRATION, names)
         self.assertIn(CATEGORIES_MIGRATION, names)
+        self.assertIn(COMMISSION_LIFECYCLE_MIGRATION, names)
         self.assertEqual(
-            names[-4:],
+            names[-5:],
             [
                 ORDER_GIFT_DELIVERY_MIGRATION,
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
         return self.manifest_for(*files)
@@ -370,6 +382,25 @@ class RealPostgresMigrationTests(unittest.TestCase):
             "SELECT id || '|' || name || '|' || city || '|' || phone || '|' || address "
             'FROM "Order" ORDER BY id;')
         return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+    def commission_rows(self):
+        result = broker.run(
+            broker.PSQL, self.database_url, "-tAc",
+            'SELECT id || \'|\' || payload::text FROM "Commission" ORDER BY id;')
+        return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+    def commission_lifecycle(self):
+        present = broker.run(
+            broker.PSQL, self.database_url, "-tAc",
+            "SELECT count(*) FROM information_schema.columns "
+            "WHERE table_name = 'Commission' AND column_name = 'lifecycle';",
+        ).stdout.strip()
+        if present == "0":
+            return ""
+        return broker.run(
+            broker.PSQL, self.database_url, "-tAc",
+            'SELECT "lifecycle"::text FROM "Commission" WHERE id = \'c1\';',
+        ).stdout.strip()
 
     def product_subcategory_nullable(self):
         return broker.run(
@@ -464,6 +495,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         manifest = self.signed_manifest()
         before = self.user_rows()
         orders_before = self.order_rows()
+        commissions_before = self.commission_rows()
         self.assertEqual(orders_before, [
             "o1|سارا|تهران، تهران|09121234567|خیابان ولیعصر، پلاک ۱۲",
         ])
@@ -489,6 +521,23 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertEqual(self.verified_phone_facts()[0], "")
         self.assertEqual(self.email_nullable(), "NO")
 
+        # The exact read-only lifecycle reconciliation CLI is exercised
+        # against this isolated, populated database before any migration.
+        # Its report must classify existing simulated payment data without
+        # changing a single commission payload.
+        dry_run = broker.run(
+            NODE, "--import", "tsx", str(API_DIR / "scripts" / "commission-lifecycle-dry-run.ts"),
+            env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                 "DATABASE_URL": self.database_url,
+                 "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1",
+                 "TSX_TSCONFIG_PATH": str(API_DIR / "tsconfig.json")},
+            cwd=API_DIR, timeout=1800)
+        report = json.loads(dry_run.stdout)
+        self.assertEqual(report["mode"], "dry-run")
+        self.assertEqual(report["total"], 1)
+        self.assertEqual(report["blockedCount"], 1)
+        self.assertEqual(self.commission_rows(), commissions_before)
+
         # 2. A real backup, with a real, non-empty, structurally-valid dump.
         dump = broker.backup_database(self.database_url, "it")
         self.assertTrue(dump.exists())
@@ -506,6 +555,47 @@ class RealPostgresMigrationTests(unittest.TestCase):
             self.assertIn(column, self.payment_intent_columns())
         self.assertEqual(self.user_rows(), before)
         self.assertEqual(self.order_rows(), orders_before)
+        self.assertIn('"blocked": true', self.commission_lifecycle())
+        self.assertIn('"assignedArtistId": null', self.commission_lifecycle())
+        self.assertEqual(self.commission_rows(), commissions_before)
+        # During the migration-to-release window the previous API may still
+        # serve reads, but its payload writes to migrated rows must fail
+        # closed. A new row created by that process is classified by the
+        # database trigger and its simulated `paid` value is not promoted.
+        with self.assertRaises(subprocess.CalledProcessError):
+            broker.run(
+                broker.PSQL, self.database_url, "-c",
+                "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"making\"') WHERE id = 'c1';",
+            )
+        self.assertEqual(self.commission_rows(), commissions_before)
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "INSERT INTO \"Commission\" (id, payload) VALUES ('cutover-new', '{\"stage\":\"design_submitted\",\"payments\":[{\"status\":\"paid\"}]}');",
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            broker.run(
+                broker.PSQL, self.database_url, "-c",
+                "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"making\"') WHERE id = 'cutover-new';",
+            )
+        cutover_row = broker.run(
+            broker.PSQL, self.database_url, "-tAc",
+            "SELECT (lifecycle->>'blocked') || '|' || (lifecycle->>'depositStatus') || '|' || (payload->>'stage') || '|' || (payload->'payments'->0->>'status') FROM \"Commission\" WHERE id = 'cutover-new';",
+        ).stdout.strip()
+        self.assertEqual(cutover_row, "true|pending|design_submitted|paid")
+        # The lifecycle-aware API marks a transaction locally, then writes
+        # payload and normalized state together. Restoring both leaves the
+        # compatibility fixture unchanged for the later rollback assertions.
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "BEGIN; SET LOCAL rad.commission_lifecycle_writer = 'v1'; "
+            "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"making\"'), lifecycle = jsonb_set(lifecycle, '{phase}', '\"making\"') WHERE id = 'c1'; "
+            "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"complete\"'), lifecycle = jsonb_set(lifecycle, '{phase}', '\"fulfillment\"') WHERE id = 'c1'; COMMIT;",
+        )
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "DELETE FROM \"Commission\" WHERE id = 'cutover-new';",
+        )
+        self.assertEqual(self.commission_rows(), commissions_before)
         nullable, indexdef = self.phone_facts()
         self.assertEqual(nullable, "YES")
         self.assertIn("UNIQUE", indexdef)
@@ -617,8 +707,72 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(broker.reconcile_migrations(manifest, shown_after), [])
 
-        # 4a. Reverting categories (the newest migration) drops only the
-        #     Category table and Product.subcategoryId. Users and orders
+        # 4a. Reverting the commission lifecycle migration drops only the
+        #     new normalized state and receipts. The legacy payload remains
+        #     byte-for-byte stable as JSONB and can be classified again.
+        lifecycle_before_revert = self.commission_rows()
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "INSERT INTO \"CommissionCommandReceipt\" (\"commissionId\", \"operationId\", \"actorKey\", \"requestHash\", command, result) "
+            "VALUES ('c1', 'e454045b-056f-4d58-a4c5-62714e4be2cb', 'user:manager', 'hash', '{\"type\":\"assign\"}', '{}');",
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            broker.run(
+                NPM, "run", "migration:revert",
+                env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                     "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+                cwd=self.api_dir, timeout=1800)
+        self.assertIn('"blocked": true', self.commission_lifecycle())
+        self.assertEqual(
+            broker.run(
+                broker.PSQL, self.database_url, "-tAc",
+                'SELECT count(*) FROM "CommissionCommandReceipt";',
+            ).stdout.strip(),
+            "1",
+        )
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            'DELETE FROM "CommissionCommandReceipt" WHERE "commissionId" = \'c1\';',
+        )
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "INSERT INTO \"CommissionPaymentEvidence\" (\"commissionId\", \"operationId\", \"submittedBy\", \"requestHash\", kind, \"amountToman\", \"quoteRevision\", \"receiptImage\", \"receiptHash\") "
+            "VALUES ('c1', '6fe12510-bfa2-4c88-bf83-342acd9c2c7d', 'user:customer', 'hash', 'deposit', 500, 1, 'data:image/png;base64,private', 'hash-receipt');",
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            broker.run(
+                NPM, "run", "migration:revert",
+                env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                     "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+                cwd=self.api_dir, timeout=1800)
+        self.assertEqual(
+            broker.run(
+                broker.PSQL, self.database_url, "-tAc",
+                'SELECT count(*) FROM "CommissionPaymentEvidence";',
+            ).stdout.strip(),
+            "1",
+        )
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            'DELETE FROM "CommissionPaymentEvidence" WHERE "commissionId" = \'c1\';',
+        )
+        broker.run(
+            NPM, "run", "migration:revert",
+            env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                 "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+            cwd=self.api_dir, timeout=1800)
+        self.assertEqual(self.commission_rows(), lifecycle_before_revert)
+        self.assertEqual(self.commission_lifecycle(), "")
+        self.assertNotIn("CommissionCommandReceipt", self.table_names())
+        shown_after_lifecycle_revert = broker.migration_show(
+            NPM, self.api_dir, self.database_url, "127.0.0.1")
+        self.assertEqual(
+            [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_lifecycle_revert)],
+            [COMMISSION_LIFECYCLE_MIGRATION],
+        )
+
+        # 4b. Reverting categories drops only the Category table and
+        #     Product.subcategoryId. Users and orders
         #     stay. Notice.messageId and the contact-phone backfill are
         #     still applied.
         self.assertIn("Category", self.table_names())
@@ -636,10 +790,10 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_categories_revert)],
-            [CATEGORIES_MIGRATION],
+            [CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
         )
 
-        # 4b. Reverting Notice.messageId (now the newest remaining
+        # 4c. Reverting Notice.messageId (now the newest remaining
         #     migration) just drops the column; nothing else reads or
         #     writes it in this test.
         broker.run(
@@ -654,10 +808,10 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_notice_revert)],
-            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION],
+            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
         )
 
-        # 4c. Reverting the contact-phone backfill changes nothing for
+        # 4d. Reverting the contact-phone backfill changes nothing for
         #     these two seed users — neither has a `verifiedPhone`, so
         #     `down()` finds no row where `phone` equals `verifiedPhone`
         #     to clear.
@@ -672,7 +826,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_backfill_revert)],
-            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION],
+            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
         )
 
         def gift_delivery_columns():
@@ -706,7 +860,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_gift_revert)],
-            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION],
+            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
         )
 
         # 5. Reverting order shipping drops only those
@@ -738,6 +892,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -769,6 +924,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -797,6 +953,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -828,6 +985,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -860,6 +1018,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 

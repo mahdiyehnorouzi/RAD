@@ -127,6 +127,7 @@ export default async function globalSetup() {
     password: "rad",
     port: pgPort,
     persistent: false,
+    postgresFlags: ["-c", "unix_socket_directories="],
   });
   await pg.initialise();
   await pg.start();
@@ -140,8 +141,9 @@ export default async function globalSetup() {
   //    graph for when `reflect-metadata` gets polyfilled.
   await new Promise<void>((resolve, reject) => {
     const seed = spawn(
-      "npx",
+      process.execPath,
       [
+        "--import",
         "tsx",
         // tsx resolves ONE tsconfig per process rather than walking up from
         // each imported file, and the root tsconfig.json both lacks
@@ -150,12 +152,16 @@ export default async function globalSetup() {
         // imports (via seed-e2e-db.ts -> apps/api/seed/artwork-rows.ts)
         // silently compiles to the wrong decorator semantics and throws at
         // import time.
-        "--tsconfig",
-        path.join(API_DIR, "tsconfig.json"),
         path.join(E2E_DIR, "support", "seed-e2e-db-cli.ts"),
         databaseUrl,
       ],
-      { stdio: "inherit" },
+      {
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          TSX_TSCONFIG_PATH: path.join(API_DIR, "tsconfig.json"),
+        },
+      },
     );
     seed.on("exit", (code) =>
       code === 0

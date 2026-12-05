@@ -1,4 +1,8 @@
-import type { PolicyVersions } from "@rad/types";
+import type {
+  CommissionCommandInput,
+  CommissionCommandResult,
+  PolicyVersions,
+} from "@rad/types";
 import type { MakingBrief, MakingCommission } from "@/components/making/type";
 import type { LocaleCopy } from "@/types/locale";
 import { api } from "./client";
@@ -46,6 +50,27 @@ export async function fetchWorkshopCommissions() {
 
 export async function fetchCommission(id: string) {
   return api<MakingCommission>(`/commissions/${id}`);
+}
+
+export async function executeCommissionCommand(
+  id: string,
+  input: {
+    operationId: string;
+    expectedRevision: number;
+    command: CommissionCommandInput;
+  },
+) {
+  return api<CommissionCommandResult>(`/commissions/${id}/commands`, {
+    method: "POST",
+    body: JSON.stringify({
+      operationId: input.operationId,
+      expectedRevision: input.expectedRevision,
+      type: input.command.type,
+      data: Object.fromEntries(
+        Object.entries(input.command).filter(([key]) => key !== "type"),
+      ),
+    }),
+  });
 }
 
 export async function createCommission(input: {

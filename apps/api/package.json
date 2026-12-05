@@ -22,6 +22,7 @@
     "migration:run": "tsx ../../node_modules/typeorm/cli.js migration:run -d src/database/cli-data-source.ts",
     "migration:revert": "tsx ../../node_modules/typeorm/cli.js migration:revert -d src/database/cli-data-source.ts",
     "migration:show": "tsx ../../node_modules/typeorm/cli.js migration:show -d src/database/cli-data-source.ts",
+    "commission:lifecycle:dry-run": "tsx scripts/commission-lifecycle-dry-run.ts",
     "test": "npm run test:pricing && npm run test:purchase && npm run test:catalog && npm run test:compression && npm run test:inventory && npm run test:database && npm run test:health && npm run test:deploy && npm run test:collaboration && npm run test:commissions && npm run test:notices && npm run test:media && npm run test:mail && npm run test:seed && npm run test:auth && npm run test:attributes && npm run test:categories && npm run test:payment && npm run test:addresses && npm run test:sms && npm run test:identities",
     "test:categories": "tsx --test --test-concurrency=1 src/categories/*.spec.ts",
     "test:identities": "tsx --test --test-concurrency=1 src/identities/*.spec.ts",

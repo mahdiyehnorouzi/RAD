@@ -1,3 +1,4 @@
+import type { CommissionLifecycle } from "@rad/types";
 import type { PolicyAcceptance } from "../policies/type";
 
 export type LocaleCopy = { fa: string; en: string };
@@ -49,9 +50,12 @@ export type MakingCommission = {
   nextActor: NextActor;
   estimatedCompletion: number;
   deadlineAt?: number;
+  tracking?: string;
   createdAt: number;
   updatedAt: number;
   kilnLocked: boolean;
+  quote?: unknown;
+  approvedSnapshot?: unknown;
   /** Custom-order rule versions the customer accepted when sending the request. */
   policyAcceptance?: PolicyAcceptance;
   messages: StageMessage[];
@@ -66,6 +70,8 @@ export type MakingCommission = {
     status: "open" | "accepted" | "withdrawn";
   }>;
   updates: unknown[];
+  preKiln?: unknown;
+  firing?: unknown;
   payments: unknown[];
   audit: Array<{
     id: string;
@@ -75,6 +81,7 @@ export type MakingCommission = {
     action: LocaleCopy;
   }>;
   internalNotes: StageMessage[];
+  lifecycle?: CommissionLifecycle;
 };
 
 export function loc(fa: string, en: string): LocaleCopy {

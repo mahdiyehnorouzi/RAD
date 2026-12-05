@@ -1,4 +1,4 @@
-import type { PolicyAcceptance } from "@rad/types";
+import type { CommissionLifecycle, PolicyAcceptance } from "@rad/types";
 import type { LocaleCopy } from "@/types/locale";
 
 export type { LocaleCopy };
@@ -164,4 +164,5 @@ export interface MakingCommission {
   internalNotes: StageMessage[];
   /** Custom-order rule versions accepted when the request was sent. */
   policyAcceptance?: PolicyAcceptance;
+  lifecycle?: CommissionLifecycle;
 }
