@@ -1,3 +1,4 @@
+export * from "./commission-lifecycle";
 export * from "./artwork";
 export * from "./rad-identity";
 export * from "./contact";
