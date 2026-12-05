@@ -540,7 +540,15 @@ test("commission registration persists the customer owner and server-created lif
   const created = await commissions.create(customer, {
     customerName: "Customer Registration QA",
     title: { fa: "سفارش آزمایشی", en: "Registration QA" },
-    brief: { concept: "A small ceramic cup" },
+    brief: {
+      concept: "A small ceramic cup",
+      dimensions: "10 cm",
+      material: "Ceramic",
+      intendedUse: "Tea",
+      budget: "500000",
+      permission: "Artist may adjust details",
+      category: "mug",
+    },
     acceptedPolicies: {
       custom: CURRENT_POLICY_VERSIONS.custom,
       terms: CURRENT_POLICY_VERSIONS.terms,
@@ -551,12 +559,15 @@ test("commission registration persists the customer owner and server-created lif
     id: created.id,
   });
   assert.equal(stored.ownerKey, `user:${customer.user!.id}`);
-  assert.equal(stored.lifecycle.phase, "submitted");
-  assert.equal(stored.lifecycle.revision, 0);
-  assert.equal(stored.lifecycle.blocked, true);
-  assert.ok(stored.lifecycle.reconciliation.includes("assignment_unverified"));
-  assert.equal(stored.payload.stage, "design_submitted");
-  assert.deepEqual(stored.payload.payments, []);
+  assert.ok(stored.lifecycle);
+  const lifecycle = stored.lifecycle;
+  const payload = stored.payload as MakingCommission;
+  assert.equal(lifecycle.phase, "submitted");
+  assert.equal(lifecycle.revision, 0);
+  assert.equal(lifecycle.blocked, true);
+  assert.ok(lifecycle.reconciliation.includes("assignment_unverified"));
+  assert.equal(payload.stage, "design_submitted");
+  assert.deepEqual(payload.payments, []);
   assert.equal(
     (await commissions.getMine(customer, created.id)).id,
     created.id,
