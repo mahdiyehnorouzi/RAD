@@ -9,10 +9,11 @@ import {
 } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { InjectRepository } from "@nestjs/typeorm";
-import { Repository } from "typeorm";
+import { EntityManager, Repository } from "typeorm";
 import {
   Commission,
   CommissionCommandReceipt,
+  CommissionPaymentEvidence,
   User,
 } from "../database/entities";
 import { IdentityService } from "../common/identity.service";
@@ -27,6 +28,7 @@ import type {
   CommissionCommandRequest,
   CommissionCommandResult,
   CommissionLifecycle,
+  CommissionPaymentEvidenceSummary,
 } from "@rad/types";
 import { createSubmittedCommission } from "./commission.factory";
 import {
@@ -37,6 +39,108 @@ import {
 import type { LocaleCopy, MakingCommission } from "./commission.types";
 import type { CommissionDecideDto, CreateCommissionDto } from "./dto";
 import { classifyLegacyCommission } from "./commission-lifecycle";
+import {
+  assertImageData,
+  receiptImageError,
+  receiptImageLimit,
+} from "../common/image-data";
+import { receiptHash } from "../orders/payment-receipt";
+import type {
+  ReviewCommissionPaymentEvidenceDto,
+  SubmitCommissionPaymentEvidenceDto,
+} from "./dto";
+
+type CommissionReceiptReviewResult = {
+  evidenceId: string;
+  status: "verified" | "rejected";
+  lifecycle: CommissionLifecycle;
+  revision: number;
+};
+
+function quoteForPayment(
+  payload: MakingCommission,
+  lifecycle: CommissionLifecycle,
+  kind: "deposit" | "balance",
+) {
+  if (
+    lifecycle.blocked ||
+    lifecycle.acceptedSpecificationRevision === null ||
+    lifecycle.acceptedSpecificationRevision !==
+      lifecycle.specificationRevision ||
+    lifecycle.acceptedQuoteRevision === null ||
+    lifecycle.acceptedQuoteRevision !== lifecycle.quoteRevision ||
+    lifecycle.quoteRevision < 1
+  ) {
+    throw new ConflictException("پیشنهاد نهایی سفارش هنوز تأیید نشده است.");
+  }
+  const snapshot = payload.approvedSnapshot as
+    { approvedAt?: unknown; quote?: Record<string, unknown> } | undefined;
+  const quote = snapshot?.quote;
+  const total = quote?.priceToman;
+  const deposit = quote?.depositToman;
+  if (
+    typeof snapshot?.approvedAt !== "number" ||
+    typeof total !== "number" ||
+    !Number.isSafeInteger(total) ||
+    typeof deposit !== "number" ||
+    !Number.isSafeInteger(deposit) ||
+    total <= 0 ||
+    deposit <= 0 ||
+    deposit > total
+  ) {
+    throw new ConflictException(
+      "مبلغ سفارش از پیشنهاد تأییدشده قابل محاسبه نیست.",
+    );
+  }
+  const amount = kind === "deposit" ? deposit : total - deposit;
+  if (amount <= 0) {
+    throw new ConflictException("برای این بخش مبلغ قابل پرداختی ثبت نشده است.");
+  }
+  return { amount, quoteRevision: lifecycle.acceptedQuoteRevision };
+}
+
+function assertReceiptImage(value: unknown): asserts value is string {
+  if (typeof value !== "string")
+    throw new BadRequestException(receiptImageError);
+  try {
+    assertImageData(value, receiptImageLimit, receiptImageError);
+  } catch {
+    throw new BadRequestException(receiptImageError);
+  }
+  const match =
+    /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/i.exec(value);
+  if (!match) throw new BadRequestException(receiptImageError);
+  const bytes = Buffer.from(match[2]!, "base64");
+  const kind = match[1]!.toLowerCase();
+  const validPng =
+    kind === "png" &&
+    bytes.length >= 33 &&
+    bytes
+      .subarray(0, 8)
+      .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) &&
+    bytes.readUInt32BE(8) === 13 &&
+    bytes.toString("ascii", 12, 16) === "IHDR" &&
+    bytes.readUInt32BE(16) > 0 &&
+    bytes.readUInt32BE(20) > 0;
+  const validJpeg =
+    kind === "jpeg" &&
+    bytes.length >= 4 &&
+    bytes[0] === 0xff &&
+    bytes[1] === 0xd8 &&
+    bytes[2] === 0xff &&
+    bytes[bytes.length - 2] === 0xff &&
+    bytes[bytes.length - 1] === 0xd9;
+  const validWebp =
+    kind === "webp" &&
+    bytes.length >= 20 &&
+    bytes.toString("ascii", 0, 4) === "RIFF" &&
+    bytes.readUInt32LE(4) + 8 === bytes.length &&
+    bytes.toString("ascii", 8, 12) === "WEBP" &&
+    ["VP8 ", "VP8L", "VP8X"].includes(bytes.toString("ascii", 12, 16));
+  if (!validPng && !validJpeg && !validWebp) {
+    throw new BadRequestException(receiptImageError);
+  }
+}
 
 function submittedLifecycle(): CommissionLifecycle {
   return {
@@ -204,6 +308,287 @@ export class CommissionsService {
     return this.toAdmin(row);
   }
 
+  /**
+   * Persist customer-provided receipt evidence against a server-owned,
+   * accepted quote. Amount and quote revision are always derived from the
+   * locked commission row; legacy payment JSON is never consulted.
+   */
+  async submitPaymentEvidence(
+    actor: Actor,
+    id: string,
+    input: SubmitCommissionPaymentEvidenceDto,
+  ) {
+    this.requireSignedIn(actor);
+    assertReceiptImage(input.receiptImage);
+    const hash = receiptHash(input.receiptImage);
+    const actorKey = this.identity.key(actor);
+    const requestHash = createHash("sha256")
+      .update(
+        stableJson({
+          kind: input.kind,
+          receiptHash: hash,
+          expectedRevision: input.expectedRevision,
+        }),
+      )
+      .digest("hex");
+
+    return this.commissions.manager.transaction(async (manager) => {
+      await this.markLifecycleWriter(manager);
+      const commissions = manager.getRepository(Commission);
+      const row = await commissions.findOne({
+        where: { id },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+      this.requireOwnedActor(actor, row);
+
+      const evidenceRepository = manager.getRepository(
+        CommissionPaymentEvidence,
+      );
+      const prior = await evidenceRepository.findOne({
+        where: { commissionId: id, operationId: input.operationId },
+      });
+      if (prior) {
+        if (
+          prior.submittedBy !== actorKey ||
+          prior.requestHash !== requestHash
+        ) {
+          throw new ConflictException(
+            "شناسه عملیات قبلاً برای رسید دیگری استفاده شده است.",
+          );
+        }
+        return this.toEvidenceSummary(prior);
+      }
+
+      const lifecycle = this.lifecycle(row);
+      if (input.expectedRevision !== lifecycle.revision) {
+        throw new ConflictException(
+          "این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.",
+        );
+      }
+      const expectedPhase = input.kind === "deposit" ? "deposit" : "balance";
+      const currentStatus =
+        input.kind === "deposit"
+          ? lifecycle.depositStatus
+          : lifecycle.balanceStatus;
+      if (lifecycle.phase !== expectedPhase || lifecycle.blocked) {
+        throw new ConflictException(
+          "این سفارش هنوز برای ثبت رسید این مرحله آماده نیست.",
+        );
+      }
+      if (currentStatus !== "pending" && currentStatus !== "rejected") {
+        throw new ConflictException(
+          "برای این مرحله رسید در حال بررسی یا تأییدشده است.",
+        );
+      }
+      const payment = quoteForPayment(
+        this.toCommission(row.payload),
+        lifecycle,
+        input.kind,
+      );
+      const reused = await evidenceRepository.findOne({
+        where: { receiptHash: hash },
+      });
+      if (reused) {
+        throw new ConflictException(
+          "این تصویر رسید قبلاً برای سفارش دیگری ثبت شده است.",
+        );
+      }
+
+      const now = new Date();
+      const evidence = evidenceRepository.create({
+        commissionId: id,
+        operationId: input.operationId,
+        submittedBy: actorKey,
+        requestHash,
+        kind: input.kind,
+        amountToman: payment.amount,
+        quoteRevision: payment.quoteRevision,
+        receiptImage: input.receiptImage,
+        receiptHash: hash,
+        status: "pending_review",
+        audit: [
+          {
+            action: "receipt_submitted",
+            actorKey,
+            at: now.toISOString(),
+            amountToman: payment.amount,
+            quoteRevision: payment.quoteRevision,
+            receiptHash: hash,
+          },
+        ],
+        reviewedBy: null,
+        reviewedAt: null,
+        rejectionReason: null,
+      });
+      try {
+        await evidenceRepository.save(evidence);
+      } catch (error) {
+        const code = (error as { driverError?: { code?: string } })?.driverError
+          ?.code;
+        if (code === "23505") {
+          throw new ConflictException(
+            "این تصویر رسید قبلاً برای سفارش دیگری ثبت شده است.",
+          );
+        }
+        throw error;
+      }
+
+      const nextLifecycle: CommissionLifecycle = {
+        ...lifecycle,
+        [input.kind === "deposit" ? "depositStatus" : "balanceStatus"]:
+          "under_review",
+        revision: lifecycle.revision + 1,
+      };
+      await commissions.update({ id }, { lifecycle: nextLifecycle });
+      return this.toEvidenceSummary(evidence);
+    });
+  }
+
+  /** Finance-only receipt access; commission.write and commission.assign do not grant it. */
+  async listPaymentEvidence(actor: Actor, id: string) {
+    this.requireAdminPermission(actor, "commission.finance.review");
+    await this.requireRow(id);
+    const rows = await this.commissions.manager
+      .getRepository(CommissionPaymentEvidence)
+      .find({ where: { commissionId: id }, order: { submittedAt: "DESC" } });
+    return rows;
+  }
+
+  async reviewPaymentEvidence(
+    actor: Actor,
+    id: string,
+    evidenceId: string,
+    input: ReviewCommissionPaymentEvidenceDto,
+  ): Promise<CommissionReceiptReviewResult> {
+    this.requireAdminPermission(actor, "commission.finance.review");
+    if (input.decision === "reject") {
+      if (!input.reason)
+        throw new BadRequestException("دلیل رد رسید الزامی است.");
+      this.assertLocaleCopy(input.reason, "دلیل رد رسید");
+    }
+    const actorKey = this.identity.key(actor);
+    const command = {
+      type: "review_receipt",
+      evidenceId,
+      decision: input.decision,
+      reason: input.reason,
+      expectedRevision: input.expectedRevision,
+    };
+    const requestHash = createHash("sha256")
+      .update(stableJson(command))
+      .digest("hex");
+
+    return this.commissions.manager.transaction(async (manager) => {
+      await this.markLifecycleWriter(manager);
+      const commissions = manager.getRepository(Commission);
+      const row = await commissions.findOne({
+        where: { id },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+      const lifecycle = this.lifecycle(row);
+      const receipts = manager.getRepository(CommissionCommandReceipt);
+      const prior = await receipts.findOne({
+        where: { commissionId: id, operationId: input.operationId },
+      });
+      if (prior) {
+        if (prior.actorKey !== actorKey || prior.requestHash !== requestHash) {
+          throw new ConflictException(
+            "شناسه عملیات قبلاً برای درخواست دیگری استفاده شده است.",
+          );
+        }
+        return prior.result as CommissionReceiptReviewResult;
+      }
+      if (input.expectedRevision !== lifecycle.revision) {
+        throw new ConflictException(
+          "این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.",
+        );
+      }
+
+      const evidenceRepository = manager.getRepository(
+        CommissionPaymentEvidence,
+      );
+      const evidence = await evidenceRepository.findOne({
+        where: { id: evidenceId, commissionId: id },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!evidence) throw new NotFoundException("رسید این سفارش پیدا نشد.");
+      if (evidence.status !== "pending_review") {
+        throw new ConflictException("این رسید قبلاً بررسی شده است.");
+      }
+      assertReceiptImage(evidence.receiptImage);
+      if (receiptHash(evidence.receiptImage) !== evidence.receiptHash) {
+        throw new ConflictException("اعتبار تصویر رسید قابل تأیید نیست.");
+      }
+      const payment = quoteForPayment(
+        this.toCommission(row.payload),
+        lifecycle,
+        evidence.kind,
+      );
+      const lifecycleStatus =
+        evidence.kind === "deposit"
+          ? lifecycle.depositStatus
+          : lifecycle.balanceStatus;
+      if (
+        payment.amount !== evidence.amountToman ||
+        payment.quoteRevision !== evidence.quoteRevision ||
+        lifecycleStatus !== "under_review"
+      ) {
+        throw new ConflictException(
+          "رسید با مبلغ یا پیشنهاد فعال سفارش مطابقت ندارد.",
+        );
+      }
+
+      const now = new Date();
+      const status = input.decision === "approve" ? "verified" : "rejected";
+      evidence.status = status;
+      evidence.reviewedBy = actorKey;
+      evidence.reviewedAt = now;
+      evidence.rejectionReason =
+        input.decision === "reject" ? input.reason! : null;
+      evidence.audit = [
+        ...evidence.audit,
+        {
+          action:
+            input.decision === "approve"
+              ? "receipt_verified"
+              : "receipt_rejected",
+          actorKey,
+          at: now.toISOString(),
+          operationId: input.operationId,
+          reason: input.decision === "reject" ? input.reason : undefined,
+        },
+      ];
+      await evidenceRepository.save(evidence);
+
+      const nextLifecycle: CommissionLifecycle = {
+        ...lifecycle,
+        [evidence.kind === "deposit" ? "depositStatus" : "balanceStatus"]:
+          status,
+        revision: lifecycle.revision + 1,
+      };
+      await commissions.update({ id }, { lifecycle: nextLifecycle });
+      const result: CommissionReceiptReviewResult = {
+        evidenceId,
+        status,
+        lifecycle: nextLifecycle,
+        revision: nextLifecycle.revision,
+      };
+      await receipts.save(
+        receipts.create({
+          commissionId: id,
+          operationId: input.operationId,
+          actorKey,
+          requestHash,
+          command,
+          result,
+        }),
+      );
+      return result;
+    });
+  }
+
   async beginReview(actor: Actor, id: string) {
     this.requireAdminPermission(actor, "commission.write");
     const row = await this.requireRow(id);
@@ -349,6 +734,7 @@ export class CommissionsService {
     let ownerKey = "";
     const result = await this.commissions.manager.transaction(
       async (manager) => {
+        await this.markLifecycleWriter(manager);
         const commissions = manager.getRepository(Commission);
         const row = await commissions.findOne({
           where: { id },
@@ -566,6 +952,7 @@ export class CommissionsService {
     next: MakingCommission;
   }> {
     return this.commissions.manager.transaction(async (manager) => {
+      await this.markLifecycleWriter(manager);
       const row = await manager.getRepository(Commission).findOne({
         where: { id },
         lock: { mode: "pessimistic_write" },
@@ -582,9 +969,16 @@ export class CommissionsService {
               updatedAt: Math.max(Date.now(), current.updatedAt + 1),
             };
       if (next !== current) {
-        await manager
-          .getRepository(Commission)
-          .update({ id }, { payload: next });
+        await manager.getRepository(Commission).update(
+          { id },
+          {
+            payload: next,
+            // Claim any lifecycle-null row created by the old API during
+            // migration. This closes the old writer after cutover and keeps
+            // its legacy workflow/payment flags in the blocked classifier.
+            lifecycle: row.lifecycle ?? this.lifecycle(row),
+          },
+        );
       }
       return { row, previous: current, next };
     });
@@ -594,6 +988,26 @@ export class CommissionsService {
     row: Pick<Commission, "lifecycle" | "payload">,
   ): CommissionLifecycle {
     return row.lifecycle ?? classifyLegacyCommission(row.payload).lifecycle;
+  }
+
+  private async markLifecycleWriter(manager: EntityManager) {
+    await manager.query(
+      "SELECT set_config('rad.commission_lifecycle_writer', 'v1', true)",
+    );
+  }
+
+  private toEvidenceSummary(
+    evidence: CommissionPaymentEvidence,
+  ): CommissionPaymentEvidenceSummary {
+    return {
+      id: evidence.id,
+      commissionId: evidence.commissionId,
+      kind: evidence.kind,
+      amountToman: evidence.amountToman,
+      quoteRevision: evidence.quoteRevision,
+      status: evidence.status,
+      submittedAt: evidence.submittedAt.getTime(),
+    };
   }
 
   private async requireRow(id: string) {

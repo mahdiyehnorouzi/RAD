@@ -31,6 +31,7 @@ import {
   CommissionDecideDto,
   CommissionMessageDto,
   SaveCommissionDto,
+  ReviewCommissionPaymentEvidenceDto,
 } from "../commissions/dto";
 import { ContactService } from "../contact/contact.service";
 import {
@@ -423,6 +424,32 @@ export class AdminController {
     return this.commissions.getAdmin(
       await this.identity.fromRequest(request),
       id,
+    );
+  }
+
+  @Get("commissions/:id/payment-evidence")
+  async listCommissionPaymentEvidence(
+    @Param("id") id: string,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.listPaymentEvidence(
+      await this.identity.fromRequest(request),
+      id,
+    );
+  }
+
+  @Post("commissions/:id/payment-evidence/:evidenceId/review")
+  async reviewCommissionPaymentEvidence(
+    @Param("id") id: string,
+    @Param("evidenceId") evidenceId: string,
+    @Body() body: ReviewCommissionPaymentEvidenceDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.reviewPaymentEvidence(
+      await this.identity.fromRequest(request),
+      id,
+      evidenceId,
+      body,
     );
   }
 

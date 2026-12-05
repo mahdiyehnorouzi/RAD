@@ -83,9 +83,112 @@ export class AddCommissionLifecycle1794600000000 implements MigrationInterface {
           UNIQUE ("commissionId", "operationId")
       )
     `);
+    await queryRunner.query(`
+      CREATE TABLE "CommissionPaymentEvidence" (
+        "id" uuid NOT NULL DEFAULT gen_random_uuid(),
+        "commissionId" text NOT NULL,
+        "operationId" uuid NOT NULL,
+        "submittedBy" text NOT NULL,
+        "requestHash" text NOT NULL,
+        "kind" text NOT NULL CHECK ("kind" IN ('deposit', 'balance')),
+        "amountToman" integer NOT NULL CHECK ("amountToman" > 0),
+        "quoteRevision" integer NOT NULL CHECK ("quoteRevision" > 0),
+        "receiptImage" text NOT NULL,
+        "receiptHash" text NOT NULL,
+        "status" text NOT NULL DEFAULT 'pending_review'
+          CHECK ("status" IN ('pending_review', 'verified', 'rejected')),
+        "audit" jsonb NOT NULL DEFAULT '[]'::jsonb,
+        "reviewedBy" text,
+        "reviewedAt" timestamptz,
+        "rejectionReason" jsonb,
+        "submittedAt" timestamptz NOT NULL DEFAULT now(),
+        CONSTRAINT "PK_CommissionPaymentEvidence" PRIMARY KEY ("id"),
+        CONSTRAINT "FK_CommissionPaymentEvidence_commission"
+          FOREIGN KEY ("commissionId") REFERENCES "Commission"("id") ON DELETE CASCADE,
+        CONSTRAINT "UQ_CommissionPaymentEvidence_commission_operation"
+          UNIQUE ("commissionId", "operationId"),
+        CONSTRAINT "UQ_CommissionPaymentEvidence_receipt_hash"
+          UNIQUE ("receiptHash")
+      )
+    `);
+    // During migration-first deployment, the previous API may still be
+    // serving traffic. Freeze writes to normalized rows, and classify any
+    // old-version inserts made after the backfill immediately. This closes
+    // the race where a newly-created legacy commission would otherwise sit
+    // at lifecycle=NULL until a new API read or mutation.
+    await queryRunner.query(`
+      CREATE FUNCTION rad_guard_legacy_commission_payload_write()
+      RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF TG_OP = 'INSERT' THEN
+          IF NEW."lifecycle" IS NULL THEN
+            NEW."lifecycle" := jsonb_build_object(
+              'version', 1,
+              'phase', CASE COALESCE(NEW."payload"->>'stage', '')
+                WHEN 'feasibility' THEN 'review'
+                WHEN 'quote' THEN 'quote'
+                WHEN 'approval_deposit' THEN 'quote'
+                WHEN 'making' THEN 'making'
+                WHEN 'pre_kiln' THEN 'making'
+                WHEN 'firing' THEN 'making'
+                WHEN 'reveal' THEN 'balance'
+                WHEN 'shipping' THEN 'balance'
+                WHEN 'complete' THEN 'fulfillment'
+                WHEN 'declined' THEN 'declined'
+                ELSE 'submitted'
+              END,
+              'assignedArtistId', NULL,
+              'specificationRevision', 0,
+              'acceptedSpecificationRevision', NULL,
+              'quoteRevision', 0,
+              'acceptedQuoteRevision', NULL,
+              'depositStatus', 'pending',
+              'balanceStatus', 'pending',
+              'shipmentStatus', 'not_ready',
+              'blocked', true,
+              'revision', 0,
+              'reconciliation', jsonb_build_array('assignment_unverified', 'new_legacy_commission_requires_reconciliation')
+            );
+          END IF;
+          RETURN NEW;
+        END IF;
+
+        IF OLD."lifecycle" IS NOT NULL
+          AND NEW."payload" IS DISTINCT FROM OLD."payload"
+          AND current_setting('rad.commission_lifecycle_writer', true) IS DISTINCT FROM 'v1'
+        THEN
+          RAISE EXCEPTION 'legacy commission payload writes are quiesced during lifecycle rollout'
+            USING ERRCODE = '55000';
+        END IF;
+        RETURN NEW;
+      END;
+      $$
+    `);
+    await queryRunner.query(`
+      CREATE TRIGGER "TR_Commission_legacy_payload_write_guard"
+      BEFORE INSERT OR UPDATE ON "Commission"
+      FOR EACH ROW EXECUTE FUNCTION rad_guard_legacy_commission_payload_write()
+    `);
   }
 
   async down(queryRunner: QueryRunner): Promise<void> {
+    const [state] = (await queryRunner.query(`
+      SELECT
+        EXISTS (SELECT 1 FROM "CommissionCommandReceipt") AS "hasCommands",
+        EXISTS (SELECT 1 FROM "CommissionPaymentEvidence") AS "hasEvidence"
+    `)) as Array<{ hasCommands: boolean; hasEvidence: boolean }>;
+    if (state?.hasCommands || state?.hasEvidence) {
+      throw new Error(
+        "Commission lifecycle rollback refused: command or financial audit records exist; restore the pre-migration backup instead.",
+      );
+    }
+    await queryRunner.query(
+      `DROP TRIGGER "TR_Commission_legacy_payload_write_guard" ON "Commission"`,
+    );
+    await queryRunner.query(
+      `DROP FUNCTION rad_guard_legacy_commission_payload_write()`,
+    );
+    await queryRunner.query(`DROP TABLE "CommissionPaymentEvidence"`);
     await queryRunner.query(`DROP TABLE "CommissionCommandReceipt"`);
     await queryRunner.query(`ALTER TABLE "Commission" DROP COLUMN "lifecycle"`);
   }

@@ -539,6 +539,44 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertIn('"blocked": true', self.commission_lifecycle())
         self.assertIn('"assignedArtistId": null', self.commission_lifecycle())
         self.assertEqual(self.commission_rows(), commissions_before)
+        # During the migration-to-release window the previous API may still
+        # serve reads, but its payload writes to migrated rows must fail
+        # closed. A new row created by that process is classified by the
+        # database trigger and its simulated `paid` value is not promoted.
+        with self.assertRaises(subprocess.CalledProcessError):
+            broker.run(
+                broker.PSQL, self.database_url, "-c",
+                "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"making\"') WHERE id = 'c1';",
+            )
+        self.assertEqual(self.commission_rows(), commissions_before)
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "INSERT INTO \"Commission\" (id, payload) VALUES ('cutover-new', '{\"stage\":\"design_submitted\",\"payments\":[{\"status\":\"paid\"}]}');",
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            broker.run(
+                broker.PSQL, self.database_url, "-c",
+                "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"making\"') WHERE id = 'cutover-new';",
+            )
+        cutover_row = broker.run(
+            broker.PSQL, self.database_url, "-tAc",
+            "SELECT (lifecycle->>'blocked') || '|' || (lifecycle->>'depositStatus') || '|' || (payload->>'stage') || '|' || (payload->'payments'->0->>'status') FROM \"Commission\" WHERE id = 'cutover-new';",
+        ).stdout.strip()
+        self.assertEqual(cutover_row, "true|pending|design_submitted|paid")
+        # The lifecycle-aware API marks a transaction locally, then writes
+        # payload and normalized state together. Restoring both leaves the
+        # compatibility fixture unchanged for the later rollback assertions.
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "BEGIN; SET LOCAL rad.commission_lifecycle_writer = 'v1'; "
+            "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"making\"'), lifecycle = jsonb_set(lifecycle, '{phase}', '\"making\"') WHERE id = 'c1'; "
+            "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"complete\"'), lifecycle = jsonb_set(lifecycle, '{phase}', '\"fulfillment\"') WHERE id = 'c1'; COMMIT;",
+        )
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "DELETE FROM \"Commission\" WHERE id = 'cutover-new';",
+        )
+        self.assertEqual(self.commission_rows(), commissions_before)
         nullable, indexdef = self.phone_facts()
         self.assertEqual(nullable, "YES")
         self.assertIn("UNIQUE", indexdef)
@@ -654,6 +692,51 @@ class RealPostgresMigrationTests(unittest.TestCase):
         #     new normalized state and receipts. The legacy payload remains
         #     byte-for-byte stable as JSONB and can be classified again.
         lifecycle_before_revert = self.commission_rows()
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "INSERT INTO \"CommissionCommandReceipt\" (\"commissionId\", \"operationId\", \"actorKey\", \"requestHash\", command, result) "
+            "VALUES ('c1', 'e454045b-056f-4d58-a4c5-62714e4be2cb', 'user:manager', 'hash', '{\"type\":\"assign\"}', '{}');",
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            broker.run(
+                NPM, "run", "migration:revert",
+                env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                     "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+                cwd=self.api_dir, timeout=1800)
+        self.assertIn('"blocked": true', self.commission_lifecycle())
+        self.assertEqual(
+            broker.run(
+                broker.PSQL, self.database_url, "-tAc",
+                'SELECT count(*) FROM "CommissionCommandReceipt";',
+            ).stdout.strip(),
+            "1",
+        )
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            'DELETE FROM "CommissionCommandReceipt" WHERE "commissionId" = \'c1\';',
+        )
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            "INSERT INTO \"CommissionPaymentEvidence\" (\"commissionId\", \"operationId\", \"submittedBy\", \"requestHash\", kind, \"amountToman\", \"quoteRevision\", \"receiptImage\", \"receiptHash\") "
+            "VALUES ('c1', '6fe12510-bfa2-4c88-bf83-342acd9c2c7d', 'user:customer', 'hash', 'deposit', 500, 1, 'data:image/png;base64,private', 'hash-receipt');",
+        )
+        with self.assertRaises(subprocess.CalledProcessError):
+            broker.run(
+                NPM, "run", "migration:revert",
+                env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                     "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+                cwd=self.api_dir, timeout=1800)
+        self.assertEqual(
+            broker.run(
+                broker.PSQL, self.database_url, "-tAc",
+                'SELECT count(*) FROM "CommissionPaymentEvidence";',
+            ).stdout.strip(),
+            "1",
+        )
+        broker.run(
+            broker.PSQL, self.database_url, "-c",
+            'DELETE FROM "CommissionPaymentEvidence" WHERE "commissionId" = \'c1\';',
+        )
         broker.run(
             NPM, "run", "migration:revert",
             env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),

@@ -5,6 +5,7 @@ import {
   CommissionMessageDto,
   CreateCommissionDto,
   SaveCommissionDto,
+  SubmitCommissionPaymentEvidenceDto,
 } from "./dto";
 import type { CommissionCommandInput } from "@rad/types";
 import { IdentityService } from "../common/identity.service";
@@ -105,6 +106,19 @@ export class CommissionsController {
           ...(body.data ?? {}),
         } as CommissionCommandInput,
       },
+    );
+  }
+
+  @Post(":id/payment-evidence")
+  async submitPaymentEvidence(
+    @Param("id") id: string,
+    @Body() body: SubmitCommissionPaymentEvidenceDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.submitPaymentEvidence(
+      await this.identity.fromRequest(request),
+      id,
+      body,
     );
   }
 

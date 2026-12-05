@@ -5,12 +5,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, test } from "node:test";
 import EmbeddedPostgres from "embedded-postgres";
+import { PNG } from "pngjs";
 import type { DataSource } from "typeorm";
 import { createAppDataSource } from "../database/data-source";
 import { isLocalDatabaseUrl } from "../database/safe-target";
 import {
   Commission,
   CommissionCommandReceipt,
+  CommissionPaymentEvidence,
   User,
 } from "../database/entities";
 import { CommissionsService } from "./commissions.service";
@@ -38,6 +40,13 @@ let pg: EmbeddedPostgres;
 let databaseDir: string;
 let commissions: CommissionsService;
 let identityStub: IdentityService;
+let receiptSequence = 0;
+
+function receiptPng() {
+  const image = new PNG({ width: 1, height: 1 });
+  image.data = Buffer.from([receiptSequence++ % 255, 255, 255, 255]);
+  return `data:image/png;base64,${PNG.sync.write(image).toString("base64")}`;
+}
 
 function actorFor(userId: string, extra: Partial<Actor["user"]> = {}): Actor {
   return {
@@ -676,4 +685,266 @@ test("customer cannot cancel after server-recorded payment evidence", async () =
     }),
   );
   assert.equal((await readRow(id)).stage, "approval_deposit");
+});
+
+test("finance-only receipt review requires persisted accepted-quote evidence and is idempotent", async () => {
+  const id = `finance-approve-${Date.now()}`;
+  const lifecycle: CommissionLifecycle = {
+    ...submittedLifecycle("artist-lifecycle-1"),
+    phase: "deposit",
+    specificationRevision: 1,
+    acceptedSpecificationRevision: 1,
+    quoteRevision: 1,
+    acceptedQuoteRevision: 1,
+    blocked: false,
+    reconciliation: [],
+  };
+  const payload = {
+    ...seedCommission(id),
+    stage: "approval_deposit" as const,
+    quote: { priceToman: 10_000, depositToman: 4_000 },
+    approvedSnapshot: {
+      approvedAt: Date.now(),
+      quote: { priceToman: 10_000, depositToman: 4_000 },
+    },
+    // Forged client-era payment flags are deliberately present. They are
+    // neither proof nor input to the normalized evidence workflow.
+    payments: [{ kind: "deposit", status: "paid", amountToman: 99_000 }],
+  };
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: "user:finance-customer",
+    payload,
+    lifecycle,
+  });
+  const customer = actorFor("finance-customer");
+  const finance = actorFor("finance-1", {
+    role: "admin",
+    adminRole: "finance",
+  });
+  const customerRequest = {
+    operationId: "64790db2-7354-49e3-8684-e303e8c27d5c",
+    expectedRevision: 0,
+    kind: "deposit" as const,
+    receiptImage: receiptPng(),
+    amountToman: 99_000,
+  };
+
+  const evidence = await commissions.submitPaymentEvidence(
+    customer,
+    id,
+    customerRequest,
+  );
+  const submissionRetry = await commissions.submitPaymentEvidence(
+    customer,
+    id,
+    customerRequest,
+  );
+  assert.deepEqual(submissionRetry, evidence);
+  assert.equal(evidence.amountToman, 4_000);
+  assert.equal(evidence.status, "pending_review");
+  assert.equal("receiptImage" in evidence, false);
+  const savedPayload = await readRow(id);
+  assert.equal((savedPayload.payments[0] as { status: string }).status, "paid");
+
+  await assert.rejects(() => commissions.listPaymentEvidence(managerActor, id));
+  const evidenceRows = await commissions.listPaymentEvidence(finance, id);
+  assert.equal(evidenceRows.length, 1);
+  assert.equal(evidenceRows[0]!.receiptImage, customerRequest.receiptImage);
+  assert.equal((await commissions.listAll(finance)).length > 0, true);
+  await assert.rejects(() => commissions.beginReview(finance, id));
+
+  const duplicateId = `finance-duplicate-${Date.now()}`;
+  await dataSource.getRepository(Commission).save({
+    id: duplicateId,
+    ownerKey: "user:duplicate-customer",
+    payload: {
+      ...seedCommission(duplicateId),
+      stage: "approval_deposit",
+      approvedSnapshot: {
+        approvedAt: Date.now(),
+        quote: { priceToman: 10_000, depositToman: 4_000 },
+      },
+    },
+    lifecycle: { ...lifecycle, revision: 0 },
+  });
+  await assert.rejects(() =>
+    commissions.submitPaymentEvidence(
+      actorFor("duplicate-customer"),
+      duplicateId,
+      {
+        operationId: "026e4f9d-3291-4efb-8647-e4fb8a8591d5",
+        expectedRevision: 0,
+        kind: "deposit",
+        receiptImage: customerRequest.receiptImage,
+      },
+    ),
+  );
+
+  const managerReview = {
+    operationId: "3fcf4af5-a038-44ac-a5bb-01113eac40be",
+    expectedRevision: 1,
+    decision: "approve" as const,
+  };
+  await assert.rejects(() =>
+    commissions.reviewPaymentEvidence(
+      managerActor,
+      id,
+      evidence.id,
+      managerReview,
+    ),
+  );
+
+  const staleReview = {
+    ...managerReview,
+    operationId: "5c427f73-676d-4c64-bf93-1359b92f4b52",
+    expectedRevision: 0,
+  };
+  await assert.rejects(() =>
+    commissions.reviewPaymentEvidence(finance, id, evidence.id, staleReview),
+  );
+
+  const review = {
+    ...managerReview,
+    operationId: "3fcf4af5-a038-44ac-a5bb-01113eac40be",
+  };
+  const [approved, retry] = await Promise.all([
+    commissions.reviewPaymentEvidence(finance, id, evidence.id, review),
+    commissions.reviewPaymentEvidence(finance, id, evidence.id, review),
+  ]);
+  assert.deepEqual(retry, approved);
+  assert.equal(approved.status, "verified");
+  assert.equal(approved.lifecycle.depositStatus, "verified");
+  assert.equal(approved.lifecycle.phase, "deposit");
+  assert.equal(
+    (await readRow(id)).stage,
+    "approval_deposit",
+    "manual receipt review does not advance manufacturing or settlement",
+  );
+  const persisted = await dataSource
+    .getRepository(CommissionPaymentEvidence)
+    .findOneByOrFail({ id: evidence.id });
+  assert.equal(persisted.audit.length, 2);
+  assert.equal(persisted.audit[1]?.action, "receipt_verified");
+  assert.equal(persisted.reviewedBy, "user:finance-1");
+  await assert.rejects(() =>
+    commissions.reviewPaymentEvidence(finance, id, evidence.id, {
+      ...review,
+      operationId: "16f019e8-bef1-41c5-9ed8-c7f332d25dd5",
+    }),
+  );
+});
+
+test("receipt rejection is audited and cannot be forged across commissions", async () => {
+  const id = `finance-reject-${Date.now()}`;
+  const lifecycle: CommissionLifecycle = {
+    ...submittedLifecycle("artist-lifecycle-1"),
+    phase: "balance",
+    specificationRevision: 1,
+    acceptedSpecificationRevision: 1,
+    quoteRevision: 2,
+    acceptedQuoteRevision: 2,
+    blocked: false,
+    reconciliation: [],
+  };
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: "user:reject-customer",
+    payload: {
+      ...seedCommission(id),
+      stage: "reveal",
+      approvedSnapshot: {
+        approvedAt: Date.now(),
+        quote: { priceToman: 10_000, depositToman: 4_000 },
+      },
+    },
+    lifecycle,
+  });
+  const customer = actorFor("reject-customer");
+  const finance = actorFor("finance-2", {
+    role: "admin",
+    adminRole: "finance",
+  });
+  const evidence = await commissions.submitPaymentEvidence(customer, id, {
+    operationId: "30d094f3-38ca-42a8-9194-47a22ab39489",
+    expectedRevision: 0,
+    kind: "balance",
+    receiptImage: receiptPng(),
+  });
+  const wrongCommission = `finance-other-${Date.now()}`;
+  await assert.rejects(() =>
+    commissions.reviewPaymentEvidence(finance, wrongCommission, evidence.id, {
+      operationId: "a3033af5-4afe-4131-950e-60cfd086493a",
+      expectedRevision: 1,
+      decision: "reject",
+      reason: { fa: "رسید معتبر نیست", en: "Invalid receipt" },
+    }),
+  );
+  await assert.rejects(() =>
+    commissions.reviewPaymentEvidence(finance, id, evidence.id, {
+      operationId: "a3033af5-4afe-4131-950e-60cfd086493a",
+      expectedRevision: 1,
+      decision: "reject",
+    }),
+  );
+  const rejected = await commissions.reviewPaymentEvidence(
+    finance,
+    id,
+    evidence.id,
+    {
+      operationId: "a3033af5-4afe-4131-950e-60cfd086493a",
+      expectedRevision: 1,
+      decision: "reject",
+      reason: { fa: "رسید معتبر نیست", en: "Invalid receipt" },
+    },
+  );
+  assert.equal(rejected.status, "rejected");
+  assert.equal(rejected.lifecycle.balanceStatus, "rejected");
+  assert.equal(rejected.lifecycle.phase, "balance");
+  const persisted = await dataSource
+    .getRepository(CommissionPaymentEvidence)
+    .findOneByOrFail({ id: evidence.id });
+  assert.equal(persisted.reviewedBy, "user:finance-2");
+  assert.deepEqual(persisted.rejectionReason, {
+    fa: "رسید معتبر نیست",
+    en: "Invalid receipt",
+  });
+  assert.equal(persisted.audit[1]?.action, "receipt_rejected");
+});
+
+test("receipt submission rejects unaccepted quotes and invalid images", async () => {
+  const id = `finance-submit-invalid-${Date.now()}`;
+  const customer = actorFor("receipt-invalid-customer");
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: "user:receipt-invalid-customer",
+    payload: {
+      ...seedCommission(id),
+      stage: "approval_deposit",
+      quote: { priceToman: 20_000, depositToman: 2_000 },
+      payments: [{ status: "paid", amountToman: 99_000 }],
+    },
+    lifecycle: {
+      ...submittedLifecycle("artist-lifecycle-1"),
+      phase: "deposit",
+      blocked: false,
+      reconciliation: [],
+    },
+  });
+  await assert.rejects(() =>
+    commissions.submitPaymentEvidence(customer, id, {
+      operationId: "51e089bb-6fc5-4456-9919-5e00d9d97a6e",
+      expectedRevision: 0,
+      kind: "deposit",
+      receiptImage: "data:image/png;base64,Zm9v",
+    }),
+  );
+  await assert.rejects(() =>
+    commissions.submitPaymentEvidence(customer, id, {
+      operationId: "b1cbcb7f-19d6-4bfc-bf8f-eec3fa120fc0",
+      expectedRevision: 0,
+      kind: "deposit",
+      receiptImage: receiptPng(),
+    }),
+  );
 });

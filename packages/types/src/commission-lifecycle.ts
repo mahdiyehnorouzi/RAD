@@ -36,6 +36,19 @@ export type CommissionPaymentStatus =
   | "rejected"
   | "failed"
   | "refunded";
+export type CommissionPaymentKind = "deposit" | "balance";
+export type CommissionPaymentEvidenceStatus =
+  "pending_review" | "verified" | "rejected";
+
+export type CommissionPaymentEvidenceSummary = {
+  id: string;
+  commissionId: string;
+  kind: CommissionPaymentKind;
+  amountToman: number;
+  quoteRevision: number;
+  status: CommissionPaymentEvidenceStatus;
+  submittedAt: number;
+};
 
 /** Persisted in the additive Commission.lifecycle column. */
 export type CommissionLifecycle = {

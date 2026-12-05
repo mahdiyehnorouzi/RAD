@@ -112,6 +112,28 @@ jobs:
       - run: npm ci
       - run: npm run test:media --workspace @rad/api
 
+  browser-smoke:
+    name: Browser smoke (isolated storefront + checkout)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Run isolated real-browser smoke suite
+        run: npm run test:e2e
+      - name: Upload browser screenshots and traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rad-phase1-browser-smoke
+          path: e2e/test-results/
+          if-no-files-found: warn
+          retention-days: 14
+
   build:
     name: Build (${{ matrix.app }})
     runs-on: ubuntu-latest

@@ -168,3 +168,43 @@ export class CommissionCommandDto {
   @IsObject()
   data?: Record<string, unknown>;
 }
+
+export class SubmitCommissionPaymentEvidenceDto {
+  @ApiProperty({ description: "Stable UUIDv4 reused for safe receipt retries" })
+  @IsUUID("4")
+  operationId!: string;
+
+  @ApiProperty({ minimum: 0 })
+  @IsInt()
+  @Min(0)
+  expectedRevision!: number;
+
+  @ApiProperty({ enum: ["deposit", "balance"] })
+  @IsIn(["deposit", "balance"])
+  kind!: "deposit" | "balance";
+
+  @ApiProperty({ description: "JPEG, PNG, or WebP receipt image data URL" })
+  @IsString()
+  @MinLength(1)
+  receiptImage!: string;
+}
+
+export class ReviewCommissionPaymentEvidenceDto {
+  @ApiProperty({ description: "Stable UUIDv4 reused for safe review retries" })
+  @IsUUID("4")
+  operationId!: string;
+
+  @ApiProperty({ minimum: 0 })
+  @IsInt()
+  @Min(0)
+  expectedRevision!: number;
+
+  @ApiProperty({ enum: ["approve", "reject"] })
+  @IsIn(["approve", "reject"])
+  decision!: "approve" | "reject";
+
+  @ApiPropertyOptional({ example: localeCopyExample })
+  @IsOptional()
+  @IsObject()
+  reason?: LocaleCopy;
+}
