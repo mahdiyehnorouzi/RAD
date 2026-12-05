@@ -127,13 +127,6 @@ export const TIMELINE_OPTIONS: Option[] = [
   },
 ];
 
-/** Matches `freedomToPermission` bands so the words agree with what the maker receives. */
-export function fidelityKey(freedom: number) {
-  if (freedom <= 33) return "fidelityFaithful" as const;
-  if (freedom <= 66) return "fidelityHand" as const;
-  return "fidelityFree" as const;
-}
-
 export function optionLabel(
   options: Option[],
   id: string,

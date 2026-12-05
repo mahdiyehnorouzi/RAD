@@ -29,12 +29,6 @@ export function validFutureDate(value: string) {
   return !Number.isNaN(date.valueOf()) && date > new Date();
 }
 
-export function freedomToPermission(value: number) {
-  if (value <= 33) return "faithful";
-  if (value <= 66) return "hand";
-  return "material";
-}
-
 export function useDesigner() {
   const [flowScreen, setFlowScreen] = useState<FlowScreen>("choose");
   const [step, setStep] = useState<DesignerStep>("idea");
