@@ -334,6 +334,7 @@ jobs:
         typecheck,
         test,
         test-media-db,
+        browser-smoke,
         build,
         release-policy,
         release-signatures,
