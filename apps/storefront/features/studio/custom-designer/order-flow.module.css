@@ -161,3 +161,19 @@
     padding-inline: 0.9rem;
   }
 }
+
+/* Desktop: a genuinely wider composition, not the mobile sheet stretched —
+   each phase (idea/choices/review) lays its own content out in columns at
+   this width (see idea-phase.module.css, choices-phase.module.css). */
+@media (--wide) {
+  .flow {
+    width: min(100%, 64rem);
+    margin-block: 2.5rem;
+    padding: 2.75rem;
+  }
+
+  .top {
+    margin: -2.75rem -2.75rem 2rem;
+    padding: 1.6rem 2.75rem 1.1rem;
+  }
+}

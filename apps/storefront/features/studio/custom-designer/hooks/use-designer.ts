@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   DATED_TIMELINE,
-  DEFAULT_SIZE,
   DESIGNER_STEPS,
   MAX_DESIGNER_COLORS,
   type DesignerStep,
@@ -30,12 +29,6 @@ export function validFutureDate(value: string) {
   return !Number.isNaN(date.valueOf()) && date > new Date();
 }
 
-export function freedomToPermission(value: number) {
-  if (value <= 33) return "faithful";
-  if (value <= 66) return "hand";
-  return "material";
-}
-
 export function useDesigner() {
   const [flowScreen, setFlowScreen] = useState<FlowScreen>("choose");
   const [step, setStep] = useState<DesignerStep>("idea");
@@ -51,7 +44,9 @@ export function useDesigner() {
   };
   const [form, setForm] = useState("");
   const [uses, setUses] = useState<string[]>([]);
-  const [size, setSize] = useState(DEFAULT_SIZE);
+  // No visible step sets this any more (see sectionOrder()); left empty
+  // rather than defaulting to a size the customer never chose.
+  const [size, setSize] = useState("");
   const [length, setLength] = useState("");
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
@@ -103,9 +98,7 @@ export function useDesigner() {
     Boolean(form) &&
     [length, width, height].every(validDimension) &&
     Boolean(
-      budget &&
-      timeline &&
-      (timeline !== DATED_TIMELINE || validFutureDate(needBy)),
+      timeline && (timeline !== DATED_TIMELINE || validFutureDate(needBy)),
     ) &&
     agreed;
 

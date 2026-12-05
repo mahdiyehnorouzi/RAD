@@ -9,7 +9,6 @@ export {
   SIZE_OPTIONS,
   TIMELINE_OPTIONS,
   USE_OPTIONS,
-  fidelityKey,
   optionLabel,
 } from "./order-options";
 export { DESIGNER_COLORS, MAX_DESIGNER_COLORS, colorLabel } from "./spark";

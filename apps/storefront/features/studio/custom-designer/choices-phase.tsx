@@ -155,31 +155,26 @@ export function ChoicesPhase({
   const content: Record<SectionId, ReactNode> = {
     category: (
       <div className={styles.categoryGrid}>
-        {["container", "vase", "serving", "light", "accessory", "open"]
-          .map((id) => FORM_OPTIONS.find((o) => o.id === id)!)
-          .map((o) => (
-            <button
-              key={o.id}
-              type="button"
-              className={styles.categoryCard}
-              aria-pressed={d.form === o.id}
-              onClick={() => {
-                d.setForm(o.id);
-                advance("category");
-              }}
-            >
-              {o.id === "open" ? (
-                <Pencil aria-hidden="true" />
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={o.image} alt="" />
-              )}
-              <span>{o.label[locale]}</span>
-              {d.form === o.id && (
-                <Check className={styles.categorySelected} aria-hidden="true" />
-              )}
-            </button>
-          ))}
+        {FORM_OPTIONS.map((o) => (
+          <button
+            key={o.id}
+            type="button"
+            className={styles.categoryCard}
+            aria-pressed={d.form === o.id}
+            onClick={() => {
+              d.setForm(o.id);
+              advance("category");
+            }}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img className={styles.categoryImg} src={o.image} alt="" />
+            <span className={styles.categoryScrim} aria-hidden="true" />
+            <span className={styles.categoryLabel}>{o.label[locale]}</span>
+            {d.form === o.id && (
+              <Check className={styles.categorySelected} aria-hidden="true" />
+            )}
+          </button>
+        ))}
       </div>
     ),
     size: (

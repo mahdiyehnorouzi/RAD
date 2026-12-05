@@ -35,9 +35,9 @@ export function HomeHero() {
       </div>
       <HeroCards />
       <div className={styles.heroActions}>
-        <ButtonLink href="/products">{t("heroViewWorks")}</ButtonLink>
-        <ButtonLink href="/studio" outline>
-          {t("heroCustomOrder")}
+        <ButtonLink href="/studio">{t("heroCustomOrder")}</ButtonLink>
+        <ButtonLink href="/products" outline>
+          {t("heroViewWorks")}
         </ButtonLink>
       </div>
       <span

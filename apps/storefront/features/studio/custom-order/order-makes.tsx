@@ -31,13 +31,15 @@ export function OrderMakes() {
               className={styles.csMake}
               aria-label={c.makesPick.replace("{name}", category.title[locale])}
             >
-              <span className={styles.csMakeArt} aria-hidden="true">
+              <span className={styles.csMakeArt}>
                 <Image
                   src={category.image.src}
                   alt=""
                   fill
-                  sizes="(max-width: 700px) 60vw, 22rem"
+                  sizes="(max-width: 700px) 90vw, 32rem"
+                  unoptimized={category.image.src.startsWith("http")}
                 />
+                <span className={styles.csMakeFade} aria-hidden="true" />
               </span>
               <span className={styles.csMakeText}>
                 <span className={styles.csMakeTitle}>

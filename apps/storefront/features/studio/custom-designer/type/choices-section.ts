@@ -1,15 +1,16 @@
 export type ChoicesSectionId =
   "category" | "size" | "color" | "similarity" | "budget" | "timeline";
 
-/** The six Choices sections in reading order; "similarity" only applies
- * when the visitor attached a reference photo or sketch in the Idea phase. */
+/**
+ * The Choices sections actually shown to the customer, in reading order.
+ *
+ * "size", "similarity" (reference fidelity) and "budget" are no longer
+ * visible steps — the customer never sets them, and `CustomDesigner`'s
+ * `buildBrief()` sends them empty rather than a guessed default. They stay
+ * in `ChoicesSectionId` only because `ChoicesPhase`'s per-section content
+ * maps are still typed as `Record<ChoicesSectionId, ...>`.
+ */
 export function sectionOrder(hasReference: boolean): ChoicesSectionId[] {
-  return [
-    "category",
-    "size",
-    "color",
-    ...(hasReference ? (["similarity"] as const) : []),
-    "budget",
-    "timeline",
-  ];
+  void hasReference;
+  return ["category", "color", "timeline"];
 }
