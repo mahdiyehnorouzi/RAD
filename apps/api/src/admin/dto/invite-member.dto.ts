@@ -12,7 +12,10 @@ export class InviteMemberDto {
   @IsEmail()
   email!: string;
 
-  @ApiProperty({ example: "editor", enum: ["manager", "editor", "viewer", "finance"] })
+  @ApiProperty({
+    example: "editor",
+    enum: ["manager", "editor", "viewer", "finance"],
+  })
   @IsIn(["manager", "editor", "viewer", "finance"])
   role!: Exclude<AdminRole, "owner">;
 }

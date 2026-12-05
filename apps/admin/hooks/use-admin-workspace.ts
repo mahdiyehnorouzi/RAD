@@ -1,7 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AdminCategory, AuthUser, CommissionCommandResult } from "@rad/types";
+import type {
+  AdminCategory,
+  AuthUser,
+  CommissionCommandResult,
+} from "@rad/types";
 import { api } from "../lib/api";
 import {
   isRemoteMediaStorage,
@@ -884,14 +888,17 @@ export function useAdminWorkspace() {
       async beginCommissionReview(id: string) {
         const commission = commissions.find((item) => item.id === id);
         if (!commission) throw new Error("سفارش برای بررسی در دسترس نیست.");
-        await api<CommissionCommandResult>(`/admin/commissions/${id}/commands`, {
-          method: "POST",
-          body: JSON.stringify({
-            operationId: crypto.randomUUID(),
-            expectedRevision: commission.lifecycle?.revision ?? 0,
-            type: "start_review",
-          }),
-        });
+        await api<CommissionCommandResult>(
+          `/admin/commissions/${id}/commands`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              expectedRevision: commission.lifecycle?.revision ?? 0,
+              type: "start_review",
+            }),
+          },
+        );
         const saved = await api<AdminCommission>(`/admin/commissions/${id}`);
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
@@ -910,7 +917,8 @@ export function useAdminWorkspace() {
         };
       }) {
         const commission = commissions.find((item) => item.id === input.id);
-        if (!commission) throw new Error("سفارش برای تصمیم‌گیری در دسترس نیست.");
+        if (!commission)
+          throw new Error("سفارش برای تصمیم‌گیری در دسترس نیست.");
         await api<CommissionCommandResult>(
           `/admin/commissions/${input.id}/commands`,
           {
@@ -928,7 +936,9 @@ export function useAdminWorkspace() {
             }),
           },
         );
-        const saved = await api<AdminCommission>(`/admin/commissions/${input.id}`);
+        const saved = await api<AdminCommission>(
+          `/admin/commissions/${input.id}`,
+        );
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
       },

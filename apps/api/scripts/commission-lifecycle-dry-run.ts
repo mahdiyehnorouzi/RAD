@@ -1,11 +1,16 @@
 import "reflect-metadata";
-import { cleanDatabaseUrl, createAppDataSource } from "../src/database/data-source";
+import {
+  cleanDatabaseUrl,
+  createAppDataSource,
+} from "../src/database/data-source";
 import { buildLegacyCommissionReconciliationReport } from "../src/commissions/commission-lifecycle";
 
 async function main() {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl?.trim()) {
-    throw new Error("Set DATABASE_URL explicitly; this report never uses a default database.");
+    throw new Error(
+      "Set DATABASE_URL explicitly; this report never uses a default database.",
+    );
   }
   const dataSource = createAppDataSource({
     url: cleanDatabaseUrl(databaseUrl),

@@ -7,13 +7,24 @@ import {
 
 test("legacy stages are preserved as conservative phase candidates", () => {
   const cases = {
-    design_submitted: "submitted", feasibility: "review", quote: "quote",
-    approval_deposit: "quote", making: "making", pre_kiln: "making",
-    firing: "making", reveal: "balance", shipping: "balance",
-    complete: "fulfillment", declined: "declined",
+    design_submitted: "submitted",
+    feasibility: "review",
+    quote: "quote",
+    approval_deposit: "quote",
+    making: "making",
+    pre_kiln: "making",
+    firing: "making",
+    reveal: "balance",
+    shipping: "balance",
+    complete: "fulfillment",
+    declined: "declined",
   } as const;
   for (const [stage, phase] of Object.entries(cases)) {
-    const original = { stage, artistName: "Legacy name", payments: [{ status: "paid" }] };
+    const original = {
+      stage,
+      artistName: "Legacy name",
+      payments: [{ status: "paid" }],
+    };
     const before = structuredClone(original);
     const result = classifyLegacyCommission(original);
     assert.equal(result.lifecycle.phase, phase);
@@ -27,7 +38,13 @@ test("legacy stages are preserved as conservative phase candidates", () => {
   }
 });
 test("unknown or malformed rows are blocked and explicitly flagged", () => {
-  for (const payload of [null, [], {}, { stage: "__proto__" }, { stage: "other" }]) {
+  for (const payload of [
+    null,
+    [],
+    {},
+    { stage: "__proto__" },
+    { stage: "other" },
+  ]) {
     const result = classifyLegacyCommission(payload);
     assert.ok(result.reconciliation.includes("unknown_legacy_stage"));
     assert.equal(result.lifecycle.blocked, true);
@@ -36,7 +53,10 @@ test("unknown or malformed rows are blocked and explicitly flagged", () => {
 
 test("dry-run reports legacy phases and reconciliation flags without changing source records", () => {
   const rows = [
-    { id: "legacy-1", payload: { stage: "making", payments: [{ status: "paid" }] } },
+    {
+      id: "legacy-1",
+      payload: { stage: "making", payments: [{ status: "paid" }] },
+    },
     { id: "legacy-2", payload: { stage: "complete" } },
     { id: "legacy-3", payload: { stage: "unrecognized" } },
   ];

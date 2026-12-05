@@ -1,8 +1,18 @@
-import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from "typeorm";
+import {
+  Column,
+  CreateDateColumn,
+  Entity,
+  Index,
+  PrimaryGeneratedColumn,
+} from "typeorm";
 
 /** Durable idempotency receipt and normalized accepted command for a commission. */
 @Entity("CommissionCommandReceipt")
-@Index("UQ_CommissionCommandReceipt_commission_operation", ["commissionId", "operationId"], { unique: true })
+@Index(
+  "UQ_CommissionCommandReceipt_commission_operation",
+  ["commissionId", "operationId"],
+  { unique: true },
+)
 export class CommissionCommandReceipt {
   @PrimaryGeneratedColumn("uuid")
   id!: string;

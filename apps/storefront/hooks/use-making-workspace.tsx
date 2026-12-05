@@ -127,7 +127,7 @@ function MakingSession({
         if (!existing) return current;
         const changed = map(existing);
         if (isDemoCommission(id)) {
-          return current.map((item) => item.id === id ? changed : item);
+          return current.map((item) => (item.id === id ? changed : item));
         }
 
         // Persisted commissions are server-authoritative. In particular,
@@ -139,7 +139,9 @@ function MakingSession({
           .catch(() => undefined)
           .then(() => save(id, changed))
           .then((saved) => {
-            setCommissions((items) => items.map((item) => item.id === id ? saved : item));
+            setCommissions((items) =>
+              items.map((item) => (item.id === id ? saved : item)),
+            );
           })
           .catch((error) => {
             logRecovered(`commission ${id} update`, error);
@@ -193,7 +195,9 @@ function MakingSession({
         const fresh = await fetchWorkshopCommissions();
         const saved = fresh.find((item) => item.id === id);
         if (saved) {
-          setCommissions((items) => items.map((item) => item.id === id ? saved : item));
+          setCommissions((items) =>
+            items.map((item) => (item.id === id ? saved : item)),
+          );
         }
       } catch (error) {
         logRecovered(`commission ${id} decision`, error);
@@ -250,11 +254,21 @@ function MakingSession({
         commissions.find((item) => item.id === id) ??
         (!maker ? seedCommissions.find((item) => item.id === id) : undefined),
       ...actions,
-      artistDecide: (...args) => { void decideArtistCommission(...args); },
+      artistDecide: (...args) => {
+        void decideArtistCommission(...args);
+      },
       addMessage: sendMessage,
       submitDesign,
     }),
-    [actions, commissions, decideArtistCommission, maker, ready, sendMessage, submitDesign],
+    [
+      actions,
+      commissions,
+      decideArtistCommission,
+      maker,
+      ready,
+      sendMessage,
+      submitDesign,
+    ],
   );
 
   useEffect(() => {

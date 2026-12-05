@@ -14,9 +14,7 @@ export class AddCommissionLifecycle1794600000000 implements MigrationInterface {
   name = "AddCommissionLifecycle1794600000000";
 
   async up(queryRunner: QueryRunner): Promise<void> {
-    await queryRunner.query(
-      `ALTER TABLE "Commission" ADD "lifecycle" jsonb`,
-    );
+    await queryRunner.query(`ALTER TABLE "Commission" ADD "lifecycle" jsonb`);
     await queryRunner.query(`
       UPDATE "Commission"
       SET "lifecycle" = jsonb_build_object(
@@ -89,8 +87,6 @@ export class AddCommissionLifecycle1794600000000 implements MigrationInterface {
 
   async down(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`DROP TABLE "CommissionCommandReceipt"`);
-    await queryRunner.query(
-      `ALTER TABLE "Commission" DROP COLUMN "lifecycle"`,
-    );
+    await queryRunner.query(`ALTER TABLE "Commission" DROP COLUMN "lifecycle"`);
   }
 }

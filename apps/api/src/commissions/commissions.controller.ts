@@ -100,7 +100,10 @@ export class CommissionsController {
       {
         operationId: body.operationId,
         expectedRevision: body.expectedRevision,
-        command: { type: body.type, ...(body.data ?? {}) } as CommissionCommandInput,
+        command: {
+          type: body.type,
+          ...(body.data ?? {}),
+        } as CommissionCommandInput,
       },
     );
   }

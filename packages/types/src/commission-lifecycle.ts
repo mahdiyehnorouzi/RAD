@@ -24,8 +24,10 @@ export const COMMISSION_CUSTOMER_MILESTONES = [
   "delivered",
 ] as const satisfies readonly CommissionPhase[];
 
-export type CommissionActor = "customer" | "artist" | "manager" | "finance" | "system";
-export type CommissionShipmentStatus = "not_ready" | "ready" | "dispatched" | "delivered";
+export type CommissionActor =
+  "customer" | "artist" | "manager" | "finance" | "system";
+export type CommissionShipmentStatus =
+  "not_ready" | "ready" | "dispatched" | "delivered";
 export type CommissionPaymentStatus =
   | "pending"
   | "processing"

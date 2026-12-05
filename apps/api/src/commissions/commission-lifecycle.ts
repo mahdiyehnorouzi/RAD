@@ -32,8 +32,13 @@ export function classifyLegacyCommission(payload: unknown): {
   const phase = known ? phases[stage as string]! : "submitted";
   const reconciliation = ["assignment_unverified"];
   if (!known) reconciliation.push("unknown_legacy_stage");
-  if (stage === "approval_deposit") reconciliation.push("quote_acceptance_unverified");
-  if (["making", "pre_kiln", "firing", "reveal", "shipping", "complete"].includes(String(stage))) {
+  if (stage === "approval_deposit")
+    reconciliation.push("quote_acceptance_unverified");
+  if (
+    ["making", "pre_kiln", "firing", "reveal", "shipping", "complete"].includes(
+      String(stage),
+    )
+  ) {
     reconciliation.push("payment_evidence_required");
   }
   if (stage === "shipping" || stage === "complete") {

@@ -410,14 +410,20 @@ export class AdminController {
       {
         operationId: body.operationId,
         expectedRevision: body.expectedRevision,
-        command: { type: body.type, ...(body.data ?? {}) } as CommissionCommandInput,
+        command: {
+          type: body.type,
+          ...(body.data ?? {}),
+        } as CommissionCommandInput,
       },
     );
   }
 
   @Get("commissions/:id")
   async getCommission(@Param("id") id: string, @Req() request: AuthedRequest) {
-    return this.commissions.getAdmin(await this.identity.fromRequest(request), id);
+    return this.commissions.getAdmin(
+      await this.identity.fromRequest(request),
+      id,
+    );
   }
 
   @Patch("commissions/:id")
@@ -428,7 +434,9 @@ export class AdminController {
   ) {
     this.admin.assert(request.adminRole, "commission.write");
     return this.commissions.saveAdmin(
-      await this.identity.fromRequest(request), id, body.payload,
+      await this.identity.fromRequest(request),
+      id,
+      body.payload,
     );
   }
 
@@ -438,7 +446,10 @@ export class AdminController {
     @Req() request: AuthedRequest,
   ) {
     this.admin.assert(request.adminRole, "commission.write");
-    return this.commissions.beginReview(await this.identity.fromRequest(request), id);
+    return this.commissions.beginReview(
+      await this.identity.fromRequest(request),
+      id,
+    );
   }
 
   @Post("commissions/:id/decide")
@@ -448,7 +459,11 @@ export class AdminController {
     @Req() request: AuthedRequest,
   ) {
     this.admin.assert(request.adminRole, "commission.write");
-    return this.commissions.decide(await this.identity.fromRequest(request), id, body);
+    return this.commissions.decide(
+      await this.identity.fromRequest(request),
+      id,
+      body,
+    );
   }
 
   @Post("commissions/:id/messages")

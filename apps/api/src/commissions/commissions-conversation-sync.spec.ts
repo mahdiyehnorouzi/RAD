@@ -8,7 +8,11 @@ import EmbeddedPostgres from "embedded-postgres";
 import type { DataSource } from "typeorm";
 import { createAppDataSource } from "../database/data-source";
 import { isLocalDatabaseUrl } from "../database/safe-target";
-import { Commission, CommissionCommandReceipt, User } from "../database/entities";
+import {
+  Commission,
+  CommissionCommandReceipt,
+  User,
+} from "../database/entities";
 import { CommissionsService } from "./commissions.service";
 import type { IdentityService } from "../common/identity.service";
 import type { NoticesService } from "../notices/notices.service";
@@ -50,7 +54,10 @@ function actorFor(userId: string, extra: Partial<Actor["user"]> = {}): Actor {
   } as Actor;
 }
 
-const managerActor = actorFor("manager-1", { role: "admin", adminRole: "manager" });
+const managerActor = actorFor("manager-1", {
+  role: "admin",
+  adminRole: "manager",
+});
 
 before(async () => {
   databaseDir = mkdtempSync(path.join(tmpdir(), "rad-commissions-sync-"));
@@ -144,7 +151,9 @@ function seedCommission(id: string): MakingCommission {
   };
 }
 
-function submittedLifecycle(assignedArtistId: string | null = null): CommissionLifecycle {
+function submittedLifecycle(
+  assignedArtistId: string | null = null,
+): CommissionLifecycle {
   return {
     version: 1,
     phase: "submitted",
@@ -316,10 +325,12 @@ test("a message added via the safe path survives an unrelated saveAdmin save bui
   // Now an unrelated save (e.g. updating the brief/stage) goes out, built
   // from the pre-message snapshot, via the same whole-payload save path the
   // storefront workshop UI uses for everything else.
-  await assert.rejects(() => commissions.saveAdmin(managerActor, id, {
-    ...staleSnapshot,
-    stage: "firing",
-  }));
+  await assert.rejects(() =>
+    commissions.saveAdmin(managerActor, id, {
+      ...staleSnapshot,
+      stage: "firing",
+    }),
+  );
 
   const afterUnrelatedSave = await readRow(id);
   assert.equal(
@@ -546,20 +557,30 @@ test("lifecycle commands are revision-checked, idempotent, and keep assignment a
   assert.deepEqual(retry, first);
   assert.equal(first.lifecycle.assignedArtistId, "artist-lifecycle-1");
   assert.equal(first.revision, 1);
-  assert.equal(await dataSource.getRepository(CommissionCommandReceipt).countBy({ commissionId: id }), 1);
+  assert.equal(
+    await dataSource
+      .getRepository(CommissionCommandReceipt)
+      .countBy({ commissionId: id }),
+    1,
+  );
 
-  await assert.rejects(() => commissions.executeCommand(managerActor, id, {
-    ...request,
-    command: { type: "assign", artistId: null },
-  }));
+  await assert.rejects(() =>
+    commissions.executeCommand(managerActor, id, {
+      ...request,
+      command: { type: "assign", artistId: null },
+    }),
+  );
 
   const assignedArtist = actorFor("artist-lifecycle-1", { role: "artist" });
   const otherArtist = actorFor("artist-lifecycle-2", { role: "artist" });
   assert.equal((await commissions.listWorkshop(assignedArtist)).length, 1);
   assert.deepEqual(await commissions.listWorkshop(otherArtist), []);
-  await assert.rejects(() => commissions.addWorkshopMessage(otherArtist, id, {
-    fa: "دسترسی غیرمجاز", en: "Unauthorized",
-  }));
+  await assert.rejects(() =>
+    commissions.addWorkshopMessage(otherArtist, id, {
+      fa: "دسترسی غیرمجاز",
+      en: "Unauthorized",
+    }),
+  );
 
   const review = await commissions.executeCommand(assignedArtist, id, {
     operationId: "47b94ec3-4282-4628-babb-a826e2a8b8b2",
@@ -606,14 +627,12 @@ test("customer cannot cancel after server-recorded payment evidence", async () =
     payload: { ...seedCommission(id), stage: "approval_deposit" },
     lifecycle,
   });
-  await assert.rejects(() => commissions.executeCommand(
-    actorFor("cancel-paid-owner"),
-    id,
-    {
+  await assert.rejects(() =>
+    commissions.executeCommand(actorFor("cancel-paid-owner"), id, {
       operationId: "28483b17-9905-430d-8fe1-76d2d78a9e3b",
       expectedRevision: 0,
       command: { type: "cancel" },
-    },
-  ));
+    }),
+  );
   assert.equal((await readRow(id)).stage, "approval_deposit");
 });

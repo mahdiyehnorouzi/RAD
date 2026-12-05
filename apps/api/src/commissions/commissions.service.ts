@@ -10,7 +10,11 @@ import {
 import { createHash, randomUUID } from "node:crypto";
 import { InjectRepository } from "@nestjs/typeorm";
 import { Repository } from "typeorm";
-import { Commission, CommissionCommandReceipt, User } from "../database/entities";
+import {
+  Commission,
+  CommissionCommandReceipt,
+  User,
+} from "../database/entities";
 import { IdentityService } from "../common/identity.service";
 import { NoticesService } from "../notices/notices.service";
 import { noticeForStageChange } from "../notices/notice-kinds";
@@ -56,7 +60,11 @@ function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value && typeof value === "object") {
     const record = value as Record<string, unknown>;
-    return `{${Object.keys(record).filter((key) => record[key] !== undefined).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join(",")}}`;
+    return `{${Object.keys(record)
+      .filter((key) => record[key] !== undefined)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
+      .join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
 }
@@ -84,9 +92,12 @@ export class CommissionsService {
   async listWorkshop(actor: Actor) {
     this.requireMaker(actor);
     const rows = await this.commissions.find({ order: { updatedAt: "DESC" } });
-    const visible = actor.user?.role === "artist"
-      ? rows.filter((row) => this.lifecycle(row).assignedArtistId === actor.user!.id)
-      : rows;
+    const visible =
+      actor.user?.role === "artist"
+        ? rows.filter(
+            (row) => this.lifecycle(row).assignedArtistId === actor.user!.id,
+          )
+        : rows;
     return visible.map((row) => ({
       ...this.toCommission(row.payload),
       lifecycle: this.lifecycle(row),
@@ -169,7 +180,12 @@ export class CommissionsService {
     this.requireSignedIn(actor);
     const { next, row } = await this.mutateCommission(
       id,
-      (current) => addCommissionMessage(current, { author: "customer", body, operationId }),
+      (current) =>
+        addCommissionMessage(current, {
+          author: "customer",
+          body,
+          operationId,
+        }),
       (currentRow) => this.requireOwnedActor(actor, currentRow),
     );
     return this.toCustomer(next, this.lifecycle(row));
@@ -224,11 +240,13 @@ export class CommissionsService {
     operationId?: string,
   ) {
     this.requireAdminPermission(actor, "commission.write");
-    const { row, previous, next } = await this.mutateCommission(
-      id,
-      (current) => addCommissionMessage(current, {
-          author: "artist", body, internal, operationId,
-        }),
+    const { row, previous, next } = await this.mutateCommission(id, (current) =>
+      addCommissionMessage(current, {
+        author: "artist",
+        body,
+        internal,
+        operationId,
+      }),
     );
     if (!internal && previous !== next) {
       try {
@@ -268,15 +286,22 @@ export class CommissionsService {
     this.requireSignedIn(actor);
     const { row, previous, next } = await this.mutateCommission(
       id,
-      (current) => addCommissionMessage(current, {
-        author: "artist", body, internal, operationId,
-      }),
+      (current) =>
+        addCommissionMessage(current, {
+          author: "artist",
+          body,
+          internal,
+          operationId,
+        }),
       (currentRow) => this.assertAssignedArtist(actor, currentRow),
     );
     if (!internal && previous !== next) {
       try {
         await this.notices.createForOwner(
-          row.ownerKey, "commission_message", id, next.messages.at(-1)?.id,
+          row.ownerKey,
+          "commission_message",
+          id,
+          next.messages.at(-1)?.id,
         );
       } catch {
         this.logger.warn(`Commission message notice failed: ${id}`);
@@ -322,126 +347,183 @@ export class CommissionsService {
       .digest("hex");
     let stageNotice: ReturnType<typeof noticeForStageChange> = null;
     let ownerKey = "";
-    const result = await this.commissions.manager.transaction(async (manager) => {
-      const commissions = manager.getRepository(Commission);
-      const row = await commissions.findOne({
-        where: { id },
-        lock: { mode: "pessimistic_write" },
-      });
-      if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+    const result = await this.commissions.manager.transaction(
+      async (manager) => {
+        const commissions = manager.getRepository(Commission);
+        const row = await commissions.findOne({
+          where: { id },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
 
-      const lifecycle = this.lifecycle(row);
-      this.authorizeCommand(actor, row, command);
+        const lifecycle = this.lifecycle(row);
+        this.authorizeCommand(actor, row, command);
 
-      const receipts = manager.getRepository(CommissionCommandReceipt);
-      const prior = await receipts.findOne({
-        where: { commissionId: id, operationId: request.operationId },
-      });
-      if (prior) {
-        if (prior.actorKey !== actorKey || prior.requestHash !== requestHash) {
-          throw new ConflictException("شناسه عملیات قبلاً برای درخواست دیگری استفاده شده است.");
+        const receipts = manager.getRepository(CommissionCommandReceipt);
+        const prior = await receipts.findOne({
+          where: { commissionId: id, operationId: request.operationId },
+        });
+        if (prior) {
+          if (
+            prior.actorKey !== actorKey ||
+            prior.requestHash !== requestHash
+          ) {
+            throw new ConflictException(
+              "شناسه عملیات قبلاً برای درخواست دیگری استفاده شده است.",
+            );
+          }
+          return prior.result as CommissionCommandResult;
         }
-        return prior.result as CommissionCommandResult;
-      }
-      if (request.expectedRevision !== lifecycle.revision) {
-        throw new ConflictException("این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.");
-      }
-
-      const nextLifecycle = { ...lifecycle, reconciliation: [...lifecycle.reconciliation] };
-      let payload = this.toCommission(row.payload);
-      switch (command.type) {
-        case "assign": {
-          this.requireAdminPermission(actor, "commission.assign");
-          if (!["submitted", "review"].includes(lifecycle.phase)) {
-            throw new ConflictException("در این مرحله امکان تغییر مسئول سفارش وجود ندارد.");
-          }
-          if (command.artistId) {
-            const artist = await manager.getRepository(User).findOne({
-              where: { id: command.artistId, role: "artist", status: "active" },
-            });
-            if (!artist) throw new BadRequestException("هنرمند فعال و معتبری انتخاب نشده است.");
-            payload = { ...payload, artistName: artist.name };
-          }
-          nextLifecycle.assignedArtistId = command.artistId;
-          nextLifecycle.reconciliation = nextLifecycle.reconciliation.filter(
-            (item) => item !== "assignment_unverified",
+        if (request.expectedRevision !== lifecycle.revision) {
+          throw new ConflictException(
+            "این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.",
           );
-          if (!command.artistId) nextLifecycle.reconciliation.push("assignment_unverified");
-          nextLifecycle.blocked = nextLifecycle.reconciliation.length > 0;
-          break;
         }
-        case "start_review": {
-          this.requireOperationalActor(actor, row);
-          if (lifecycle.phase !== "submitted" || lifecycle.blocked) {
-            throw new ConflictException("این سفارش هنوز برای شروع بررسی آماده نیست.");
-          }
-          payload = beginCommissionReview(payload);
-          if (payload === this.toCommission(row.payload)) {
-            throw new ConflictException("مرحله فعلی اجازه شروع بررسی را نمی‌دهد.");
-          }
-          nextLifecycle.phase = "review";
-          stageNotice = noticeForStageChange(
-            this.toCommission(row.payload).stage,
-            payload.stage,
-          );
-          break;
-        }
-        case "decide": {
-          this.requireOperationalActor(actor, row);
-          if (lifecycle.phase !== "review" || lifecycle.blocked) {
-            throw new ConflictException("این سفارش در مرحله بررسی قابل تصمیم‌گیری نیست.");
-          }
-          if (command.decision === "request_change" && !command.change) {
-            throw new BadRequestException("جزئیات تغییر درخواستی الزامی است.");
-          }
-          if (command.decision === "offer_alternative" && !command.alternative) {
-            throw new BadRequestException("متن پیشنهاد جایگزین الزامی است.");
-          }
-          payload = artistDecideCommission(payload, command.decision, command);
-          nextLifecycle.phase = command.decision === "approve"
-            ? "quote"
-            : command.decision === "decline" ? "declined" : "review";
-          stageNotice = noticeForStageChange(
-            this.toCommission(row.payload).stage,
-            payload.stage,
-          );
-          break;
-        }
-        case "cancel": {
-          this.requireOwnedActor(actor, row);
-          if (!["submitted", "review", "quote"].includes(lifecycle.phase)) {
-            throw new ConflictException("برای انصراف در این مرحله باید درخواست بررسی شود.");
-          }
-          if (Array.isArray(payload.payments) && payload.payments.length > 0) {
-            throw new ConflictException("وجود سابقه پرداخت نیازمند بررسی مسئول مربوطه است.");
-          }
-          if (lifecycle.depositStatus !== "pending" || lifecycle.balanceStatus !== "pending") {
-            throw new ConflictException("وجود وضعیت پرداخت نیازمند بررسی مسئول مربوطه است.");
-          }
-          nextLifecycle.phase = "cancelled";
-          nextLifecycle.blocked = true;
-          break;
-        }
-      }
 
-      nextLifecycle.revision += 1;
-      payload = { ...payload, updatedAt: Math.max(Date.now(), payload.updatedAt + 1) };
-      await commissions.update({ id }, { lifecycle: nextLifecycle, payload });
-      ownerKey = row.ownerKey;
-      const saved: CommissionCommandResult = {
-        lifecycle: nextLifecycle,
-        revision: nextLifecycle.revision,
-      };
-      await receipts.save(receipts.create({
-        commissionId: id,
-        operationId: request.operationId,
-        actorKey,
-        requestHash,
-        command,
-        result: saved,
-      }));
-      return saved;
-    });
+        const nextLifecycle = {
+          ...lifecycle,
+          reconciliation: [...lifecycle.reconciliation],
+        };
+        let payload = this.toCommission(row.payload);
+        switch (command.type) {
+          case "assign": {
+            this.requireAdminPermission(actor, "commission.assign");
+            if (!["submitted", "review"].includes(lifecycle.phase)) {
+              throw new ConflictException(
+                "در این مرحله امکان تغییر مسئول سفارش وجود ندارد.",
+              );
+            }
+            if (command.artistId) {
+              const artist = await manager.getRepository(User).findOne({
+                where: {
+                  id: command.artistId,
+                  role: "artist",
+                  status: "active",
+                },
+              });
+              if (!artist)
+                throw new BadRequestException(
+                  "هنرمند فعال و معتبری انتخاب نشده است.",
+                );
+              payload = { ...payload, artistName: artist.name };
+            }
+            nextLifecycle.assignedArtistId = command.artistId;
+            nextLifecycle.reconciliation = nextLifecycle.reconciliation.filter(
+              (item) => item !== "assignment_unverified",
+            );
+            if (!command.artistId)
+              nextLifecycle.reconciliation.push("assignment_unverified");
+            nextLifecycle.blocked = nextLifecycle.reconciliation.length > 0;
+            break;
+          }
+          case "start_review": {
+            this.requireOperationalActor(actor, row);
+            if (lifecycle.phase !== "submitted" || lifecycle.blocked) {
+              throw new ConflictException(
+                "این سفارش هنوز برای شروع بررسی آماده نیست.",
+              );
+            }
+            payload = beginCommissionReview(payload);
+            if (payload === this.toCommission(row.payload)) {
+              throw new ConflictException(
+                "مرحله فعلی اجازه شروع بررسی را نمی‌دهد.",
+              );
+            }
+            nextLifecycle.phase = "review";
+            stageNotice = noticeForStageChange(
+              this.toCommission(row.payload).stage,
+              payload.stage,
+            );
+            break;
+          }
+          case "decide": {
+            this.requireOperationalActor(actor, row);
+            if (lifecycle.phase !== "review" || lifecycle.blocked) {
+              throw new ConflictException(
+                "این سفارش در مرحله بررسی قابل تصمیم‌گیری نیست.",
+              );
+            }
+            if (command.decision === "request_change" && !command.change) {
+              throw new BadRequestException(
+                "جزئیات تغییر درخواستی الزامی است.",
+              );
+            }
+            if (
+              command.decision === "offer_alternative" &&
+              !command.alternative
+            ) {
+              throw new BadRequestException("متن پیشنهاد جایگزین الزامی است.");
+            }
+            payload = artistDecideCommission(
+              payload,
+              command.decision,
+              command,
+            );
+            nextLifecycle.phase =
+              command.decision === "approve"
+                ? "quote"
+                : command.decision === "decline"
+                  ? "declined"
+                  : "review";
+            stageNotice = noticeForStageChange(
+              this.toCommission(row.payload).stage,
+              payload.stage,
+            );
+            break;
+          }
+          case "cancel": {
+            this.requireOwnedActor(actor, row);
+            if (!["submitted", "review", "quote"].includes(lifecycle.phase)) {
+              throw new ConflictException(
+                "برای انصراف در این مرحله باید درخواست بررسی شود.",
+              );
+            }
+            if (
+              Array.isArray(payload.payments) &&
+              payload.payments.length > 0
+            ) {
+              throw new ConflictException(
+                "وجود سابقه پرداخت نیازمند بررسی مسئول مربوطه است.",
+              );
+            }
+            if (
+              lifecycle.depositStatus !== "pending" ||
+              lifecycle.balanceStatus !== "pending"
+            ) {
+              throw new ConflictException(
+                "وجود وضعیت پرداخت نیازمند بررسی مسئول مربوطه است.",
+              );
+            }
+            nextLifecycle.phase = "cancelled";
+            nextLifecycle.blocked = true;
+            break;
+          }
+        }
+
+        nextLifecycle.revision += 1;
+        payload = {
+          ...payload,
+          updatedAt: Math.max(Date.now(), payload.updatedAt + 1),
+        };
+        await commissions.update({ id }, { lifecycle: nextLifecycle, payload });
+        ownerKey = row.ownerKey;
+        const saved: CommissionCommandResult = {
+          lifecycle: nextLifecycle,
+          revision: nextLifecycle.revision,
+        };
+        await receipts.save(
+          receipts.create({
+            commissionId: id,
+            operationId: request.operationId,
+            actorKey,
+            requestHash,
+            command,
+            result: saved,
+          }),
+        );
+        return saved;
+      },
+    );
 
     if (stageNotice) {
       try {
@@ -502,7 +584,9 @@ export class CommissionsService {
     });
   }
 
-  private lifecycle(row: Pick<Commission, "lifecycle" | "payload">): CommissionLifecycle {
+  private lifecycle(
+    row: Pick<Commission, "lifecycle" | "payload">,
+  ): CommissionLifecycle {
     return row.lifecycle ?? classifyLegacyCommission(row.payload).lifecycle;
   }
 
@@ -512,38 +596,57 @@ export class CommissionsService {
     return row;
   }
 
-  private validateCommand(input: CommissionCommandInput): CommissionCommandInput {
+  private validateCommand(
+    input: CommissionCommandInput,
+  ): CommissionCommandInput {
     if (!input || typeof input !== "object" || !("type" in input)) {
       throw new BadRequestException("دستور سفارش معتبر نیست.");
     }
     if (input.type === "assign") {
-      if (input.artistId !== null && (typeof input.artistId !== "string" || !input.artistId.trim())) {
+      if (
+        input.artistId !== null &&
+        (typeof input.artistId !== "string" || !input.artistId.trim())
+      ) {
         throw new BadRequestException("شناسه هنرمند معتبر نیست.");
       }
       return input;
     }
     if (input.type === "start_review") return input;
     if (input.type === "cancel") {
-      if (input.reason !== undefined) this.assertLocaleCopy(input.reason, "دلیل انصراف");
+      if (input.reason !== undefined)
+        this.assertLocaleCopy(input.reason, "دلیل انصراف");
       return input;
     }
     if (input.type === "decide") {
-      if (!["approve", "request_change", "offer_alternative", "decline"].includes(input.decision)) {
+      if (
+        !["approve", "request_change", "offer_alternative", "decline"].includes(
+          input.decision,
+        )
+      ) {
         throw new BadRequestException("تصمیم سفارش معتبر نیست.");
       }
-      if (input.reason !== undefined) this.assertLocaleCopy(input.reason, "دلیل تصمیم");
-      if (input.alternative !== undefined) this.assertLocaleCopy(input.alternative, "پیشنهاد جایگزین");
+      if (input.reason !== undefined)
+        this.assertLocaleCopy(input.reason, "دلیل تصمیم");
+      if (input.alternative !== undefined)
+        this.assertLocaleCopy(input.alternative, "پیشنهاد جایگزین");
       if (input.change !== undefined) {
         if (!input.change || typeof input.change !== "object") {
           throw new BadRequestException("جزئیات تغییر معتبر نیست.");
         }
-        for (const key of ["whatChanged", "whyNecessary", "priceImpact", "timeImpact"] as const) {
+        for (const key of [
+          "whatChanged",
+          "whyNecessary",
+          "priceImpact",
+          "timeImpact",
+        ] as const) {
           this.assertLocaleCopy(input.change[key], "جزئیات تغییر");
         }
       }
       return input;
     }
-    throw new BadRequestException("این دستور در نسخه فعلی چرخه پشتیبانی نمی‌شود.");
+    throw new BadRequestException(
+      "این دستور در نسخه فعلی چرخه پشتیبانی نمی‌شود.",
+    );
   }
 
   private assertLocaleCopy(value: unknown, label: string) {
@@ -554,12 +657,22 @@ export class CommissionsService {
     if (Object.keys(copy).some((key) => key !== "fa" && key !== "en")) {
       throw new BadRequestException(`${label} معتبر نیست.`);
     }
-    if (["fa", "en"].every((key) => typeof copy[key] !== "string" || !(copy[key] as string).trim())) {
-      throw new BadRequestException(`${label} باید متن فارسی یا انگلیسی داشته باشد.`);
+    if (
+      ["fa", "en"].every(
+        (key) => typeof copy[key] !== "string" || !(copy[key] as string).trim(),
+      )
+    ) {
+      throw new BadRequestException(
+        `${label} باید متن فارسی یا انگلیسی داشته باشد.`,
+      );
     }
   }
 
-  private authorizeCommand(actor: Actor, row: Commission, command: CommissionCommandInput) {
+  private authorizeCommand(
+    actor: Actor,
+    row: Commission,
+    command: CommissionCommandInput,
+  ) {
     if (command.type === "assign") {
       this.requireAdminPermission(actor, "commission.assign");
       return;
@@ -583,7 +696,10 @@ export class CommissionsService {
   }
 
   private assertAssignedArtist(actor: Actor, row: Commission) {
-    if (actor.user?.role !== "artist" || this.lifecycle(row).assignedArtistId !== actor.user.id) {
+    if (
+      actor.user?.role !== "artist" ||
+      this.lifecycle(row).assignedArtistId !== actor.user.id
+    ) {
       // Do not reveal whether another artist's commission exists.
       throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
     }
@@ -592,24 +708,48 @@ export class CommissionsService {
   private requireOwnedActor(actor: Actor, row: Commission) {
     this.requireSignedIn(actor);
     const ownerKey = this.identity.key(actor);
-    if (row.ownerKey !== ownerKey && row.ownerKey !== `user:${actor.user!.id}`) {
+    if (
+      row.ownerKey !== ownerKey &&
+      row.ownerKey !== `user:${actor.user!.id}`
+    ) {
       throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
     }
   }
 
   private requireAdminPermission(actor: Actor, permission: AdminPermission) {
     this.requireSignedIn(actor);
-    if (actor.user?.role !== "admin" || !canAdmin(actor.user.adminRole ?? undefined, permission)) {
+    if (
+      actor.user?.role !== "admin" ||
+      !canAdmin(actor.user.adminRole ?? undefined, permission)
+    ) {
       throw new ForbiddenException("دسترسی لازم برای این عملیات را ندارید.");
     }
   }
 
-  private assertNoWorkflowPayloadWrite(current: MakingCommission, incoming: MakingCommission) {
+  private assertNoWorkflowPayloadWrite(
+    current: MakingCommission,
+    incoming: MakingCommission,
+  ) {
     const serverOwned = [
-      "id", "artistName", "stage", "nextActor", "estimatedCompletion", "deadlineAt",
-      "tracking", "kilnLocked", "quote", "approvedSnapshot", "messages",
-      "changeRequests", "updates", "preKiln", "firing", "payments", "audit",
-      "internalNotes", "policyAcceptance",
+      "id",
+      "artistName",
+      "stage",
+      "nextActor",
+      "estimatedCompletion",
+      "deadlineAt",
+      "tracking",
+      "kilnLocked",
+      "quote",
+      "approvedSnapshot",
+      "messages",
+      "changeRequests",
+      "updates",
+      "preKiln",
+      "firing",
+      "payments",
+      "audit",
+      "internalNotes",
+      "policyAcceptance",
     ] as const;
     for (const key of serverOwned) {
       if (stableJson(current[key]) !== stableJson(incoming[key])) {
@@ -641,7 +781,8 @@ export class CommissionsService {
     this.requireSignedIn(actor);
     const role = actor.user?.role;
     const adminRole = actor.user?.adminRole;
-    const isMaker = role === "artist" ||
+    const isMaker =
+      role === "artist" ||
       ((adminRole === "owner" || adminRole === "manager") &&
         canAdmin(adminRole, "commission.read"));
     if (!isMaker) {
@@ -664,7 +805,9 @@ export class CommissionsService {
   private toCustomer(
     payload: unknown,
     lifecycle?: CommissionLifecycle,
-  ): Omit<MakingCommission, "internalNotes"> & { lifecycle: CommissionLifecycle } {
+  ): Omit<MakingCommission, "internalNotes"> & {
+    lifecycle: CommissionLifecycle;
+  } {
     const commission = this.toCommission(payload);
     const { internalNotes, ...customerPayload } = commission;
     void internalNotes;

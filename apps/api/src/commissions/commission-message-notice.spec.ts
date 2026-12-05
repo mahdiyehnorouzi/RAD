@@ -15,7 +15,14 @@ import type { MakingCommission } from "./commission.types";
 import type { Actor } from "../common/identity";
 
 const manager: Actor = {
-  user: { id: "manager-1", name: "Manager", email: null, phone: null, role: "admin", adminRole: "manager" },
+  user: {
+    id: "manager-1",
+    name: "Manager",
+    email: null,
+    phone: null,
+    role: "admin",
+    adminRole: "manager",
+  },
   guestId: "manager-guest",
 };
 
@@ -177,7 +184,12 @@ test("an internal note never creates a customer-visible notice", async () => {
     payload: seedCommission(id),
   });
 
-  await commissions.addArtistMessage(manager, id, { fa: "یادداشت", en: "Note" }, true);
+  await commissions.addArtistMessage(
+    manager,
+    id,
+    { fa: "یادداشت", en: "Note" },
+    true,
+  );
 
   assert.equal(calls.length, 0, "internal notes must not notify the customer");
 });
