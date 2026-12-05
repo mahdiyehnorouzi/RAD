@@ -935,4 +935,3 @@ class RealPostgresMigrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-da74ca21a71bd093e6053b01e2e1d8b498ee03a5
