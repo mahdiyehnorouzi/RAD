@@ -589,6 +589,47 @@ test("lifecycle commands are revision-checked, idempotent, and keep assignment a
   });
   assert.equal(review.lifecycle.phase, "review");
   assert.equal(review.revision, 2);
+
+  // A legacy order may be in a later phase but still have no verified user
+  // assignment. A manager must be able to reconcile that assignment so the
+  // artist can continue to access the preserved order; the payment evidence
+  // hold remains active and cannot be cleared by assignment.
+  const legacyId = `legacy-assignment-${Date.now()}`;
+  await dataSource.getRepository(Commission).save({
+    id: legacyId,
+    ownerKey: "user:legacy-customer",
+    payload: { ...seedCommission(legacyId), stage: "making" },
+    lifecycle: {
+      ...submittedLifecycle(),
+      phase: "making",
+      reconciliation: ["assignment_unverified", "payment_evidence_required"],
+    },
+  });
+  const reconciledAssignment = await commissions.executeCommand(
+    managerActor,
+    legacyId,
+    {
+      operationId: "77f84de6-d79d-4fed-9d82-b578d0527392",
+      expectedRevision: 0,
+      command: { type: "assign", artistId: "artist-lifecycle-1" },
+    },
+  );
+  assert.equal(
+    reconciledAssignment.lifecycle.assignedArtistId,
+    "artist-lifecycle-1",
+  );
+  assert.equal(reconciledAssignment.lifecycle.blocked, true);
+  assert.ok(
+    reconciledAssignment.lifecycle.reconciliation.includes(
+      "payment_evidence_required",
+    ),
+  );
+  assert.equal(
+    (await commissions.listWorkshop(assignedArtist)).some(
+      (item) => item.id === legacyId,
+    ),
+    true,
+  );
 });
 
 test("customer cancellation is owner-scoped and does not rely on client payment flags", async () => {

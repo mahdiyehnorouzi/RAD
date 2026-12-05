@@ -388,7 +388,13 @@ export class CommissionsService {
         switch (command.type) {
           case "assign": {
             this.requireAdminPermission(actor, "commission.assign");
-            if (!["submitted", "review"].includes(lifecycle.phase)) {
+            const isUnassignedLegacyCommission =
+              lifecycle.assignedArtistId === null &&
+              lifecycle.reconciliation.includes("assignment_unverified");
+            if (
+              !["submitted", "review"].includes(lifecycle.phase) &&
+              !isUnassignedLegacyCommission
+            ) {
               throw new ConflictException(
                 "در این مرحله امکان تغییر مسئول سفارش وجود ندارد.",
               );
