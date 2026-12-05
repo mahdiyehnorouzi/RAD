@@ -48,13 +48,42 @@ export function classifyLegacyCommission(payload: unknown): {
       version: 1,
       phase,
       assignedArtistId: null,
+      specificationRevision: 0,
+      acceptedSpecificationRevision: null,
+      quoteRevision: 0,
       acceptedQuoteRevision: null,
       depositStatus: "pending",
       balanceStatus: "pending",
       shipmentStatus: "not_ready",
       blocked: true,
+      reconciliation,
       revision: 0,
     },
     reconciliation,
+  };
+}
+
+/** Read-only inventory report used before running the lifecycle migration. */
+export function buildLegacyCommissionReconciliationReport(
+  rows: Array<{ id: string; payload: unknown }>,
+) {
+  const phases: Partial<Record<CommissionPhase, number>> = {};
+  const reconciliationFlags: Record<string, number> = {};
+  let blockedCount = 0;
+  for (const row of rows) {
+    const classified = classifyLegacyCommission(row.payload);
+    const phase = classified.lifecycle.phase;
+    phases[phase] = (phases[phase] ?? 0) + 1;
+    if (classified.lifecycle.blocked) blockedCount += 1;
+    for (const flag of classified.reconciliation) {
+      reconciliationFlags[flag] = (reconciliationFlags[flag] ?? 0) + 1;
+    }
+  }
+  return {
+    mode: "dry-run" as const,
+    total: rows.length,
+    blockedCount,
+    phases,
+    reconciliationFlags,
   };
 }

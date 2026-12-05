@@ -28,6 +28,7 @@ export {
   addWorkshopCommissionMessage,
   COMMISSION_UPLOAD_IMAGES,
   createCommission,
+  executeCommissionCommand,
   fetchCommission,
   fetchMyCommissions,
   fetchWorkshopCommissions,

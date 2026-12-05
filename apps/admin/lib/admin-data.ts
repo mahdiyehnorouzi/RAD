@@ -1,10 +1,12 @@
 import {
   PRODUCT_STATUSES,
+  ADMIN_ROLE_PERMISSIONS,
   STORE_ORDER_PROGRESS,
   canTransitionProductStatus,
   effectiveProductStatus,
   isTerminalStoreOrderStatus,
   type ContactMessageStatus,
+  type CommissionLifecycle,
   type ContactSource,
   type ContactTopic,
   type DamageReport,
@@ -37,7 +39,7 @@ export type {
 } from "@rad/types";
 export { PRODUCT_ATTRIBUTE_INPUT_TYPES } from "@rad/types";
 
-export type AdminRole = "owner" | "manager" | "editor" | "viewer";
+export type AdminRole = import("@rad/types").AdminRole;
 export type AdminSection =
   | "overview"
   | "products"
@@ -309,6 +311,7 @@ export interface AdminCommission {
   messages: AdminCommissionMessage[];
   createdAt: number;
   updatedAt: number;
+  lifecycle?: CommissionLifecycle;
   payload: unknown;
 }
 
@@ -390,6 +393,7 @@ export const roleLabels: Record<AdminRole, string> = {
   manager: "مدیر",
   editor: "ویرایشگر",
   viewer: "مشاهده‌گر",
+  finance: "مالی",
 };
 
 export const orderStatusLabels: Record<AdminOrderStatus, string> = {
@@ -515,20 +519,9 @@ export function productStatusOptions(current?: AdminProductStatus) {
   );
 }
 
-export const permissions = {
-  owner: [
-    "product.write",
-    "product.delete",
-    "order.write",
-    "member.write",
-    "content.write",
-  ],
-  manager: ["product.write", "order.write", "member.write", "content.write"],
-  editor: ["product.write", "content.write"],
-  viewer: [],
-} as const;
+export const permissions = ADMIN_ROLE_PERMISSIONS;
 
-export type AdminPermission = (typeof permissions)[AdminRole][number];
+export type AdminPermission = import("@rad/types").AdminPermission;
 
 export const shapeTraitLabels: Record<ShapeTrait, string> = {
   crooked: "صاف یا کج",

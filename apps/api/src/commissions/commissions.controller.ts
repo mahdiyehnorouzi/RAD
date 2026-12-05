@@ -1,10 +1,12 @@
 import { Body, Controller, Get, Param, Post, Put, Req } from "@nestjs/common";
 import { CommissionsService } from "./commissions.service";
 import {
+  CommissionCommandDto,
   CommissionMessageDto,
   CreateCommissionDto,
   SaveCommissionDto,
 } from "./dto";
+import type { CommissionCommandInput } from "@rad/types";
 import { IdentityService } from "../common/identity.service";
 import type { AuthedRequest } from "../common/session.middleware";
 
@@ -83,6 +85,23 @@ export class CommissionsController {
       id,
       body.body,
       body.operationId,
+    );
+  }
+
+  @Post(":id/commands")
+  async command(
+    @Param("id") id: string,
+    @Body() body: CommissionCommandDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.executeCommand(
+      await this.identity.fromRequest(request),
+      id,
+      {
+        operationId: body.operationId,
+        expectedRevision: body.expectedRevision,
+        command: { type: body.type, ...(body.data ?? {}) } as CommissionCommandInput,
+      },
     );
   }
 

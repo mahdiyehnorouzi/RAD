@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AdminCategory, AuthUser } from "@rad/types";
+import type { AdminCategory, AuthUser, CommissionCommandResult } from "@rad/types";
 import { api } from "../lib/api";
 import {
   isRemoteMediaStorage,
@@ -882,12 +882,17 @@ export function useAdminWorkspace() {
         );
       },
       async beginCommissionReview(id: string) {
-        const saved = await api<AdminCommission>(
-          `/admin/commissions/${id}/review`,
-          {
-            method: "POST",
-          },
-        );
+        const commission = commissions.find((item) => item.id === id);
+        if (!commission) throw new Error("سفارش برای بررسی در دسترس نیست.");
+        await api<CommissionCommandResult>(`/admin/commissions/${id}/commands`, {
+          method: "POST",
+          body: JSON.stringify({
+            operationId: crypto.randomUUID(),
+            expectedRevision: commission.lifecycle?.revision ?? 0,
+            type: "start_review",
+          }),
+        });
+        const saved = await api<AdminCommission>(`/admin/commissions/${id}`);
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
       },
@@ -904,18 +909,26 @@ export function useAdminWorkspace() {
           timeImpact: { fa: string; en: string };
         };
       }) {
-        const saved = await api<AdminCommission>(
-          `/admin/commissions/${input.id}/decide`,
+        const commission = commissions.find((item) => item.id === input.id);
+        if (!commission) throw new Error("سفارش برای تصمیم‌گیری در دسترس نیست.");
+        await api<CommissionCommandResult>(
+          `/admin/commissions/${input.id}/commands`,
           {
             method: "POST",
             body: JSON.stringify({
-              decision: input.decision,
-              reason: input.reason,
-              alternative: input.alternative,
-              change: input.change,
+              operationId: crypto.randomUUID(),
+              expectedRevision: commission.lifecycle?.revision ?? 0,
+              type: "decide",
+              data: {
+                decision: input.decision,
+                reason: input.reason,
+                alternative: input.alternative,
+                change: input.change,
+              },
             }),
           },
         );
+        const saved = await api<AdminCommission>(`/admin/commissions/${input.id}`);
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
       },

@@ -8,12 +8,13 @@ import EmbeddedPostgres from "embedded-postgres";
 import type { DataSource } from "typeorm";
 import { createAppDataSource } from "../database/data-source";
 import { isLocalDatabaseUrl } from "../database/safe-target";
-import { Commission } from "../database/entities";
+import { Commission, CommissionCommandReceipt, User } from "../database/entities";
 import { CommissionsService } from "./commissions.service";
 import type { IdentityService } from "../common/identity.service";
 import type { NoticesService } from "../notices/notices.service";
 import type { Actor } from "../common/identity";
 import type { MakingCommission } from "./commission.types";
+import type { CommissionLifecycle, CommissionCommandRequest } from "@rad/types";
 
 /**
  * BUG-17 (RAD OBJECT Phase 01): the storefront's customer and workshop UIs
@@ -49,6 +50,8 @@ function actorFor(userId: string, extra: Partial<Actor["user"]> = {}): Actor {
   } as Actor;
 }
 
+const managerActor = actorFor("manager-1", { role: "admin", adminRole: "manager" });
+
 before(async () => {
   databaseDir = mkdtempSync(path.join(tmpdir(), "rad-commissions-sync-"));
   const port = await new Promise<number>((resolve, reject) => {
@@ -67,9 +70,10 @@ before(async () => {
     password: "rad",
     port,
     persistent: false,
+    postgresFlags: ["-c", "unix_socket_directories="],
     onLog: () => {},
     onError: () => {},
-  });
+  } as never);
   await pg.initialise();
   await pg.start();
   await pg.createDatabase("rad_test");
@@ -137,6 +141,24 @@ function seedCommission(id: string): MakingCommission {
     payments: [],
     audit: [],
     internalNotes: [],
+  };
+}
+
+function submittedLifecycle(assignedArtistId: string | null = null): CommissionLifecycle {
+  return {
+    version: 1,
+    phase: "submitted",
+    assignedArtistId,
+    specificationRevision: 0,
+    acceptedSpecificationRevision: null,
+    quoteRevision: 0,
+    acceptedQuoteRevision: null,
+    depositStatus: "pending",
+    balanceStatus: "pending",
+    shipmentStatus: "not_ready",
+    blocked: assignedArtistId === null,
+    reconciliation: assignedArtistId === null ? ["assignment_unverified"] : [],
+    revision: 0,
   };
 }
 
@@ -215,7 +237,7 @@ test("the pre-fix read-then-write shape loses a message committed in the gap; th
   const staleRead = await dataSource
     .getRepository(Commission)
     .findOneOrFail({ where: { id: legacyId } });
-  await commissions.addArtistMessage(legacyId, {
+  await commissions.addArtistMessage(managerActor, legacyId, {
     fa: "پیام در فاصله‌ی خواندن و نوشتن",
     en: "Message committed in the read-write gap",
   });
@@ -248,7 +270,7 @@ test("the pre-fix read-then-write shape loses a message committed in the gap; th
       .getRepository(Commission)
       .findOneOrFail({ where: { id: fixedId } })
   ).payload as MakingCommission;
-  await commissions.addArtistMessage(fixedId, {
+  await commissions.addArtistMessage(managerActor, fixedId, {
     fa: "پیام در فاصله‌ی خواندن و نوشتن",
     en: "Message committed in the read-write gap",
   });
@@ -284,7 +306,7 @@ test("a message added via the safe path survives an unrelated saveAdmin save bui
 
   // Meanwhile, the admin dashboard (or the storefront workshop message box,
   // once fixed) appends a message through the safe, locked path.
-  await commissions.addArtistMessage(id, {
+  await commissions.addArtistMessage(managerActor, id, {
     fa: "پیام از دفتر کوره",
     en: "Message from the workshop",
   });
@@ -294,21 +316,21 @@ test("a message added via the safe path survives an unrelated saveAdmin save bui
   // Now an unrelated save (e.g. updating the brief/stage) goes out, built
   // from the pre-message snapshot, via the same whole-payload save path the
   // storefront workshop UI uses for everything else.
-  await commissions.saveAdmin(id, {
+  await assert.rejects(() => commissions.saveAdmin(managerActor, id, {
     ...staleSnapshot,
     stage: "firing",
-  });
+  }));
 
   const afterUnrelatedSave = await readRow(id);
   assert.equal(
     afterUnrelatedSave.messages.length,
     1,
-    "an unrelated saveAdmin call must not discard a message added after the client's snapshot was taken",
+    "a forbidden whole-payload stage change must not discard the message",
   );
   assert.equal(
     afterUnrelatedSave.stage,
-    "firing",
-    "the unrelated field change itself must still apply",
+    "making",
+    "the whole-payload save must not mutate workflow state",
   );
 });
 
@@ -319,6 +341,7 @@ test("a maker (artist) can send a commission message through the new safe worksh
     id,
     ownerKey: `user:${ownerUserId}`,
     payload: seedCommission(id),
+    lifecycle: submittedLifecycle("artist-1"),
   });
 
   const maker = actorFor("artist-1", { role: "artist" });
@@ -351,6 +374,7 @@ test("addWorkshopMessage returns a plain MakingCommission, not the Admin DTO sha
     id,
     ownerKey: `user:${ownerUserId}`,
     payload: seedCommission(id),
+    lifecycle: submittedLifecycle("artist-1"),
   });
 
   const maker = actorFor("artist-1", { role: "artist" });
@@ -424,7 +448,7 @@ test("concurrent messages from the admin/workshop side and the customer side bot
   const customer = actorFor(ownerUserId, { role: "customer" });
 
   await Promise.all([
-    commissions.addArtistMessage(id, {
+    commissions.addArtistMessage(managerActor, id, {
       fa: "پیام هنرمند همزمان",
       en: "Concurrent artist message",
     }),
@@ -446,7 +470,7 @@ test("concurrent messages from the admin/workshop side and the customer side bot
 
 test("a failed message send (not-found commission) leaves no partial state", async () => {
   await assert.rejects(() =>
-    commissions.addArtistMessage("does-not-exist", {
+    commissions.addArtistMessage(managerActor, "does-not-exist", {
       fa: "پیام",
       en: "Message",
     }),
@@ -488,4 +512,108 @@ test("retrying the same operation does not append another message", async () => 
   const final = await readRow(id);
   assert.equal(final.messages.length, 2);
   assert.ok(final.updatedAt > after.updatedAt);
+});
+
+test("lifecycle commands are revision-checked, idempotent, and keep assignment actor-scoped", async () => {
+  const id = `lifecycle-command-${Date.now()}`;
+  const payload = { ...seedCommission(id), stage: "design_submitted" as const };
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: "user:lifecycle-customer",
+    payload,
+    lifecycle: submittedLifecycle(),
+  });
+  await dataSource.getRepository(User).save({
+    id: "artist-lifecycle-1",
+    name: "هنرمند یک",
+    email: null,
+    phone: null,
+    passwordHash: null,
+    googleId: null,
+    verifiedPhone: null,
+    role: "artist",
+    adminRole: null,
+    status: "active",
+  });
+
+  const request: CommissionCommandRequest = {
+    operationId: "e35a212d-f71e-43ea-8434-d815f9a903d2",
+    expectedRevision: 0,
+    command: { type: "assign", artistId: "artist-lifecycle-1" },
+  };
+  const first = await commissions.executeCommand(managerActor, id, request);
+  const retry = await commissions.executeCommand(managerActor, id, request);
+  assert.deepEqual(retry, first);
+  assert.equal(first.lifecycle.assignedArtistId, "artist-lifecycle-1");
+  assert.equal(first.revision, 1);
+  assert.equal(await dataSource.getRepository(CommissionCommandReceipt).countBy({ commissionId: id }), 1);
+
+  await assert.rejects(() => commissions.executeCommand(managerActor, id, {
+    ...request,
+    command: { type: "assign", artistId: null },
+  }));
+
+  const assignedArtist = actorFor("artist-lifecycle-1", { role: "artist" });
+  const otherArtist = actorFor("artist-lifecycle-2", { role: "artist" });
+  assert.equal((await commissions.listWorkshop(assignedArtist)).length, 1);
+  assert.deepEqual(await commissions.listWorkshop(otherArtist), []);
+  await assert.rejects(() => commissions.addWorkshopMessage(otherArtist, id, {
+    fa: "دسترسی غیرمجاز", en: "Unauthorized",
+  }));
+
+  const review = await commissions.executeCommand(assignedArtist, id, {
+    operationId: "47b94ec3-4282-4628-babb-a826e2a8b8b2",
+    expectedRevision: first.revision,
+    command: { type: "start_review" },
+  });
+  assert.equal(review.lifecycle.phase, "review");
+  assert.equal(review.revision, 2);
+});
+
+test("customer cancellation is owner-scoped and does not rely on client payment flags", async () => {
+  const id = `lifecycle-cancel-${Date.now()}`;
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: "user:cancel-owner",
+    payload: { ...seedCommission(id), stage: "design_submitted" },
+    lifecycle: submittedLifecycle(),
+  });
+  const stranger = actorFor("cancel-stranger");
+  const owner = actorFor("cancel-owner");
+  const request: CommissionCommandRequest = {
+    operationId: "4f66c3a9-35b3-4f82-988d-0e91a4a6d53d",
+    expectedRevision: 0,
+    command: { type: "cancel" },
+  };
+  await assert.rejects(() => commissions.executeCommand(stranger, id, request));
+  const result = await commissions.executeCommand(owner, id, request);
+  assert.equal(result.lifecycle.phase, "cancelled");
+  assert.equal(result.lifecycle.revision, 1);
+});
+
+test("customer cannot cancel after server-recorded payment evidence", async () => {
+  const id = `lifecycle-cancel-paid-${Date.now()}`;
+  const lifecycle = {
+    ...submittedLifecycle(),
+    phase: "deposit" as const,
+    depositStatus: "verified" as const,
+    blocked: false,
+    reconciliation: [],
+  };
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: "user:cancel-paid-owner",
+    payload: { ...seedCommission(id), stage: "approval_deposit" },
+    lifecycle,
+  });
+  await assert.rejects(() => commissions.executeCommand(
+    actorFor("cancel-paid-owner"),
+    id,
+    {
+      operationId: "28483b17-9905-430d-8fe1-76d2d78a9e3b",
+      expectedRevision: 0,
+      command: { type: "cancel" },
+    },
+  ));
+  assert.equal((await readRow(id)).stage, "approval_deposit");
 });

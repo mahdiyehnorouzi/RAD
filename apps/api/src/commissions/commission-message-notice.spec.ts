@@ -12,6 +12,12 @@ import { CommissionsService } from "./commissions.service";
 import type { IdentityService } from "../common/identity.service";
 import type { NoticesService } from "../notices/notices.service";
 import type { MakingCommission } from "./commission.types";
+import type { Actor } from "../common/identity";
+
+const manager: Actor = {
+  user: { id: "manager-1", name: "Manager", email: null, phone: null, role: "admin", adminRole: "manager" },
+  guestId: "manager-guest",
+};
 
 /**
  * BUG-03: `addArtistMessage` must pass the newly-appended `StageMessage.id`
@@ -46,9 +52,10 @@ before(async () => {
     password: "rad",
     port,
     persistent: false,
+    postgresFlags: ["-c", "unix_socket_directories="],
     onLog: () => {},
     onError: () => {},
-  });
+  } as never);
   await pg.initialise();
   await pg.start();
   await pg.createDatabase("rad_test");
@@ -127,7 +134,7 @@ test("addArtistMessage creates the commission_message notice with the new messag
     payload: seedCommission(id),
   });
 
-  await commissions.addArtistMessage(id, {
+  await commissions.addArtistMessage(manager, id, {
     fa: "سلام",
     en: "Hello",
   });
@@ -170,7 +177,7 @@ test("an internal note never creates a customer-visible notice", async () => {
     payload: seedCommission(id),
   });
 
-  await commissions.addArtistMessage(id, { fa: "یادداشت", en: "Note" }, true);
+  await commissions.addArtistMessage(manager, id, { fa: "یادداشت", en: "Note" }, true);
 
   assert.equal(calls.length, 0, "internal notes must not notify the customer");
 });

@@ -1,39 +1,90 @@
-/** Versioned commission contract. Not a replacement for server authorization. */
+/** Versioned commission contract shared by the API, Admin, and Storefront. */
 export const COMMISSION_PHASES = [
-  "submitted", "review", "quote", "deposit", "making", "balance",
-  "fulfillment", "delivered", "declined", "cancelled",
+  "submitted",
+  "review",
+  "quote",
+  "deposit",
+  "making",
+  "balance",
+  "fulfillment",
+  "delivered",
+  "declined",
+  "cancelled",
 ] as const;
 export type CommissionPhase = (typeof COMMISSION_PHASES)[number];
+
+export const COMMISSION_CUSTOMER_MILESTONES = [
+  "submitted",
+  "review",
+  "quote",
+  "deposit",
+  "making",
+  "balance",
+  "fulfillment",
+  "delivered",
+] as const satisfies readonly CommissionPhase[];
+
 export type CommissionActor = "customer" | "artist" | "manager" | "finance" | "system";
 export type CommissionShipmentStatus = "not_ready" | "ready" | "dispatched" | "delivered";
-export type CommissionPaymentStatus = "pending" | "processing" | "under_review" | "verified" | "rejected" | "failed" | "refunded";
+export type CommissionPaymentStatus =
+  | "pending"
+  | "processing"
+  | "under_review"
+  | "verified"
+  | "rejected"
+  | "failed"
+  | "refunded";
+
+/** Persisted in the additive Commission.lifecycle column. */
 export type CommissionLifecycle = {
   version: 1;
   phase: CommissionPhase;
   assignedArtistId: string | null;
+  specificationRevision: number;
+  acceptedSpecificationRevision: number | null;
+  quoteRevision: number;
   acceptedQuoteRevision: number | null;
   depositStatus: CommissionPaymentStatus;
   balanceStatus: CommissionPaymentStatus;
   shipmentStatus: CommissionShipmentStatus;
   blocked: boolean;
+  reconciliation: string[];
   revision: number;
 };
+
 export const COMMISSION_COMMANDS = [
-  "assign", "accept_specification", "send_quote", "request_quote_revision",
-  "accept_quote", "start_making", "publish_final", "mark_ready",
-  "dispatch", "confirm_delivery",
+  "assign",
+  "start_review",
+  "decide",
+  "cancel",
 ] as const;
-export type CommissionCommand = (typeof COMMISSION_COMMANDS)[number];
-/** Display only; actual command guards use trusted persisted evidence in the API. */
-export const COMMISSION_COMMAND_PHASES = {
-  assign: ["submitted", "review"],
-  accept_specification: ["review"],
-  send_quote: ["review", "quote"],
-  request_quote_revision: ["quote"],
-  accept_quote: ["quote"],
-  start_making: ["deposit"],
-  publish_final: ["making"],
-  mark_ready: ["balance"],
-  dispatch: ["fulfillment"],
-  confirm_delivery: ["fulfillment"],
-} as const satisfies Record<CommissionCommand, readonly CommissionPhase[]>;
+export type CommissionCommandType = (typeof COMMISSION_COMMANDS)[number];
+
+/** Intent-only command input. Server derives actor, phase, payment, and ownership. */
+export type CommissionCommandInput =
+  | { type: "assign"; artistId: string | null }
+  | { type: "start_review" }
+  | {
+      type: "decide";
+      decision: "approve" | "request_change" | "offer_alternative" | "decline";
+      reason?: { fa: string; en: string };
+      alternative?: { fa: string; en: string };
+      change?: {
+        whatChanged: { fa: string; en: string };
+        whyNecessary: { fa: string; en: string };
+        priceImpact: { fa: string; en: string };
+        timeImpact: { fa: string; en: string };
+      };
+    }
+  | { type: "cancel"; reason?: { fa: string; en: string } };
+
+export type CommissionCommandRequest = {
+  operationId: string;
+  expectedRevision: number;
+  command: CommissionCommandInput;
+};
+
+export type CommissionCommandResult = {
+  lifecycle: CommissionLifecycle;
+  revision: number;
+};

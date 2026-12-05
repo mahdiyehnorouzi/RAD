@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { classifyLegacyCommission } from "./commission-lifecycle";
+import {
+  buildLegacyCommissionReconciliationReport,
+  classifyLegacyCommission,
+} from "./commission-lifecycle";
 
 test("legacy stages are preserved as conservative phase candidates", () => {
   const cases = {
@@ -29,4 +32,28 @@ test("unknown or malformed rows are blocked and explicitly flagged", () => {
     assert.ok(result.reconciliation.includes("unknown_legacy_stage"));
     assert.equal(result.lifecycle.blocked, true);
   }
+});
+
+test("dry-run reports legacy phases and reconciliation flags without changing source records", () => {
+  const rows = [
+    { id: "legacy-1", payload: { stage: "making", payments: [{ status: "paid" }] } },
+    { id: "legacy-2", payload: { stage: "complete" } },
+    { id: "legacy-3", payload: { stage: "unrecognized" } },
+  ];
+  const before = structuredClone(rows);
+  assert.deepEqual(buildLegacyCommissionReconciliationReport(rows), {
+    mode: "dry-run",
+    total: 3,
+    blockedCount: 3,
+    phases: { making: 1, fulfillment: 1, submitted: 1 },
+    reconciliationFlags: {
+      assignment_unverified: 3,
+      payment_evidence_required: 2,
+      legacy_payments_require_reconciliation: 1,
+      shipment_evidence_required: 1,
+      delivery_evidence_required: 1,
+      unknown_legacy_stage: 1,
+    },
+  });
+  assert.deepEqual(rows, before);
 });

@@ -27,6 +27,7 @@ import {
 } from "./dto";
 import { CommissionsService } from "../commissions/commissions.service";
 import {
+  CommissionCommandDto,
   CommissionDecideDto,
   CommissionMessageDto,
   SaveCommissionDto,
@@ -50,6 +51,8 @@ import { ProductAttributesService } from "../product-attributes/product-attribut
 import { SaveProductAttributeDto } from "../product-attributes/dto";
 import { ReorderDto } from "../common/dto";
 import type { AuthedRequest } from "../common/session.middleware";
+import { IdentityService } from "../common/identity.service";
+import type { CommissionCommandInput } from "@rad/types";
 
 @Controller("admin")
 @UseGuards(AdminGuard)
@@ -65,6 +68,7 @@ export class AdminController {
     private readonly help: HelpService,
     private readonly productAttributes: ProductAttributesService,
     private readonly notices: NoticesService,
+    private readonly identity: IdentityService,
   ) {}
 
   @Get("notice-reads")
@@ -390,52 +394,72 @@ export class AdminController {
   }
 
   @Get("commissions")
-  listCommissions() {
-    return this.commissions.listAll();
+  async listCommissions(@Req() request: AuthedRequest) {
+    return this.commissions.listAll(await this.identity.fromRequest(request));
+  }
+
+  @Post("commissions/:id/commands")
+  async commissionCommand(
+    @Param("id") id: string,
+    @Body() body: CommissionCommandDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.executeCommand(
+      await this.identity.fromRequest(request),
+      id,
+      {
+        operationId: body.operationId,
+        expectedRevision: body.expectedRevision,
+        command: { type: body.type, ...(body.data ?? {}) } as CommissionCommandInput,
+      },
+    );
   }
 
   @Get("commissions/:id")
-  getCommission(@Param("id") id: string) {
-    return this.commissions.getAdmin(id);
+  async getCommission(@Param("id") id: string, @Req() request: AuthedRequest) {
+    return this.commissions.getAdmin(await this.identity.fromRequest(request), id);
   }
 
   @Patch("commissions/:id")
-  saveCommission(
+  async saveCommission(
     @Param("id") id: string,
     @Body() body: SaveCommissionDto,
     @Req() request: AuthedRequest,
   ) {
-    this.admin.assert(request.adminRole, "order.write");
-    return this.commissions.saveAdmin(id, body.payload);
+    this.admin.assert(request.adminRole, "commission.write");
+    return this.commissions.saveAdmin(
+      await this.identity.fromRequest(request), id, body.payload,
+    );
   }
 
   @Post("commissions/:id/review")
-  beginCommissionReview(
+  async beginCommissionReview(
     @Param("id") id: string,
     @Req() request: AuthedRequest,
   ) {
-    this.admin.assert(request.adminRole, "order.write");
-    return this.commissions.beginReview(id);
+    this.admin.assert(request.adminRole, "commission.write");
+    return this.commissions.beginReview(await this.identity.fromRequest(request), id);
   }
 
   @Post("commissions/:id/decide")
-  decideCommission(
+  async decideCommission(
     @Param("id") id: string,
     @Body() body: CommissionDecideDto,
     @Req() request: AuthedRequest,
   ) {
-    this.admin.assert(request.adminRole, "order.write");
-    return this.commissions.decide(id, body);
+    this.admin.assert(request.adminRole, "commission.write");
+    return this.commissions.decide(await this.identity.fromRequest(request), id, body);
   }
 
   @Post("commissions/:id/messages")
-  messageCommission(
+  async messageCommission(
     @Param("id") id: string,
     @Body() body: CommissionMessageDto,
     @Req() request: AuthedRequest,
   ) {
-    this.admin.assert(request.adminRole, "order.write");
+    this.admin.assert(request.adminRole, "commission.write");
     return this.commissions.addArtistMessage(
+      await this.identity.fromRequest(request),
       id,
       body.body,
       body.internal,

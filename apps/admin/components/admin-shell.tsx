@@ -46,7 +46,7 @@ import {
   orderNoticeKey,
 } from "../lib/staff-notice-keys";
 import { useAdminWorkspace } from "../hooks/use-admin-workspace";
-import { roleLabels, type AdminSection } from "../lib/admin-data";
+import { permissions, roleLabels, type AdminSection } from "../lib/admin-data";
 import {
   initialDashboardSection,
   sectionDataTarget,
@@ -441,7 +441,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </div>
           </div>
           <nav className="admin-nav">
-            {navItems.map(({ id, label, icon: Icon }) => {
+            {navItems
+              .filter(({ id }) =>
+                id !== "commissions" ||
+                permissions[workspace.currentRole].includes("commission.read"),
+              )
+              .map(({ id, label, icon: Icon }) => {
               const activeId = routeActive ? pathSection : section;
               const className = id === activeId ? "active" : "";
               const body = (
@@ -502,7 +507,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
                   {body}
                 </Button>
               );
-            })}
+              })}
           </nav>
           <div className="sidebar-foot">
             <div className="avatar">

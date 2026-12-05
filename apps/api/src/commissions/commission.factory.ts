@@ -20,7 +20,7 @@ export function createSubmittedCommission(input: {
     id: newCommissionId(),
     title: input.title ?? loc(input.brief.concept.slice(0, 42), input.brief.concept.slice(0, 42)),
     customerName: input.customerName,
-    artistName: "سحر میرزایی",
+    artistName: "در انتظار تخصیص",
     brief: input.brief,
     stage: "design_submitted",
     nextActor: "artist",

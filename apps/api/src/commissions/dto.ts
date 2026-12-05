@@ -5,10 +5,13 @@ import {
   IsIn,
   IsObject,
   IsOptional,
+  IsInt,
+  Min,
   IsString,
   IsUUID,
   MinLength,
 } from "class-validator";
+import { COMMISSION_COMMANDS, type CommissionCommandInput } from "@rad/types";
 import type {
   LocaleCopy,
   MakingBrief,
@@ -142,4 +145,26 @@ export class CommissionDecideDto {
     priceImpact: LocaleCopy;
     timeImpact: LocaleCopy;
   };
+}
+
+/** Versioned command envelope; command-specific business validation is server-side. */
+export class CommissionCommandDto {
+  @ApiProperty({ description: "Stable UUIDv4 reused for safe retries" })
+  @IsUUID("4")
+  operationId!: string;
+
+  @ApiProperty({ minimum: 0 })
+  @IsInt()
+  @Min(0)
+  expectedRevision!: number;
+
+  @ApiProperty({ enum: COMMISSION_COMMANDS })
+  @IsString()
+  @IsIn(COMMISSION_COMMANDS)
+  type!: CommissionCommandInput["type"];
+
+  @ApiPropertyOptional({ description: "Command-specific intent fields" })
+  @IsOptional()
+  @IsObject()
+  data?: Record<string, unknown>;
 }

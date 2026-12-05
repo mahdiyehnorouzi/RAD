@@ -13,6 +13,12 @@ import { CommissionsService } from "./commissions.service";
 import type { IdentityService } from "../common/identity.service";
 import type { NoticesService } from "../notices/notices.service";
 import type { MakingCommission } from "./commission.types";
+import type { Actor } from "../common/identity";
+
+const manager: Actor = {
+  user: { id: "manager-1", name: "Manager", email: null, phone: null, role: "admin", adminRole: "manager" },
+  guestId: "manager-guest",
+};
 
 /**
  * DB-backed coverage for the lost-update race fixed in
@@ -49,9 +55,10 @@ before(async () => {
     password: "rad",
     port,
     persistent: false,
+    postgresFlags: ["-c", "unix_socket_directories="],
     onLog: () => {},
     onError: () => {},
-  });
+  } as never);
   await pg.initialise();
   await pg.start();
   await pg.createDatabase("rad_test");
@@ -73,7 +80,7 @@ before(async () => {
   } as unknown as NoticesService;
   commissions = new CommissionsService(
     dataSource.getRepository(Commission),
-    null as unknown as IdentityService,
+    { key: (actor: Actor) => `user:${actor.user!.id}` } as unknown as IdentityService,
     notices,
   );
 });
@@ -124,8 +131,8 @@ test("two concurrent artist messages on the same commission both survive (no los
   });
 
   await Promise.all([
-    commissions.addArtistMessage(id, { fa: "پیام اول", en: "First message" }),
-    commissions.addArtistMessage(id, {
+    commissions.addArtistMessage(manager, id, { fa: "پیام اول", en: "First message" }),
+    commissions.addArtistMessage(manager, id, {
       fa: "پیام دوم",
       en: "Second message",
     }),
@@ -150,14 +157,21 @@ test("a concurrent admin decide() and artist message both land", async () => {
     id,
     ownerKey: "user:test-customer",
     payload: seedCommission(id),
+    lifecycle: {
+      version: 1, phase: "submitted", assignedArtistId: "artist-1",
+      specificationRevision: 0, acceptedSpecificationRevision: null,
+      quoteRevision: 0, acceptedQuoteRevision: null,
+      depositStatus: "pending", balanceStatus: "pending", shipmentStatus: "not_ready",
+      blocked: false, reconciliation: [], revision: 0,
+    },
   });
 
   await Promise.all([
-    commissions.addArtistMessage(id, {
+    commissions.addArtistMessage(manager, id, {
       fa: "یادداشت داخلی",
       en: "Internal note",
     }),
-    commissions.beginReview(id),
+    commissions.beginReview(manager, id),
   ]);
 
   const row = await dataSource

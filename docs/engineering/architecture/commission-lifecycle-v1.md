@@ -1,7 +1,7 @@
 # RAD-194 — Commission lifecycle contract v1
 
-Status: proposed implementation contract; no production behavior changes in this PR.
-Scope: RAD-194–197 foundation; subsequent assignment, chat, payments, shipping and UI tasks remain separate. Product direction approved 2026-12-05; engineering review still required.
+Status: Phase 1 contract implemented on `feat/rad-194-commission-lifecycle` (PR #230; not merged or deployed).
+Scope: RAD-194–197 contract, shared model, server-authoritative command boundary, additive legacy migration, dry-run inventory and role/object authorization. Round-robin allocation, capacity management, quote acceptance, payment submission/review, production, shipment, SMS/outbox and full lifecycle UI remain later work (RAD-198+). Financial actions remain unavailable until their evidence model and command are implemented.
 
 ## Existing behavior and boundaries
 
@@ -27,13 +27,13 @@ Orthogonal data: assignment (unassigned/assigned), latest specification revision
 
 ## Command and transition matrix
 
-Every mutation runs against fresh locked state, with authenticated principal, assignment/ownership and permission checks, expected revision where applicable, operation ID and persisted audit event. Invalid phase/guard returns conflict, unauthorized access returns forbidden/not found without leaking data. Identical operation retry returns prior result; reuse with different input conflicts.
+Lifecycle commands run against fresh locked state, with authenticated principal, assignment/ownership and permission checks, expected revision, operation ID and persisted idempotency receipt. Invalid phase/guard returns conflict, unauthorized access returns forbidden/not found without leaking data. Identical operation retry returns prior result; reuse with different input conflicts. The current Phase 1 command API implements assign/unassign, start review, review decisions and customer cancellation; it does not yet expose financial, quote acceptance, production or fulfillment commands. Existing content saves are allowlisted and cannot write workflow/payment/audit fields.
 
 | Command | Authorized actor | From → to | Required guard |
 | --- | --- | --- | --- |
 | submit | customer | new → submitted | valid brief and policies; stable request key |
-| assign / reassign | system / assignment manager | submitted/review → review | eligible artist by category; atomic capacity and cursor; log old/new assignee |
-| start review | assigned artist | review → review | active assignment |
+| assign / reassign | assignment manager | submitted/review → same phase | active artist account; category/capacity round robin is RAD-198/199 |
+| start review | assigned artist / authorized manager | submitted → review | active assignment; no reconciliation hold |
 | request clarification / reply | artist / customer | review → review | authorized thread participant; explicit requested action |
 | propose specification | assigned artist | review → review | immutable new revision |
 | accept specification | customer | review → quote | latest revision; outstanding change resolved |
@@ -69,7 +69,7 @@ Customer scope: ownerKey matched to authenticated identity. Artist scope: immuta
 
 ## Compatibility and migration (RAD-196)
 
-Use additive versioned schema and staged rollout, not in-place destructive rewriting. Inventory actual legacy rows and categorize unknown/malformed records; dry-run read-only report. Retain original payload, identifiers, timestamps, messages, file references, policies, change requests and audit. Never infer assigned user from artist display name. Never infer verified funds from a legacy paid flag, or delivered from complete. Reconcile independently before enabling next actions.
+Use additive versioned schema and staged rollout, not in-place destructive rewriting. The implemented migration adds nullable `Commission.lifecycle` and a command receipt table. Existing rows get a conservative phase candidate, no assigned user, pending payment/shipment state, revision zero, and reconciliation flags; every migrated legacy row remains blocked. The dry-run command opens an explicit local/remote `DATABASE_URL` read-only transaction and reports phase/flag counts before operators run the migration. The isolated Postgres test checks legacy payload preservation and rollback. Never infer assigned user from artist display name. Never infer verified funds from a legacy paid flag, or delivered from complete. Reconcile independently before enabling next actions.
 
 | Legacy stage | Proposed phase | Caveat |
 | --- | --- | --- |
@@ -106,10 +106,10 @@ Write domain event and notification outbox in same transaction as mutation. Stab
 
 ## Implementation order and release gate
 
-1. RAD-194 review this contract; confirm unresolved policy choices before financial activation.
-2. RAD-195 shared definitions in packages/types following ADR-006, characterize existing paths following ADR-007, introduce command handlers and customer projection; migrate clients before removing legacy writers.
-3. RAD-196 additive migration/reconciliation with isolated PostgreSQL tests.
-4. RAD-197 object-level authorization and role separation; coordinate with RAD-198/199 assignment so no legacy order disappears from staff operations.
-5. Subsequent tasks implement actual assignment, quote, payment, production, SMS and interfaces. Do not enable public lifecycle until E2E and migration gates pass.
+1. RAD-194 contract tests and reviewed state/actor/guard matrix.
+2. RAD-195 shared lifecycle types, command handlers, expected revisions, row locks, durable idempotency receipts, scoped projections and allowlisted save paths.
+3. RAD-196 reversible additive migration, conservative legacy classification, read-only dry-run and isolated PostgreSQL up/down preservation test.
+4. RAD-197 shared commission permissions and object-level customer/artist guards, with role and IDOR regression tests.
+5. RAD-198/199 add artist eligibility, category/capacity management, round-robin allocation and assignment history. Later tasks add quote, evidence-backed financial review, production, delivery, SMS and interfaces. Do not enable financial or public workflow transitions until their commands, evidence models and rollout gates pass.
 
 Required automated cases: valid paths, forbidden actors/IDOR, wrong phase, stale quote, reject clarification stays in review, rejected receipt stays unpaid, forged paid client input ignored/rejected, duplicate callback/operation, concurrency and reassignment race, no eligible artist, legacy data preservation and rollback, shipment not delivery, hold blocking, SMS retry/dedup, cross-role projection. Existing commission conversation/concurrency and ready-made purchase tests must remain green. No live charges, SMS or production migration during development.

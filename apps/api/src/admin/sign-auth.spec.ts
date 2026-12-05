@@ -57,6 +57,21 @@ describe("admin sign-upload endpoint authorization", () => {
   test("undefined/unknown role is rejected (unauthenticated-shaped request)", () => {
     assert.equal(canAdmin(undefined, "product.write"), false);
     assert.equal(canAdmin("not-a-role", "product.write"), false);
+    assert.equal(canAdmin("toString", "product.write"), false);
+  });
+
+  test("commission access is separated from order writes and financial review", () => {
+    assert.equal(canAdmin("owner", "commission.read"), true);
+    assert.equal(canAdmin("manager", "commission.assign"), true);
+    assert.equal(canAdmin("editor", "commission.read"), false);
+    assert.equal(canAdmin("editor", "commission.write"), false);
+    assert.equal(canAdmin("manager", "commission.finance.review"), false);
+    assert.equal(canAdmin("owner", "commission.finance.review"), true);
+    assert.equal(canAdmin("finance", "commission.read"), true);
+    assert.equal(canAdmin("finance", "commission.finance.review"), true);
+    assert.equal(canAdmin("finance", "commission.write"), false);
+    assert.equal(canAdmin("finance", "product.write"), false);
+    assert.equal(canAdmin("editor", "order.write"), true);
   });
 
   test("AdminService.assert throws ForbiddenException for a role without product.write", () => {
