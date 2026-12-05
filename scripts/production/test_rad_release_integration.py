@@ -79,9 +79,12 @@ BACKFILL_CONTACT_PHONE_MIGRATION = (
 # notice to the specific `StageMessage.id` it was created for (BUG-03).
 # Purely additive, no constraint to loosen or tighten.
 ADD_NOTICE_MESSAGE_ID_MIGRATION = "1794400000000-AddNoticeMessageId.ts"
-# Parent category rows plus nullable Product.subcategoryId. Chronologically
-# the newest migration, so it is the one `migration:revert` reverts first.
+# Parent category rows plus nullable Product.subcategoryId.
 CATEGORIES_MIGRATION = "1794500000000-AddCategories.ts"
+# Normalized commission lifecycle and durable command receipts. Chronologically
+# the newest migration as of this PR, so it is the one `migration:revert`
+# reverts first below.
+COMMISSION_LIFECYCLE_MIGRATION = "1794600000000-AddCommissionLifecycle.ts"
 CLI_DATA_SOURCE = API_DIR / "src" / "database" / "cli-data-source.ts"
 
 DOCKER = shutil.which("docker")
@@ -221,7 +224,12 @@ class RealPostgresMigrationTests(unittest.TestCase):
              ');'
              """INSERT INTO "Order" (id, name, city, phone, address) VALUES
                 ('o1', 'سارا', 'تهران، تهران', '09121234567', 'خیابان ولیعصر، پلاک ۱۲');"""
-             'CREATE TABLE IF NOT EXISTS "Notice" (id text PRIMARY KEY);'],
+             'CREATE TABLE IF NOT EXISTS "Notice" (id text PRIMARY KEY);'
+             'CREATE TABLE IF NOT EXISTS "Commission" ('
+             '  id text PRIMARY KEY, payload jsonb NOT NULL'
+             ');'
+             "INSERT INTO \"Commission\" (id, payload) VALUES "
+             "('c1', '{\"stage\":\"complete\",\"payments\":[{\"amount\":10}]}');"],
             check=True, capture_output=True, text=True, timeout=15)
 
     @classmethod
@@ -346,13 +354,15 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertIn(ORDER_GIFT_DELIVERY_MIGRATION, names)
         self.assertIn(ADD_NOTICE_MESSAGE_ID_MIGRATION, names)
         self.assertIn(CATEGORIES_MIGRATION, names)
+        self.assertIn(COMMISSION_LIFECYCLE_MIGRATION, names)
         self.assertEqual(
-            names[-4:],
+            names[-5:],
             [
                 ORDER_GIFT_DELIVERY_MIGRATION,
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
         return self.manifest_for(*files)
@@ -370,6 +380,25 @@ class RealPostgresMigrationTests(unittest.TestCase):
             "SELECT id || '|' || name || '|' || city || '|' || phone || '|' || address "
             'FROM "Order" ORDER BY id;')
         return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+    def commission_rows(self):
+        result = broker.run(
+            broker.PSQL, self.database_url, "-tAc",
+            'SELECT id || \'|\' || payload::text FROM "Commission" ORDER BY id;')
+        return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+    def commission_lifecycle(self):
+        present = broker.run(
+            broker.PSQL, self.database_url, "-tAc",
+            "SELECT count(*) FROM information_schema.columns "
+            "WHERE table_name = 'Commission' AND column_name = 'lifecycle';",
+        ).stdout.strip()
+        if present == "0":
+            return ""
+        return broker.run(
+            broker.PSQL, self.database_url, "-tAc",
+            'SELECT "lifecycle"::text FROM "Commission" WHERE id = \'c1\';',
+        ).stdout.strip()
 
     def product_subcategory_nullable(self):
         return broker.run(
@@ -464,6 +493,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         manifest = self.signed_manifest()
         before = self.user_rows()
         orders_before = self.order_rows()
+        commissions_before = self.commission_rows()
         self.assertEqual(orders_before, [
             "o1|سارا|تهران، تهران|09121234567|خیابان ولیعصر، پلاک ۱۲",
         ])
@@ -506,6 +536,9 @@ class RealPostgresMigrationTests(unittest.TestCase):
             self.assertIn(column, self.payment_intent_columns())
         self.assertEqual(self.user_rows(), before)
         self.assertEqual(self.order_rows(), orders_before)
+        self.assertIn('"blocked": true', self.commission_lifecycle())
+        self.assertIn('"assignedArtistId": null', self.commission_lifecycle())
+        self.assertEqual(self.commission_rows(), commissions_before)
         nullable, indexdef = self.phone_facts()
         self.assertEqual(nullable, "YES")
         self.assertIn("UNIQUE", indexdef)
@@ -617,8 +650,27 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(broker.reconcile_migrations(manifest, shown_after), [])
 
-        # 4a. Reverting categories (the newest migration) drops only the
-        #     Category table and Product.subcategoryId. Users and orders
+        # 4a. Reverting the commission lifecycle migration drops only the
+        #     new normalized state and receipts. The legacy payload remains
+        #     byte-for-byte stable as JSONB and can be classified again.
+        lifecycle_before_revert = self.commission_rows()
+        broker.run(
+            NPM, "run", "migration:revert",
+            env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                 "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+            cwd=self.api_dir, timeout=1800)
+        self.assertEqual(self.commission_rows(), lifecycle_before_revert)
+        self.assertEqual(self.commission_lifecycle(), "")
+        self.assertNotIn("CommissionCommandReceipt", self.table_names())
+        shown_after_lifecycle_revert = broker.migration_show(
+            NPM, self.api_dir, self.database_url, "127.0.0.1")
+        self.assertEqual(
+            [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_lifecycle_revert)],
+            [COMMISSION_LIFECYCLE_MIGRATION],
+        )
+
+        # 4b. Reverting categories drops only the Category table and
+        #     Product.subcategoryId. Users and orders
         #     stay. Notice.messageId and the contact-phone backfill are
         #     still applied.
         self.assertIn("Category", self.table_names())
@@ -636,10 +688,10 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_categories_revert)],
-            [CATEGORIES_MIGRATION],
+            [CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
         )
 
-        # 4b. Reverting Notice.messageId (now the newest remaining
+        # 4c. Reverting Notice.messageId (now the newest remaining
         #     migration) just drops the column; nothing else reads or
         #     writes it in this test.
         broker.run(
@@ -654,10 +706,10 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_notice_revert)],
-            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION],
+            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
         )
 
-        # 4c. Reverting the contact-phone backfill changes nothing for
+        # 4d. Reverting the contact-phone backfill changes nothing for
         #     these two seed users — neither has a `verifiedPhone`, so
         #     `down()` finds no row where `phone` equals `verifiedPhone`
         #     to clear.
@@ -672,7 +724,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_backfill_revert)],
-            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION],
+            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
         )
 
         def gift_delivery_columns():
@@ -706,7 +758,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_gift_revert)],
-            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION],
+            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
         )
 
         # 5. Reverting order shipping drops only those
@@ -738,6 +790,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -769,6 +822,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -797,6 +851,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -828,6 +883,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -860,6 +916,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
+                COMMISSION_LIFECYCLE_MIGRATION,
             ],
         )
 
@@ -878,3 +935,4 @@ class RealPostgresMigrationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+da74ca21a71bd093e6053b01e2e1d8b498ee03a5
