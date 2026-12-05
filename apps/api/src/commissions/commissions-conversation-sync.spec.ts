@@ -753,6 +753,35 @@ test("finance-only receipt review requires persisted accepted-quote evidence and
   assert.equal(evidenceRows[0]!.receiptImage, customerRequest.receiptImage);
   assert.equal((await commissions.listAll(finance)).length > 0, true);
   await assert.rejects(() => commissions.beginReview(finance, id));
+  const unauthorizedReview = {
+    operationId: "5cdb25d8-11db-47c6-8a5d-af2b25081f41",
+    expectedRevision: 1,
+    decision: "approve" as const,
+  };
+  for (const role of ["manager", "editor", "viewer"] as const) {
+    const actor = actorFor(`${role}-finance-negative`, {
+      role: "admin",
+      adminRole: role,
+    });
+    await assert.rejects(() => commissions.listPaymentEvidence(actor, id));
+    await assert.rejects(() =>
+      commissions.reviewPaymentEvidence(
+        actor,
+        id,
+        evidence.id,
+        unauthorizedReview,
+      ),
+    );
+  }
+  await assert.rejects(() => commissions.listPaymentEvidence(customer, id));
+  await assert.rejects(() =>
+    commissions.reviewPaymentEvidence(
+      customer,
+      id,
+      evidence.id,
+      unauthorizedReview,
+    ),
+  );
 
   const duplicateId = `finance-duplicate-${Date.now()}`;
   await dataSource.getRepository(Commission).save({

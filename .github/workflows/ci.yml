@@ -192,6 +192,8 @@ jobs:
       # ubuntu-latest already has Docker; that test skips cleanly (not
       # fails) if it or this install were ever unavailable.
       - run: npm ci
+      - name: Build shared contracts for the isolated migration dry-run
+        run: npm run build --workspace @rad/types
       - name: Privilege boundary and rollback regressions (isolated fixtures + a real ephemeral Postgres 16)
         run: python3 -B -m unittest discover -s scripts/production -p 'test_*.py' -v
       - name: Manual-release gate policy (RAD-129 - ancestry/CI-check decision, affected-service mapping)

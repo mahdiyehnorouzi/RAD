@@ -61,15 +61,26 @@ describe("admin sign-upload endpoint authorization", () => {
   });
 
   test("commission access is separated from order writes and financial review", () => {
-    assert.equal(canAdmin("owner", "commission.read"), true);
-    assert.equal(canAdmin("manager", "commission.assign"), true);
-    assert.equal(canAdmin("editor", "commission.read"), false);
-    assert.equal(canAdmin("editor", "commission.write"), false);
-    assert.equal(canAdmin("manager", "commission.finance.review"), false);
-    assert.equal(canAdmin("owner", "commission.finance.review"), true);
-    assert.equal(canAdmin("finance", "commission.read"), true);
-    assert.equal(canAdmin("finance", "commission.finance.review"), true);
-    assert.equal(canAdmin("finance", "commission.write"), false);
+    const permissions = [
+      "commission.read",
+      "commission.write",
+      "commission.assign",
+      "commission.finance.review",
+    ] as const;
+    const expected: Record<string, readonly boolean[]> = {
+      owner: [true, true, true, true],
+      manager: [true, true, true, false],
+      editor: [false, false, false, false],
+      viewer: [false, false, false, false],
+      finance: [true, false, false, true],
+    };
+    for (const [role, matrix] of Object.entries(expected)) {
+      assert.deepEqual(
+        permissions.map((permission) => canAdmin(role, permission)),
+        matrix,
+        `${role} commission permission matrix`,
+      );
+    }
     assert.equal(canAdmin("finance", "product.write"), false);
     assert.equal(canAdmin("editor", "order.write"), true);
   });

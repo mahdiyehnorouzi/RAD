@@ -19,6 +19,7 @@ tearDownClass (and via --rm if the process is killed before that runs).
 """
 import hashlib
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
@@ -89,6 +90,7 @@ CLI_DATA_SOURCE = API_DIR / "src" / "database" / "cli-data-source.ts"
 
 DOCKER = shutil.which("docker")
 NPM = shutil.which("npm")
+NODE = shutil.which("node")
 
 
 def _docker_daemon_reachable():
@@ -104,7 +106,7 @@ def _docker_daemon_reachable():
 
 def _prerequisites_met():
     return bool(
-        DOCKER and NPM and (MIGRATIONS_DIR / PHONE_MIGRATION).exists()
+        DOCKER and NPM and NODE and (MIGRATIONS_DIR / PHONE_MIGRATION).exists()
         and CLI_DATA_SOURCE.exists()
         and (REPO_ROOT / "node_modules" / "typeorm" / "cli.js").exists()
         and _docker_daemon_reachable()
@@ -518,6 +520,23 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertEqual(self.phone_facts()[0], "")
         self.assertEqual(self.verified_phone_facts()[0], "")
         self.assertEqual(self.email_nullable(), "NO")
+
+        # The exact read-only lifecycle reconciliation CLI is exercised
+        # against this isolated, populated database before any migration.
+        # Its report must classify existing simulated payment data without
+        # changing a single commission payload.
+        dry_run = broker.run(
+            NODE, "--import", "tsx", str(API_DIR / "scripts" / "commission-lifecycle-dry-run.ts"),
+            env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                 "DATABASE_URL": self.database_url,
+                 "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1",
+                 "TSX_TSCONFIG_PATH": str(API_DIR / "tsconfig.json")},
+            cwd=API_DIR, timeout=1800)
+        report = json.loads(dry_run.stdout)
+        self.assertEqual(report["mode"], "dry-run")
+        self.assertEqual(report["total"], 1)
+        self.assertEqual(report["blockedCount"], 1)
+        self.assertEqual(self.commission_rows(), commissions_before)
 
         # 2. A real backup, with a real, non-empty, structurally-valid dump.
         dump = broker.backup_database(self.database_url, "it")
