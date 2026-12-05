@@ -123,6 +123,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Build shared contracts for the E2E seed process
+        run: npm run build --workspace @rad/types
       - name: Run isolated real-browser smoke suite
         run: npm run test:e2e
       - name: Upload browser screenshots and traces
