@@ -574,6 +574,47 @@ test("commission registration persists the customer owner and server-created lif
   );
 });
 
+test("another customer cannot use legacy or lifecycle endpoints for an owned commission", async () => {
+  const id = `commission-id-or-${Date.now()}`;
+  const owner = actorFor(`id-owner-${Date.now()}`);
+  const attacker = actorFor(`id-attacker-${Date.now()}`);
+  const originalPayload = seedCommission(id);
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: `user:${owner.user!.id}`,
+    payload: originalPayload,
+    lifecycle: submittedLifecycle(),
+  });
+
+  assert.deepEqual(await commissions.listMine(attacker), []);
+  await assert.rejects(() => commissions.getMine(attacker, id));
+  await assert.rejects(() =>
+    commissions.saveMine(attacker, id, seedCommission(id)),
+  );
+  await assert.rejects(() =>
+    commissions.addMineMessage(attacker, id, {
+      fa: "دسترسی غیرمجاز",
+      en: "Unauthorized",
+    }),
+  );
+  await assert.rejects(() =>
+    commissions.executeCommand(attacker, id, {
+      operationId: "2a5dd4e0-f3d0-4b2c-a1e2-dcb19b057b10",
+      expectedRevision: 0,
+      command: { type: "cancel" },
+    }),
+  );
+  await assert.rejects(() =>
+    commissions.submitPaymentEvidence(attacker, id, {
+      operationId: "6d2d83e3-71b8-4581-b939-274a220a5215",
+      expectedRevision: 0,
+      kind: "deposit",
+      receiptImage: receiptPng(),
+    }),
+  );
+  assert.deepEqual(await readRow(id), originalPayload);
+});
+
 test("lifecycle commands are revision-checked, idempotent, and keep assignment actor-scoped", async () => {
   const id = `lifecycle-command-${Date.now()}`;
   const payload = { ...seedCommission(id), stage: "design_submitted" as const };
