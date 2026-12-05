@@ -21,6 +21,7 @@ import type { NoticesService } from "../notices/notices.service";
 import type { Actor } from "../common/identity";
 import type { MakingCommission } from "./commission.types";
 import type { CommissionLifecycle, CommissionCommandRequest } from "@rad/types";
+import { CURRENT_POLICY_VERSIONS } from "../policies/const";
 
 /**
  * BUG-17 (RAD OBJECT Phase 01): the storefront's customer and workshop UIs
@@ -532,6 +533,34 @@ test("retrying the same operation does not append another message", async () => 
   const final = await readRow(id);
   assert.equal(final.messages.length, 2);
   assert.ok(final.updatedAt > after.updatedAt);
+});
+
+test("commission registration persists the customer owner and server-created lifecycle", async () => {
+  const customer = actorFor(`registration-${Date.now()}`);
+  const created = await commissions.create(customer, {
+    customerName: "Customer Registration QA",
+    title: { fa: "سفارش آزمایشی", en: "Registration QA" },
+    brief: { concept: "A small ceramic cup" },
+    acceptedPolicies: {
+      custom: CURRENT_POLICY_VERSIONS.custom,
+      terms: CURRENT_POLICY_VERSIONS.terms,
+      privacy: CURRENT_POLICY_VERSIONS.privacy,
+    },
+  });
+  const stored = await dataSource.getRepository(Commission).findOneByOrFail({
+    id: created.id,
+  });
+  assert.equal(stored.ownerKey, `user:${customer.user!.id}`);
+  assert.equal(stored.lifecycle.phase, "submitted");
+  assert.equal(stored.lifecycle.revision, 0);
+  assert.equal(stored.lifecycle.blocked, true);
+  assert.ok(stored.lifecycle.reconciliation.includes("assignment_unverified"));
+  assert.equal(stored.payload.stage, "design_submitted");
+  assert.deepEqual(stored.payload.payments, []);
+  assert.equal(
+    (await commissions.getMine(customer, created.id)).id,
+    created.id,
+  );
 });
 
 test("lifecycle commands are revision-checked, idempotent, and keep assignment actor-scoped", async () => {
