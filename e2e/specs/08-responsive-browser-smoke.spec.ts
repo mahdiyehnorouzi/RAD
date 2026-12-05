@@ -21,13 +21,15 @@ test("storefront navigation renders and refreshes at mobile, tablet, and desktop
       ["cart", "/cart?lang=en"],
       ["checkout", "/checkout?lang=en"],
     ]) {
-      const response = await page.goto(`${storefrontUrl}${route}`);
+      const response = await page.goto(`${storefrontUrl}${route}`, {
+        waitUntil: "domcontentloaded",
+      });
       expect(
         response?.ok(),
         `${label} HTTP response at ${width}px`,
       ).toBeTruthy();
       await expect(page.locator("body")).not.toBeEmpty();
-      await page.reload();
+      await page.reload({ waitUntil: "domcontentloaded" });
       await expect(page.locator("body")).not.toBeEmpty();
 
       const screenshotPath = path.join(
