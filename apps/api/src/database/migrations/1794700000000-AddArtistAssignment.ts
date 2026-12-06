@@ -30,6 +30,58 @@ export class AddArtistAssignment1794700000000 implements MigrationInterface {
       BEFORE INSERT OR UPDATE ON "Commission"
       FOR EACH ROW EXECUTE FUNCTION rad_require_phase2_commission_writer()
     `);
+    // The Phase 1 lifecycle guard rejected every payload update except a
+    // transaction explicitly marked v1. Keep that legacy behavior quiesced
+    // here, while allowing this API's v2 transaction marker through both
+    // guards. The phase2 guard above still rejects v1 writes fail-closed.
+    await queryRunner.query(`
+      CREATE OR REPLACE FUNCTION rad_guard_legacy_commission_payload_write()
+      RETURNS trigger LANGUAGE plpgsql AS $
+      BEGIN
+        IF TG_OP = 'INSERT' THEN
+          IF NEW."lifecycle" IS NULL THEN
+            NEW."lifecycle" := jsonb_build_object(
+              'version', 1,
+              'phase', CASE COALESCE(NEW."payload"->>'stage', '')
+                WHEN 'feasibility' THEN 'review'
+                WHEN 'quote' THEN 'quote'
+                WHEN 'approval_deposit' THEN 'quote'
+                WHEN 'making' THEN 'making'
+                WHEN 'pre_kiln' THEN 'making'
+                WHEN 'firing' THEN 'making'
+                WHEN 'reveal' THEN 'balance'
+                WHEN 'shipping' THEN 'balance'
+                WHEN 'complete' THEN 'fulfillment'
+                WHEN 'declined' THEN 'declined'
+                ELSE 'submitted'
+              END,
+              'assignedArtistId', NULL,
+              'specificationRevision', 0,
+              'acceptedSpecificationRevision', NULL,
+              'quoteRevision', 0,
+              'acceptedQuoteRevision', NULL,
+              'depositStatus', 'pending',
+              'balanceStatus', 'pending',
+              'shipmentStatus', 'not_ready',
+              'blocked', true,
+              'revision', 0,
+              'reconciliation', jsonb_build_array('assignment_unverified', 'new_legacy_commission_requires_reconciliation')
+            );
+          END IF;
+          RETURN NEW;
+        END IF;
+
+        IF OLD."lifecycle" IS NOT NULL
+          AND NEW."payload" IS DISTINCT FROM OLD."payload"
+          AND COALESCE(current_setting('rad.commission_lifecycle_writer', true), '') NOT IN ('v1', 'v2')
+        THEN
+          RAISE EXCEPTION 'legacy commission payload writes are quiesced during lifecycle rollout'
+            USING ERRCODE = '55000';
+        END IF;
+        RETURN NEW;
+      END;
+      $
+    `);
     await queryRunner.query(`
       CREATE TABLE "ArtistProfile" (
         "artistId" text NOT NULL,

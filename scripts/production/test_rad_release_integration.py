@@ -602,7 +602,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         # compatibility fixture unchanged for the later rollback assertions.
         broker.run(
             broker.PSQL, self.database_url, "-c",
-            "BEGIN; SET LOCAL rad.commission_lifecycle_writer = 'v1'; "
+            "BEGIN; SET LOCAL rad.commission_lifecycle_writer = 'v2'; "
             "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"making\"'), lifecycle = jsonb_set(lifecycle, '{phase}', '\"making\"') WHERE id = 'c1'; "
             "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"complete\"'), lifecycle = jsonb_set(lifecycle, '{phase}', '\"fulfillment\"') WHERE id = 'c1'; COMMIT;",
         )
