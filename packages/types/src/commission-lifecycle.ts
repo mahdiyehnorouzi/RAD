@@ -77,7 +77,11 @@ export type CommissionCommandType = (typeof COMMISSION_COMMANDS)[number];
 
 /** Intent-only command input. Server derives actor, phase, payment, and ownership. */
 export type CommissionCommandInput =
-  | { type: "assign"; artistId: string | null }
+  | {
+      type: "assign";
+      artistId: string | null;
+      reason: { fa: string; en: string };
+    }
   | { type: "start_review" }
   | {
       type: "decide";

@@ -407,7 +407,8 @@ export type NoticeKind =
   | "commission_pre_kiln"
   | "commission_firing"
   | "commission_balance"
-  | "commission_shipped";
+  | "commission_shipped"
+  | "commission_assigned";
 export interface Notice {
   id: string;
   kind: NoticeKind;
@@ -435,6 +436,7 @@ export const ARTIST_NOTICE_KINDS = [
   "commission_firing",
   "commission_balance",
   "commission_shipped",
+  "commission_assigned",
 ] as const satisfies readonly NoticeKind[];
 
 export function isArtistNotice(

@@ -10,6 +10,9 @@ import {
   IsString,
   IsUUID,
   MinLength,
+  IsArray,
+  ArrayUnique,
+  IsDateString,
 } from "class-validator";
 import { COMMISSION_COMMANDS, type CommissionCommandInput } from "@rad/types";
 import type {
@@ -34,6 +37,13 @@ const briefExample: MakingBrief = {
 };
 
 export class CreateCommissionDto {
+  @ApiPropertyOptional({
+    description: "Stable UUIDv4 reused for safe registration retries",
+  })
+  @IsOptional()
+  @IsUUID("4")
+  operationId?: string;
+
   @ApiProperty({ example: "Mahdiyeh Norozi" })
   @IsString()
   @MinLength(1)
@@ -61,6 +71,27 @@ export class CreateCommissionDto {
   @IsOptional()
   @IsObject()
   acceptedPolicies?: Record<string, string>;
+}
+
+export class UpdateArtistManagementDto {
+  @IsArray()
+  @ArrayUnique()
+  @IsString({ each: true })
+  categoryIds!: string[];
+
+  @IsBoolean()
+  available!: boolean;
+
+  @IsOptional()
+  @IsDateString()
+  unavailableUntil!: string | null;
+
+  @IsInt()
+  @Min(1)
+  capacity!: number;
+
+  @IsBoolean()
+  autoAssignEnabled!: boolean;
 }
 
 export class SaveCommissionDto {

@@ -312,12 +312,40 @@ export interface AdminCommission {
   createdAt: number;
   updatedAt: number;
   lifecycle?: CommissionLifecycle;
+  categoryId?: string | null;
   payload: unknown;
 }
 
 export interface AdminCommissionArtist {
   id: string;
   name: string;
+  status?: string;
+  available?: boolean;
+  unavailableUntil?: string | null;
+  capacity?: number;
+  autoAssignEnabled?: boolean;
+  workload?: number;
+  remainingCapacity?: number;
+  eligible?: boolean;
+  ineligibleReasons?: string[];
+  specialties?: Array<{
+    id: string;
+    slug: string;
+    name: { fa: string; en: string };
+  }>;
+}
+
+export interface AdminArtist extends AdminCommissionArtist {
+  status: string;
+  available: boolean;
+  unavailableUntil: string | null;
+  capacity: number;
+  autoAssignEnabled: boolean;
+  workload: number;
+  commissions: Array<{
+    id: string;
+    title: { fa?: string; en?: string } | null;
+  }>;
 }
 
 export interface AdminCommissionPaymentEvidence {

@@ -74,6 +74,7 @@ export async function executeCommissionCommand(
 }
 
 export async function createCommission(input: {
+  operationId?: string;
   customerName: string;
   brief: MakingBrief;
   title?: LocaleCopy;

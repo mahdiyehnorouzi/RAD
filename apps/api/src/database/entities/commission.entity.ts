@@ -24,6 +24,10 @@ export class Commission {
   @Column("jsonb", { nullable: true })
   lifecycle!: CommissionLifecycle | null;
 
+  @Index()
+  @Column("text", { nullable: true })
+  categoryId!: string | null;
+
   @CreateDateColumn({ type: "timestamptz" })
   createdAt!: Date;
 

@@ -86,6 +86,7 @@ CATEGORIES_MIGRATION = "1794500000000-AddCategories.ts"
 # the newest migration as of this PR, so it is the one `migration:revert`
 # reverts first below.
 COMMISSION_LIFECYCLE_MIGRATION = "1794600000000-AddCommissionLifecycle.ts"
+ARTIST_ASSIGNMENT_MIGRATION = "1794700000000-AddArtistAssignment.ts"
 CLI_DATA_SOURCE = API_DIR / "src" / "database" / "cli-data-source.ts"
 
 DOCKER = shutil.which("docker")
@@ -136,7 +137,13 @@ class RealPostgresMigrationTests(unittest.TestCase):
         cls.backup_dir = Path(cls.tmp.name) / "backups"
         cls.backup_dir.mkdir(mode=0o700)
         cls.container = f"rad-migrate-it-{os.getpid()}-{int(time.time())}"
+        cls.verify_container = f"{cls.container}-restore"
+        cls.network = f"{cls.container}-net"
         subprocess.run([DOCKER, "rm", "-f", cls.container], capture_output=True)  # best-effort, stale name
+        subprocess.run([DOCKER, "rm", "-f", cls.verify_container], capture_output=True)
+        subprocess.run([DOCKER, "network", "rm", cls.network], capture_output=True)
+        subprocess.run([DOCKER, "network", "create", cls.network],
+                       check=True, capture_output=True, text=True, timeout=15)
         subprocess.run([
             DOCKER, "run", "-d", "--rm", "--name", cls.container,
             "-v", f"{cls.backup_dir}:{cls.backup_dir}",
@@ -147,12 +154,42 @@ class RealPostgresMigrationTests(unittest.TestCase):
         try:
             cls.port = cls._published_port()
             cls._wait_ready()
+            subprocess.run([DOCKER, "network", "connect", cls.network, cls.container],
+                           check=True, capture_output=True, text=True, timeout=15)
+            subprocess.run([
+                DOCKER, "run", "-d", "--rm", "--name", cls.verify_container,
+                "--network", cls.network, "--network-alias", "rad-migrate-verify",
+                "-e", "POSTGRES_PASSWORD=postgres",
+                "-e", "POSTGRES_DB=rad_restore_verify",
+                "postgres:16-alpine",
+            ], check=True, capture_output=True, text=True, timeout=60)
+            cls._wait_ready_for(cls.verify_container)
+            cls.verify_database_url = (
+                "postgresql://postgres:postgres@rad-migrate-verify:5432/rad_restore_verify"
+            )
             cls._stage_production_artifact()
             cls._create_baseline_schema()
         except Exception:
             subprocess.run([DOCKER, "rm", "-f", cls.container], capture_output=True)
+            subprocess.run([DOCKER, "rm", "-f", cls.verify_container], capture_output=True)
+            subprocess.run([DOCKER, "network", "rm", cls.network], capture_output=True)
             raise
         cls.database_url = f"postgresql://postgres:postgres@127.0.0.1:{cls.port}/rad_migrate_it"
+
+    @classmethod
+    def _wait_ready_for(cls, container, attempts=40):
+        last_error = None
+        for _ in range(attempts):
+            result = subprocess.run(
+                [DOCKER, "exec", container, "psql",
+                 "postgresql://postgres:postgres@127.0.0.1:5432/postgres",
+                 "-tAc", "SELECT 1;"],
+                capture_output=True, text=True, timeout=10)
+            if result.returncode == 0 and result.stdout.strip() == "1":
+                return
+            last_error = result.stderr.strip()
+            time.sleep(0.5)
+        raise RuntimeError(f"Postgres test container did not become ready in time: {last_error}")
 
     @classmethod
     def _stage_production_artifact(cls):
@@ -212,6 +249,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
              '  id text PRIMARY KEY,'
              '  name text NOT NULL,'
              '  email text NOT NULL UNIQUE,'
+             '  role text NOT NULL DEFAULT \'customer\', '
              '  "passwordHash" text NOT NULL'
              ');'
              """INSERT INTO "User" (id, name, email, "passwordHash") VALUES
@@ -263,6 +301,8 @@ class RealPostgresMigrationTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         subprocess.run([DOCKER, "rm", "-f", cls.container], capture_output=True)
+        subprocess.run([DOCKER, "rm", "-f", cls.verify_container], capture_output=True)
+        subprocess.run([DOCKER, "network", "rm", cls.network], capture_output=True)
         cls.tmp.cleanup()
 
     def setUp(self):
@@ -357,14 +397,16 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertIn(ADD_NOTICE_MESSAGE_ID_MIGRATION, names)
         self.assertIn(CATEGORIES_MIGRATION, names)
         self.assertIn(COMMISSION_LIFECYCLE_MIGRATION, names)
+        self.assertIn(ARTIST_ASSIGNMENT_MIGRATION, names)
         self.assertEqual(
-            names[-5:],
+            names[-6:],
             [
                 ORDER_GIFT_DELIVERY_MIGRATION,
                 BACKFILL_CONTACT_PHONE_MIGRATION,
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
         return self.manifest_for(*files)
@@ -544,7 +586,18 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertGreater(dump.stat().st_size, 0)
 
         # 3. A real `npm run migration:run` against the staged artifact.
-        broker.run_pending_migrations(NPM, self.api_dir, self.database_url, "127.0.0.1")
+        try:
+            broker.run_pending_migrations(NPM, self.api_dir, self.database_url, "127.0.0.1")
+        except subprocess.CalledProcessError as error:
+            # Keep CI useful when the CLI captures database errors inside the
+            # migration subprocess. Never echo connection credentials into
+            # the Actions log.
+            diagnostic = "\n".join(
+                part.strip()
+                for part in (error.stdout or "", error.stderr or "")
+                if part.strip()
+            ).replace(self.database_url, "<isolated database URL redacted>")
+            self.fail(f"migration:run failed in isolated PostgreSQL rehearsal:\n{diagnostic[-6000:]}")
 
         tables = self.table_names()
         for table in ("ProductAttribute", "ProductAttributeOption",
@@ -587,7 +640,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         # compatibility fixture unchanged for the later rollback assertions.
         broker.run(
             broker.PSQL, self.database_url, "-c",
-            "BEGIN; SET LOCAL rad.commission_lifecycle_writer = 'v1'; "
+            "BEGIN; SET LOCAL rad.commission_lifecycle_writer = 'v2'; "
             "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"making\"'), lifecycle = jsonb_set(lifecycle, '{phase}', '\"making\"') WHERE id = 'c1'; "
             "UPDATE \"Commission\" SET payload = jsonb_set(payload, '{stage}', '\"complete\"'), lifecycle = jsonb_set(lifecycle, '{phase}', '\"fulfillment\"') WHERE id = 'c1'; COMMIT;",
         )
@@ -707,6 +760,20 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(broker.reconcile_migrations(manifest, shown_after), [])
 
+        # Revert the Phase 2 artist allocation schema first. The isolated
+        # fixture has no configured profiles or assignment history.
+        broker.run(
+            NPM, "run", "migration:revert",
+            env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                 "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+            cwd=self.api_dir, timeout=1800)
+        self.assertNotIn("ArtistProfile", self.table_names())
+        shown_after_artist_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
+        self.assertEqual(
+            [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_artist_revert)],
+            [ARTIST_ASSIGNMENT_MIGRATION],
+        )
+
         # 4a. Reverting the commission lifecycle migration drops only the
         #     new normalized state and receipts. The legacy payload remains
         #     byte-for-byte stable as JSONB and can be classified again.
@@ -768,7 +835,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_lifecycle_revert)],
-            [COMMISSION_LIFECYCLE_MIGRATION],
+            [COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
         )
 
         # 4b. Reverting categories drops only the Category table and
@@ -790,7 +857,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_categories_revert)],
-            [CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
+            [CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
         )
 
         # 4c. Reverting Notice.messageId (now the newest remaining
@@ -808,7 +875,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_notice_revert)],
-            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
+            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
         )
 
         # 4d. Reverting the contact-phone backfill changes nothing for
@@ -826,7 +893,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_backfill_revert)],
-            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
+            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
         )
 
         def gift_delivery_columns():
@@ -860,7 +927,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_gift_revert)],
-            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION],
+            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
         )
 
         # 5. Reverting order shipping drops only those
@@ -893,6 +960,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
@@ -925,6 +993,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
@@ -954,6 +1023,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
@@ -986,6 +1056,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
@@ -1019,16 +1090,13 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
-    @unittest.skipUnless(os.environ.get("RAD_TEST_BACKUP_VERIFY_DATABASE_URL"),
-                         "Set RAD_TEST_BACKUP_VERIFY_DATABASE_URL to a second, already-reachable, "
-                         "isolated PostgreSQL 16 database (never the one this test provisions) to "
-                         "exercise the real-restore verification path (verify_restore / concern #4).")
-    def test_backup_is_actually_restorable_not_just_structurally_valid(self):
+    def test_z_backup_is_actually_restorable_not_just_structurally_valid(self):
         broker.run_pending_migrations(NPM, self.api_dir, self.database_url, "127.0.0.1")
-        verify_url = os.environ["RAD_TEST_BACKUP_VERIFY_DATABASE_URL"]
+        verify_url = self.verify_database_url
         self.env_file.write_text(
             self.env_file.read_text() + f"RAD_MIGRATION_BACKUP_VERIFY_DATABASE_URL={verify_url}\n")
         dump = broker.backup_database(self.database_url, "verify-it")

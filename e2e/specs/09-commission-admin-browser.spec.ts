@@ -120,6 +120,7 @@ async function createOrderByApi(
 ) {
   const response = await context.request.post(`${apiUrl}/commissions`, {
     data: {
+      operationId: crypto.randomUUID(),
       customerName: "E2E Customer",
       title: { fa: concept, en: concept },
       brief: {
@@ -141,7 +142,11 @@ async function createOrderByApi(
   expect(response.status(), await response.text()).toBe(201);
   return response.json() as Promise<{
     id: string;
-    lifecycle: { revision: number };
+    lifecycle: {
+      revision: number;
+      assignedArtistId: string | null;
+      blocked: boolean;
+    };
   }>;
 }
 
@@ -178,7 +183,7 @@ async function prepareReceiptQuote(databaseUrl: string, id: string) {
       },
     };
     await client.query("BEGIN");
-    await client.query("SET LOCAL rad.commission_lifecycle_writer = 'v1'");
+    await client.query("SET LOCAL rad.commission_lifecycle_writer = 'v2'");
     await client.query(
       'UPDATE "Commission" SET lifecycle = $2::jsonb, payload = $3::jsonb WHERE id = $1',
       [id, JSON.stringify(lifecycle), JSON.stringify(payload)],
@@ -303,7 +308,17 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await manager.page
       .locator("#commission-artist")
       .selectOption("e2e-assigned-artist");
-    await manager.page.getByRole("button", { name: "تخصیص هنرمند" }).click();
+    await manager.page
+      .getByLabel("دلیل تخصیص یا واگذاری مجدد")
+      .fill("تخصص متناسب با سفارش");
+    await manager.page
+      .getByRole("button", { name: "تخصیص هنرمند", exact: true })
+      .click();
+    await expect(
+      manager.page
+        .getByRole("status")
+        .filter({ hasText: "مسئول سفارش با موفقیت" }),
+    ).toBeVisible();
     await expect(
       manager.page.getByText("مسئول سفارش با موفقیت به‌روز شد."),
     ).toBeVisible();
@@ -411,6 +426,166 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     ]);
   });
 
+  test("artist management UI configures capacity and specialties; real registrations round robin and safely fall back", async ({
+    browser,
+  }, testInfo) => {
+    const state = readRuntimeState();
+    const manager = await openAs(browser, "manager");
+    await manager.page.goto(`${state.adminUrl}/users`, {
+      waitUntil: "domcontentloaded",
+    });
+    await manager.page.getByRole("button", { name: "هنرمندان" }).click();
+    await expect(
+      manager.page.getByRole("heading", { name: "هنرمندان" }),
+    ).toBeVisible();
+    await expect(
+      manager.page.getByText(/سفارش‌های فعال/).first(),
+    ).toBeVisible();
+    for (const width of widths)
+      await shot(manager.page, testInfo, "admin-artist-management", width);
+
+    const artistCard = manager.page.locator(".artist-management-card").filter({
+      has: manager.page.getByRole("heading", {
+        name: "Assigned E2E Artist",
+        exact: true,
+      }),
+    });
+    await artistCard
+      .getByRole("button", { name: "ویرایش تخصص و ظرفیت" })
+      .click();
+    await artistCard.getByLabel("ظرفیت هم‌زمان").fill("4");
+    await artistCard.getByLabel("پذیرش سفارش فعال باشد").check();
+    await artistCard.getByLabel("امکان تخصیص خودکار").check();
+    for (const width of widths)
+      await shot(manager.page, testInfo, "admin-artist-edit", width);
+    await artistCard.getByRole("button", { name: "ذخیره تنظیمات" }).click();
+    await expect(
+      manager.page
+        .getByRole("status")
+        .filter({ hasText: "تنظیمات Assigned E2E Artist ذخیره شد" }),
+    ).toBeVisible();
+
+    const artistRows = await manager.context.request.get(
+      `${state.apiUrl}/admin/artists`,
+    );
+    expect(artistRows.status()).toBe(200);
+    const artists = (await artistRows.json()) as Array<{
+      id: string;
+      categoryIds?: string[];
+      specialties: Array<{ id: string }>;
+      capacity: number;
+      available: boolean;
+      autoAssignEnabled: boolean;
+    }>;
+    for (const id of ["e2e-assigned-artist", "e2e-unassigned-artist"]) {
+      const current = artists.find((artist) => artist.id === id)!;
+      const updated = await manager.context.request.patch(
+        `${state.apiUrl}/admin/artists/${id}`,
+        {
+          data: {
+            categoryIds: current.specialties.map((item) => item.id),
+            available: true,
+            unavailableUntil: null,
+            capacity: 4,
+            autoAssignEnabled: true,
+          },
+        },
+      );
+      expect(updated.status()).toBe(200);
+    }
+    const customer = await openAs(browser, "customer");
+    const first = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "Round Robin order one",
+    );
+    const second = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "Round Robin order two",
+    );
+    expect(first.lifecycle.assignedArtistId).toBe("e2e-assigned-artist");
+    expect(second.lifecycle.assignedArtistId).toBe("e2e-unassigned-artist");
+    for (const order of [first, second]) {
+      const persisted = await customer.context.request.get(
+        `${state.apiUrl}/commissions/${order.id}`,
+      );
+      expect(persisted.status()).toBe(200);
+      expect((await persisted.json()).lifecycle.assignedArtistId).toBe(
+        order.lifecycle.assignedArtistId,
+      );
+    }
+
+    for (const id of ["e2e-assigned-artist", "e2e-unassigned-artist"]) {
+      const current = (
+        (await (
+          await manager.context.request.get(`${state.apiUrl}/admin/artists`)
+        ).json()) as typeof artists
+      ).find((artist) => artist.id === id)!;
+      const disabled = await manager.context.request.patch(
+        `${state.apiUrl}/admin/artists/${id}`,
+        {
+          data: {
+            categoryIds: current.specialties.map((item) => item.id),
+            available: true,
+            unavailableUntil: null,
+            capacity: current.capacity,
+            autoAssignEnabled: false,
+          },
+        },
+      );
+      expect(disabled.status()).toBe(200);
+    }
+    const fallback = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "Unassigned fallback order",
+    );
+    expect(fallback.lifecycle.assignedArtistId).toBe(null);
+    expect(fallback.lifecycle.blocked).toBe(true);
+    await openAdminCommission(manager.page, state.adminUrl, fallback.id);
+    await expect(manager.page.getByText("در صف تخصیص هنرمند")).toBeVisible();
+    for (const width of widths)
+      await shot(manager.page, testInfo, "admin-unassigned-fallback", width);
+
+    const editor = await openAs(browser, "editor");
+    await editor.page.goto(`${state.adminUrl}/users`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(
+      editor.page.getByRole("button", { name: "هنرمندان" }),
+    ).toHaveCount(0);
+    expect(
+      (
+        await editor.context.request.get(`${state.apiUrl}/admin/artists`)
+      ).status(),
+    ).toBe(403);
+    const blockedUpdate = await editor.context.request.patch(
+      `${state.apiUrl}/admin/artists/e2e-assigned-artist`,
+      {
+        data: {
+          categoryIds: [],
+          available: true,
+          unavailableUntil: null,
+          capacity: 99,
+          autoAssignEnabled: true,
+        },
+      },
+    );
+    expect(blockedUpdate.status()).toBe(403);
+    await shot(
+      editor.page,
+      testInfo,
+      "admin-editor-artist-management-hidden",
+      375,
+    );
+    await Promise.all([
+      manager.context.close(),
+      customer.context.close(),
+      editor.context.close(),
+    ]);
+  });
+
   test("legacy assignment preserves reconciliation holds and unauthorized roles cannot assign", async ({
     browser,
   }, testInfo) => {
@@ -419,6 +594,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     const client = new Client({ connectionString: state.databaseUrl });
     await client.connect();
     try {
+      await client.query(
+        `SELECT set_config('rad.commission_lifecycle_writer','v2',false)`,
+      );
       await client.query(
         'INSERT INTO "Commission" (id, "ownerKey", payload, lifecycle) VALUES ($1, $2, $3::jsonb, NULL)',
         [
@@ -462,7 +640,21 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await manager.page
       .locator("#commission-artist")
       .selectOption("e2e-assigned-artist");
-    await manager.page.getByRole("button", { name: "تخصیص هنرمند" }).click();
+    await manager.page
+      .getByLabel("دلیل تخصیص یا واگذاری مجدد")
+      .fill("رسیدگی سفارش قدیمی");
+    const assignmentRequestPromise = manager.page.waitForRequest(
+      (request) =>
+        request.url().includes(`/admin/commissions/${id}/commands`) &&
+        request.method() === "POST",
+    );
+    await manager.page
+      .getByRole("button", { name: "تخصیص هنرمند", exact: true })
+      .click();
+    const assignmentRequest = await assignmentRequestPromise;
+    expect(assignmentRequest.postData()).toContain("e2e-assigned-artist");
+    const assignmentResponse = await assignmentRequest.response();
+    expect(await assignmentResponse?.text()).toContain("e2e-assigned-artist");
     await expect(
       manager.page.getByText("این سفارش برای تطبیق داده‌های قدیمی"),
     ).toBeVisible();
@@ -501,7 +693,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
             operationId: crypto.randomUUID(),
             expectedRevision: commission.lifecycle.revision,
             type: "assign",
-            data: { artistId: "e2e-unassigned-artist" },
+            data: {
+              artistId: "e2e-unassigned-artist",
+              reason: { fa: "تست دسترسی", en: "Authorization check" },
+            },
           },
         },
       );
@@ -608,7 +803,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
           operationId: crypto.randomUUID(),
           expectedRevision: 2,
           type: "assign",
-          data: { artistId: "e2e-assigned-artist" },
+          data: {
+            artistId: "e2e-assigned-artist",
+            reason: { fa: "تست دسترسی مالی", en: "Finance access test" },
+          },
         },
       },
     );

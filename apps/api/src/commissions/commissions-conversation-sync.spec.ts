@@ -22,6 +22,7 @@ import type { Actor } from "../common/identity";
 import type { MakingCommission } from "./commission.types";
 import type { CommissionLifecycle, CommissionCommandRequest } from "@rad/types";
 import { CURRENT_POLICY_VERSIONS } from "../policies/const";
+import { AddArtistAssignment1794700000000 } from "../database/migrations/1794700000000-AddArtistAssignment";
 
 /**
  * BUG-17 (RAD OBJECT Phase 01): the storefront's customer and workshop UIs
@@ -106,6 +107,10 @@ before(async () => {
     synchronize: true,
   } as never);
   await dataSource.initialize();
+  const migrationRunner = dataSource.createQueryRunner();
+  await migrationRunner.connect();
+  await new AddArtistAssignment1794700000000().up(migrationRunner);
+  await migrationRunner.release();
 
   const notices = {
     createForOwner: async () => {},
@@ -640,7 +645,11 @@ test("lifecycle commands are revision-checked, idempotent, and keep assignment a
   const request: CommissionCommandRequest = {
     operationId: "e35a212d-f71e-43ea-8434-d815f9a903d2",
     expectedRevision: 0,
-    command: { type: "assign", artistId: "artist-lifecycle-1" },
+    command: {
+      type: "assign",
+      artistId: "artist-lifecycle-1",
+      reason: { fa: "تخصیص آزمایشی", en: "Test assignment" },
+    },
   };
   const first = await commissions.executeCommand(managerActor, id, request);
   const retry = await commissions.executeCommand(managerActor, id, request);
@@ -657,7 +666,11 @@ test("lifecycle commands are revision-checked, idempotent, and keep assignment a
   await assert.rejects(() =>
     commissions.executeCommand(managerActor, id, {
       ...request,
-      command: { type: "assign", artistId: null },
+      command: {
+        type: "assign",
+        artistId: null,
+        reason: { fa: "برداشتن تخصیص آزمایشی", en: "Test unassignment" },
+      },
     }),
   );
 
@@ -701,7 +714,11 @@ test("lifecycle commands are revision-checked, idempotent, and keep assignment a
     {
       operationId: "77f84de6-d79d-4fed-9d82-b578d0527392",
       expectedRevision: 0,
-      command: { type: "assign", artistId: "artist-lifecycle-1" },
+      command: {
+        type: "assign",
+        artistId: "artist-lifecycle-1",
+        reason: { fa: "تخصیص آزمایشی", en: "Test assignment" },
+      },
     },
   );
   assert.equal(
