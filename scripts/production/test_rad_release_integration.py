@@ -148,6 +148,16 @@ class RealPostgresMigrationTests(unittest.TestCase):
         try:
             cls.port = cls._published_port()
             cls._wait_ready()
+            # A separate database in this disposable PostgreSQL 16 container
+            # exercises a real pg_restore target without external services.
+            subprocess.run(
+                [DOCKER, "exec", cls.container, "psql",
+                 "postgresql://postgres:postgres@127.0.0.1:5432/postgres",
+                 "-c", "CREATE DATABASE rad_migrate_restore;"],
+                check=True, capture_output=True, text=True, timeout=15)
+            cls.verify_database_url = (
+                "postgresql://postgres:postgres@127.0.0.1:5432/rad_migrate_restore"
+            )
             cls._stage_production_artifact()
             cls._create_baseline_schema()
         except Exception:
@@ -1056,13 +1066,9 @@ class RealPostgresMigrationTests(unittest.TestCase):
             ],
         )
 
-    @unittest.skipUnless(os.environ.get("RAD_TEST_BACKUP_VERIFY_DATABASE_URL"),
-                         "Set RAD_TEST_BACKUP_VERIFY_DATABASE_URL to a second, already-reachable, "
-                         "isolated PostgreSQL 16 database (never the one this test provisions) to "
-                         "exercise the real-restore verification path (verify_restore / concern #4).")
-    def test_backup_is_actually_restorable_not_just_structurally_valid(self):
+    def test_z_backup_is_actually_restorable_not_just_structurally_valid(self):
         broker.run_pending_migrations(NPM, self.api_dir, self.database_url, "127.0.0.1")
-        verify_url = os.environ["RAD_TEST_BACKUP_VERIFY_DATABASE_URL"]
+        verify_url = self.verify_database_url
         self.env_file.write_text(
             self.env_file.read_text() + f"RAD_MIGRATION_BACKUP_VERIFY_DATABASE_URL={verify_url}\n")
         dump = broker.backup_database(self.database_url, "verify-it")
