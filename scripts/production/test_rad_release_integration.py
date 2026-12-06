@@ -922,6 +922,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
@@ -954,6 +955,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
@@ -983,6 +985,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
@@ -1015,6 +1018,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
@@ -1048,6 +1052,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ADD_NOTICE_MESSAGE_ID_MIGRATION,
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
+                ARTIST_ASSIGNMENT_MIGRATION,
             ],
         )
 
