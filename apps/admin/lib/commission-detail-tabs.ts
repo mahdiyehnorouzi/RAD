@@ -5,7 +5,8 @@ export type CommissionDetailTabId =
   | "history"
   | "decision"
   | "assignment"
-  | "payments";
+  | "payments"
+  | "agreement";
 
 export type CommissionDetailTab = {
   id: CommissionDetailTabId;
@@ -31,6 +32,10 @@ const PAYMENTS_TAB: CommissionDetailTab = {
   id: "payments",
   label: "بررسی رسید",
 };
+const AGREEMENT_TAB: CommissionDetailTab = {
+  id: "agreement",
+  label: "مشخصات و پیشنهاد",
+};
 
 /** Same gate the decision pane already uses — do not widen permissions here. */
 export function commissionDecisionTabVisible(input: {
@@ -48,6 +53,7 @@ export function commissionDetailTabs(input: {
   nextActor: string;
   canAssign?: boolean;
   canReviewFinance?: boolean;
+  canWrite?: boolean;
 }): CommissionDetailTab[] {
   const tabs = [...BASE_TABS];
   if (commissionDecisionTabVisible(input)) {
@@ -55,6 +61,7 @@ export function commissionDetailTabs(input: {
   }
   if (input.canAssign) tabs.push(ASSIGNMENT_TAB);
   if (input.canReviewFinance) tabs.push(PAYMENTS_TAB);
+  if (input.canWrite) tabs.push(AGREEMENT_TAB);
   return tabs;
 }
 

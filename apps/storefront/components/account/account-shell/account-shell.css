@@ -121,6 +121,7 @@
   .account-shell {
     grid-template-columns: minmax(0, 1fr);
     gap: 1.6rem;
+    min-width: 0;
     padding: 1.1rem var(--page) 4rem;
   }
 
@@ -131,9 +132,13 @@
   .account-nav {
     position: static;
     display: flex;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
     gap: 0.2rem;
     padding: 0.3rem;
-    overflow-x: auto;
+    overflow: visible;
     border: 1px solid var(--account-line);
     border-radius: 999px;
     background: var(--account-paper);

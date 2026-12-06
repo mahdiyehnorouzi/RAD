@@ -32,6 +32,7 @@ export {
   fetchCommission,
   fetchMyCommissions,
   fetchWorkshopCommissions,
+  fetchWorkshopCommission,
   saveCommission,
   saveWorkshopCommission,
   slimCommissionBrief,

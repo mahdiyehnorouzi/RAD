@@ -8,11 +8,14 @@ import { useLocale } from "@/components/i18n";
 import { ButtonLink } from "@/components/ui/button-link";
 import { BiographyRail, SituationBanner } from "@/components/making";
 import { WorkshopAuditTab, WorkshopWorkTab } from "./workshop-tabs";
+import { CommissionNegotiationPanel } from "@/components/making/negotiation-panel";
+import { useCommerce } from "@/components/commerce";
 import { CardListSkeleton } from "@/components/ui/skeleton";
 
 export function ArtistWorkshopDetail({ id }: { id: string }) {
   const making = useMaking();
   const { locale, t } = useLocale();
+  const { user } = useCommerce();
   const commission = making.get(id);
   const [tab, setTab] = useState<"work" | "audit">("work");
 
@@ -44,7 +47,9 @@ export function ArtistWorkshopDetail({ id }: { id: string }) {
         <h1>{copy(commission.title, locale)}</h1>
         <p>
           {commission.customerName} · {commission.id}
-          {warning ? ` · ${locale === "fa" ? "مهلت نزدیک است" : "Deadline approaching"}` : ""}
+          {warning
+            ? ` · ${locale === "fa" ? "مهلت نزدیک است" : "Deadline approaching"}`
+            : ""}
         </p>
       </header>
       <SituationBanner commission={commission} />
@@ -74,6 +79,9 @@ export function ArtistWorkshopDetail({ id }: { id: string }) {
       ) : (
         <WorkshopWorkTab commission={commission} />
       )}
+      {user?.role === "artist" ? (
+        <CommissionNegotiationPanel commission={commission} />
+      ) : null}
     </section>
   );
 }

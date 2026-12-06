@@ -382,6 +382,59 @@ test("a maker (artist) can send a commission message through the new safe worksh
   assert.equal(after1.messages[0].body.en, "Artist message");
 });
 
+test("artist workshop reads hide staff-only notes and workshop writes reject internal-note flags", async () => {
+  const id = `sync-workshop-private-${Date.now()}`;
+  const payload = seedCommission(id);
+  payload.internalNotes = [
+    {
+      id: "private-note-1",
+      stageId: payload.stage,
+      author: "artist",
+      internal: true,
+      body: { fa: "یادداشت محرمانه", en: "Private staff note" },
+      createdAt: Date.now(),
+    },
+  ];
+  payload.messages = [
+    {
+      id: "private-message-1",
+      stageId: payload.stage,
+      author: "artist",
+      internal: true,
+      body: { fa: "گفت‌وگوی داخلی", en: "Internal conversation" },
+      createdAt: Date.now(),
+    },
+    {
+      id: "public-message-1",
+      stageId: payload.stage,
+      author: "artist",
+      body: { fa: "پیام عمومی", en: "Public message" },
+      createdAt: Date.now(),
+    },
+  ];
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: "user:customer-private",
+    payload,
+    lifecycle: submittedLifecycle("artist-1"),
+  });
+  const artist = actorFor("artist-1", { role: "artist" });
+  const workshop = await commissions.getWorkshopCommission(artist, id);
+  assert.deepEqual(workshop.internalNotes, []);
+  assert.deepEqual(
+    workshop.messages.map((message) => message.id),
+    ["public-message-1"],
+  );
+  await assert.rejects(() =>
+    commissions.addWorkshopMessage(
+      artist,
+      id,
+      { fa: "یادداشت", en: "Note" },
+      true,
+    ),
+  );
+});
+
 /**
  * P0 follow-up (PR #208 review): `addWorkshopMessage` used to return
  * `addArtistMessage`'s result as-is, which is the Admin DTO
