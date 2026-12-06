@@ -36,7 +36,7 @@ export class AddArtistAssignment1794700000000 implements MigrationInterface {
     // guards. The phase2 guard above still rejects v1 writes fail-closed.
     await queryRunner.query(`
       CREATE OR REPLACE FUNCTION rad_guard_legacy_commission_payload_write()
-      RETURNS trigger LANGUAGE plpgsql AS $
+      RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
         IF TG_OP = 'INSERT' THEN
           IF NEW."lifecycle" IS NULL THEN
@@ -80,7 +80,7 @@ export class AddArtistAssignment1794700000000 implements MigrationInterface {
         END IF;
         RETURN NEW;
       END;
-      $
+      $$
     `);
     await queryRunner.query(`
       CREATE TABLE "ArtistProfile" (
@@ -227,7 +227,7 @@ export class AddArtistAssignment1794700000000 implements MigrationInterface {
     // semantics exactly; the deployment must stop the Phase 2 API first.
     await queryRunner.query(`
       CREATE OR REPLACE FUNCTION rad_guard_legacy_commission_payload_write()
-      RETURNS trigger LANGUAGE plpgsql AS $
+      RETURNS trigger LANGUAGE plpgsql AS $$
       BEGIN
         IF TG_OP = 'INSERT' THEN
           IF NEW."lifecycle" IS NULL THEN
@@ -271,7 +271,7 @@ export class AddArtistAssignment1794700000000 implements MigrationInterface {
         END IF;
         RETURN NEW;
       END;
-      $
+      $$
     `);
     await queryRunner.query(
       `DROP TRIGGER "TR_Commission_phase2_writer_guard" ON "Commission"`,
