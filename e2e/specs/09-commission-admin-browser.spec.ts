@@ -276,7 +276,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       (response) =>
         response.url().includes("/backend/session") && response.ok(),
     );
-    await customer.page.goto(`${state.storefrontUrl}/fa/studio/start`, {
+    // Exercise the public localized URL. `/fa/...` is the internal rewrite
+    // target; navigating to it directly bypasses the locale proxy behavior
+    // used by links in the real storefront.
+    await customer.page.goto(`${state.storefrontUrl}/studio/start?lang=fa`, {
       waitUntil: "domcontentloaded",
     });
     const session = await sessionReady;
@@ -330,9 +333,12 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.apiUrl}/commissions/${commissionId}`,
     );
     expect(stolen.status()).toBe(404);
-    await other.page.goto(`${state.storefrontUrl}/fa/making/${commissionId}`, {
-      waitUntil: "domcontentloaded",
-    });
+    await other.page.goto(
+      `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
+      {
+        waitUntil: "domcontentloaded",
+      },
+    );
     await expect(
       other.page.getByText(/پیدا نشد|یافت نشد|سفارشی وجود ندارد/),
     ).toBeVisible();
@@ -409,7 +415,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       ).status(),
     ).toBe(200);
     await assigned.page.goto(
-      `${state.storefrontUrl}/fa/workshop/${commissionId}`,
+      `${state.storefrontUrl}/workshop/${commissionId}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
     await expect(
@@ -992,7 +998,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     expect(fallback.lifecycle.assignedArtistId).toBe(null);
     expect(fallback.lifecycle.blocked).toBe(true);
     await openAdminCommission(manager.page, state.adminUrl, fallback.id);
-    await expect(manager.page.getByText("در صف تخصیص هنرمند")).toBeVisible();
+    await expect(
+      manager.page.getByText("در صف تخصیص هنرمند").last(),
+    ).toBeVisible();
     for (const width of widths)
       await shot(manager.page, testInfo, "admin-unassigned-fallback", width);
 
