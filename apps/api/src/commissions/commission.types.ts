@@ -43,6 +43,14 @@ export type StageMessage = {
   body: LocaleCopy;
   createdAt: number;
   internal?: boolean;
+  attachments?: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    mediaKind: "image" | "audio" | "document";
+    downloadPath: string;
+  }>;
 };
 
 export type MakingCommission = {

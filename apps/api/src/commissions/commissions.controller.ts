@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Post, Put, Req } from "@nestjs/common";
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Put,
+  Req,
+  Res,
+} from "@nestjs/common";
 import { CommissionsService } from "./commissions.service";
 import {
   CommissionCommandDto,
@@ -7,10 +17,14 @@ import {
   CreateCommissionDto,
   SaveCommissionDto,
   SubmitCommissionPaymentEvidenceDto,
+  CommissionAttachmentSignDto,
+  CommissionAttachmentVerifyDto,
+  CommissionAttachmentLinkDto,
 } from "./dto";
 import type { CommissionCommandInput } from "@rad/types";
 import { IdentityService } from "../common/identity.service";
 import type { AuthedRequest } from "../common/session.middleware";
+import type { Response } from "express";
 
 @Controller("commissions")
 export class CommissionsController {
@@ -29,6 +43,76 @@ export class CommissionsController {
     return this.commissions.listWorkshop(
       await this.identity.fromRequest(request),
     );
+  }
+
+  @Post(":id/attachments/sign")
+  async signAttachment(
+    @Param("id") id: string,
+    @Body() body: CommissionAttachmentSignDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.signConversationAttachment(
+      await this.identity.fromRequest(request),
+      id,
+      body,
+    );
+  }
+
+  @Post(":id/attachments/verify")
+  async verifyAttachment(
+    @Param("id") id: string,
+    @Body() body: CommissionAttachmentVerifyDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.verifyConversationAttachment(
+      await this.identity.fromRequest(request),
+      id,
+      body.attachmentId,
+    );
+  }
+
+  @Post(":id/messages/:messageId/attachments")
+  async linkAttachments(
+    @Param("id") id: string,
+    @Param("messageId") messageId: string,
+    @Body() body: CommissionAttachmentLinkDto,
+    @Req() request: AuthedRequest,
+  ) {
+    if (messageId !== body.messageId)
+      throw new BadRequestException("شناسه پیام معتبر نیست.");
+    return this.commissions.linkConversationAttachments(
+      await this.identity.fromRequest(request),
+      id,
+      messageId,
+      body.attachmentIds,
+    );
+  }
+
+  @Get(":id/attachments/:attachmentId")
+  async getAttachment(
+    @Param("id") id: string,
+    @Param("attachmentId") attachmentId: string,
+    @Req() request: AuthedRequest,
+    @Res() response: Response,
+  ) {
+    const file = await this.commissions.getConversationAttachment(
+      await this.identity.fromRequest(request),
+      id,
+      attachmentId,
+    );
+    const disposition = file.mediaKind === "document" ? "attachment" : "inline";
+    response.setHeader("Content-Type", file.mimeType);
+    response.setHeader(
+      "Content-Disposition",
+      `${disposition}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+    );
+    response.setHeader("Cache-Control", "private, no-store");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    (
+      file.body as NodeJS.ReadableStream & {
+        pipe: (target: Response) => unknown;
+      }
+    ).pipe(response);
   }
 
   @Get("workshop/:id")

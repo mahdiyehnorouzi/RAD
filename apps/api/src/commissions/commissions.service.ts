@@ -5,15 +5,19 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { InjectRepository } from "@nestjs/typeorm";
-import { EntityManager, Repository } from "typeorm";
+import { EntityManager, In, LessThan, Repository } from "typeorm";
 import {
   Commission,
   CommissionCommandReceipt,
   CommissionPaymentEvidence,
+  CommissionAttachment,
   User,
 } from "../database/entities";
 import { IdentityService } from "../common/identity.service";
@@ -42,6 +46,11 @@ import type { LocaleCopy, MakingCommission } from "./commission.types";
 import type { CommissionDecideDto, CreateCommissionDto } from "./dto";
 import type { CommissionNegotiationDto } from "./dto";
 import { classifyLegacyCommission } from "./commission-lifecycle";
+import {
+  COMMISSION_MEDIA_TYPES,
+  CommissionAttachmentStorageService,
+  type CommissionMediaKind,
+} from "./commission-attachment-storage.service";
 import {
   assertImageData,
   receiptImageError,
@@ -177,15 +186,407 @@ function stableJson(value: unknown): string {
 }
 
 @Injectable()
-export class CommissionsService {
+export class CommissionsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CommissionsService.name);
+  private attachmentCleanupTimer?: NodeJS.Timeout;
 
   constructor(
     @InjectRepository(Commission)
     private readonly commissions: Repository<Commission>,
     private readonly identity: IdentityService,
     private readonly notices: NoticesService,
+    @Optional()
+    @InjectRepository(CommissionAttachment)
+    private readonly attachmentRows?: Repository<CommissionAttachment>,
+    @Optional()
+    private readonly attachmentStorage?: CommissionAttachmentStorageService,
   ) {}
+
+  onModuleInit() {
+    this.attachmentCleanupTimer = setInterval(() => {
+      void this.cleanupExpiredConversationAttachments();
+    }, 60 * 60_000);
+    this.attachmentCleanupTimer.unref();
+    void this.cleanupExpiredConversationAttachments();
+  }
+  onModuleDestroy() {
+    if (this.attachmentCleanupTimer) clearInterval(this.attachmentCleanupTimer);
+  }
+
+  private async cleanupExpiredConversationAttachments() {
+    if (!this.attachmentRows || !this.attachmentStorage) return;
+    const expired = await this.attachmentRows
+      .find({
+        where: {
+          status: In(["pending", "ready", "deleting"]),
+          expiresAt: LessThan(new Date()),
+        },
+      })
+      .catch(() => []);
+    for (const item of expired) {
+      try {
+        const claimed = await this.attachmentRows.manager.transaction(
+          async (manager) => {
+            const current = await manager
+              .getRepository(CommissionAttachment)
+              .findOne({
+                where: { id: item.id },
+                lock: { mode: "pessimistic_write" },
+              });
+            if (
+              !current ||
+              !["pending", "ready", "deleting"].includes(current.status) ||
+              current.expiresAt.getTime() > Date.now()
+            )
+              return null;
+            current.status = "deleting";
+            return manager.getRepository(CommissionAttachment).save(current);
+          },
+        );
+        if (!claimed) continue;
+        await this.attachmentStorage.delete(item.objectKey);
+        await this.attachmentRows.delete({ id: item.id, status: "deleting" });
+      } catch (error) {
+        this.logger.warn(
+          `Expired commission upload cleanup deferred: ${item.id}`,
+        );
+      }
+    }
+  }
+
+  async signConversationAttachment(
+    actor: Actor,
+    commissionId: string,
+    input: { fileName: string; mimeType: string; sizeBytes: number },
+  ) {
+    const row = await this.requireRow(commissionId);
+    this.assertConversationActor(actor, row, true);
+    if (!this.attachmentRows || !this.attachmentStorage)
+      throw new ConflictException("بارگذاری فایل سفارش در دسترس نیست.");
+    // Expired unlinked objects are safe orphans. Retire only intent rows that
+    // were never linked to a persisted message; linked history is immutable.
+    await this.cleanupExpiredConversationAttachments();
+    const safeName = input.fileName
+      .replace(/[\\/\u0000-\u001f]/g, "_")
+      .trim()
+      .slice(0, 180);
+    if (!safeName) throw new BadRequestException("نام فایل معتبر نیست.");
+    const kind = Object.entries(COMMISSION_MEDIA_TYPES).find(
+      ([, types]) => input.mimeType in types,
+    )?.[0] as CommissionMediaKind | undefined;
+    if (
+      !kind ||
+      !Number.isSafeInteger(input.sizeBytes) ||
+      input.sizeBytes < 1 ||
+      input.sizeBytes > COMMISSION_MEDIA_TYPES[kind][input.mimeType]!
+    )
+      throw new BadRequestException("نوع یا اندازه فایل مجاز نیست.");
+    const id = randomUUID();
+    const signed = await this.attachmentStorage.signUpload(
+      id,
+      input.mimeType,
+      input.sizeBytes,
+    );
+    const { objectKey, ...upload } = signed;
+    const attachment = this.attachmentRows.create({
+      id,
+      commissionId,
+      ownerKey: this.identity.key(actor),
+      objectKey,
+      fileName: safeName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      mediaKind: kind,
+      status: "pending",
+      messageId: null,
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+    });
+    try {
+      await this.attachmentRows.save(attachment);
+    } catch (error) {
+      await this.attachmentStorage.delete(objectKey);
+      throw error;
+    }
+    return {
+      attachmentId: id,
+      ...upload,
+      expiresAt: attachment.expiresAt.getTime(),
+    };
+  }
+
+  async verifyConversationAttachment(
+    actor: Actor,
+    commissionId: string,
+    attachmentId: string,
+  ) {
+    const row = await this.requireRow(commissionId);
+    this.assertConversationActor(actor, row, true);
+    const repo = this.requireAttachmentRows();
+    const attachment = await repo.findOne({
+      where: {
+        id: attachmentId,
+        commissionId,
+        ownerKey: this.identity.key(actor),
+      },
+    });
+    if (!attachment)
+      throw new NotFoundException(
+        "نشست بارگذاری فایل پیدا نشد یا منقضی شده است.",
+      );
+    const result = () => ({
+      id: attachment.id,
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+      mediaKind: attachment.mediaKind,
+    });
+    // A client may retry after the server committed READY but its response
+    // was lost. Keep verification idempotent while refusing expired intents.
+    if (attachment.status === "ready" || attachment.status === "linked")
+      return result();
+    if (
+      attachment.status !== "pending" ||
+      attachment.expiresAt.getTime() <= Date.now()
+    )
+      throw new NotFoundException(
+        "نشست بارگذاری فایل پیدا نشد یا منقضی شده است.",
+      );
+    await this.requireAttachmentStorage().verify(
+      attachment.objectKey,
+      attachment.mimeType,
+      attachment.sizeBytes,
+    );
+    // Cleanup claims expired rows with a status transition to DELETING. A
+    // compare-and-swap prevents a verification that raced cleanup from
+    // resurrecting metadata for an object that has already been removed.
+    const markedReady = await repo.update(
+      {
+        id: attachment.id,
+        commissionId,
+        ownerKey: attachment.ownerKey,
+        status: "pending",
+      },
+      { status: "ready" },
+    );
+    if (!markedReady.affected) {
+      const current = await repo.findOne({
+        where: {
+          id: attachment.id,
+          commissionId,
+          ownerKey: attachment.ownerKey,
+        },
+      });
+      if (current?.status === "ready" || current?.status === "linked")
+        return result();
+      throw new ConflictException("نشست بارگذاری هم‌زمان منقضی شده است.");
+    }
+    return result();
+  }
+
+  async linkConversationAttachments(
+    actor: Actor,
+    commissionId: string,
+    messageId: string,
+    attachmentIds: string[],
+  ) {
+    if (!attachmentIds.length || attachmentIds.length > 8)
+      throw new BadRequestException("تعداد فایل‌های پیام مجاز نیست.");
+    this.requireAttachmentRows();
+    return this.commissions.manager.transaction(async (manager) => {
+      await this.markLifecycleWriter(manager);
+      const commission = await manager.getRepository(Commission).findOne({
+        where: { id: commissionId },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!commission) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+      this.assertConversationActor(actor, commission, true);
+      const payload = this.toCommission(commission.payload);
+      const message = payload.messages.find((item) => item.id === messageId);
+      if (
+        !message ||
+        message.internal ||
+        (actor.user?.role === "customer" && message.author !== "customer") ||
+        (actor.user?.role === "artist" && message.author !== "artist")
+      )
+        throw new ForbiddenException(
+          "دسترسی به پیام برای پیوست فایل مجاز نیست.",
+        );
+      const rows = await manager.getRepository(CommissionAttachment).find({
+        where: { id: In(attachmentIds), commissionId },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (message.attachments?.length) {
+        const existingIds = message.attachments.map(({ id }) => id).sort();
+        const requestedIds = [...attachmentIds].sort();
+        if (
+          existingIds.length === requestedIds.length &&
+          rows.length === requestedIds.length &&
+          existingIds.every((id, index) => id === requestedIds[index]) &&
+          rows.every(
+            (item) =>
+              item.ownerKey === this.identity.key(actor) &&
+              item.status === "linked" &&
+              item.messageId === messageId,
+          )
+        )
+          return message.attachments;
+        throw new ConflictException("این پیام قبلاً فایل پیوست دیگری دارد.");
+      }
+      if (
+        rows.length !== attachmentIds.length ||
+        rows.some(
+          (item) =>
+            item.ownerKey !== this.identity.key(actor) ||
+            item.status !== "ready" ||
+            item.expiresAt.getTime() <= Date.now(),
+        )
+      )
+        throw new ForbiddenException(
+          "فایل پیوست‌شده متعلق به این سفارش یا فرستنده نیست.",
+        );
+      message.attachments = rows.map((item) => ({
+        id: item.id,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+        sizeBytes: item.sizeBytes,
+        mediaKind: item.mediaKind,
+        downloadPath: `/backend/commissions/${commissionId}/attachments/${item.id}`,
+      }));
+      for (const item of rows) {
+        item.status = "linked";
+        item.messageId = messageId;
+        item.messageSnapshot = message;
+      }
+      const attachmentUpdate = await manager.query(
+        `UPDATE "CommissionAttachment" SET "status"='linked', "messageId"=$2, "messageSnapshot"=$3::jsonb WHERE "id"=ANY($1::uuid[]) AND "commissionId"=$4 RETURNING "id","messageSnapshot"`,
+        [attachmentIds, messageId, JSON.stringify(message), commissionId],
+      );
+      // TypeORM's postgres query runner returns [rows, rowCount] for DML
+      // statements with RETURNING, unlike a SELECT which returns rows alone.
+      const savedAttachments = (
+        Array.isArray(attachmentUpdate[0])
+          ? attachmentUpdate[0]
+          : attachmentUpdate
+      ) as Array<{ id: string; messageSnapshot: unknown }>;
+      if (
+        savedAttachments.length !== attachmentIds.length ||
+        savedAttachments.some((item) => !item.messageSnapshot)
+      )
+        throw new ConflictException("ثبت نسخه پیام پیوست‌شده ناموفق بود.");
+      const lifecycle = commission.lifecycle ?? this.lifecycle(commission);
+      // Build a fresh immutable JSON object so TypeORM sees nested message
+      // attachment changes as a payload update.
+      const nextPayload = { ...payload, messages: [...payload.messages] };
+      await manager
+        .getRepository(Commission)
+        .update({ id: commissionId }, { payload: nextPayload, lifecycle });
+      const persisted = await manager.getRepository(Commission).findOne({
+        where: { id: commissionId },
+      });
+      const savedPayload = this.toCommission(persisted?.payload);
+      const savedMessage = savedPayload.messages.find(
+        (item) => item.id === messageId,
+      );
+      if (!savedMessage?.attachments?.length)
+        throw new ConflictException("ثبت فایل‌های پیام ناموفق بود.");
+      return savedMessage.attachments;
+    });
+  }
+
+  async getConversationAttachment(
+    actor: Actor,
+    commissionId: string,
+    attachmentId: string,
+  ) {
+    const row = await this.requireRow(commissionId);
+    this.assertConversationActor(actor, row, false);
+    const attachment = await this.requireAttachmentRows().findOne({
+      where: { id: attachmentId, commissionId, status: "linked" },
+    });
+    if (!attachment) throw new NotFoundException("فایل پیوست پیدا نشد.");
+    const object = await this.requireAttachmentStorage().open(
+      attachment.objectKey,
+    );
+    return {
+      body: object.Body!,
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      mediaKind: attachment.mediaKind,
+    };
+  }
+
+  private requireAttachmentRows() {
+    if (!this.attachmentRows)
+      throw new ConflictException("بارگذاری فایل سفارش در دسترس نیست.");
+    return this.attachmentRows;
+  }
+  private async restoreAttachmentMessages(
+    commissionId: string,
+    input: MakingCommission,
+  ): Promise<MakingCommission> {
+    if (!this.attachmentRows) return input;
+    const linked = await this.attachmentRows.find({
+      where: { commissionId, status: "linked" },
+      order: { createdAt: "ASC" },
+    });
+    if (!linked.length) return input;
+    const messages = [...input.messages];
+    for (const attachment of linked) {
+      if (!attachment.messageId) continue;
+      let message = messages.find(
+        (candidate) => candidate.id === attachment.messageId,
+      );
+      if (!message && attachment.messageSnapshot) {
+        message = attachment.messageSnapshot as (typeof messages)[number];
+        messages.push(message);
+      }
+      if (!message) continue;
+      const current = message.attachments ?? [];
+      if (!current.some((item) => item.id === attachment.id)) {
+        message.attachments = [
+          ...current,
+          {
+            id: attachment.id,
+            fileName: attachment.fileName,
+            mimeType: attachment.mimeType,
+            sizeBytes: attachment.sizeBytes,
+            mediaKind: attachment.mediaKind,
+            downloadPath: `/backend/commissions/${commissionId}/attachments/${attachment.id}`,
+          },
+        ];
+      }
+    }
+    messages.sort((left, right) => left.createdAt - right.createdAt);
+    return { ...input, messages };
+  }
+  private requireAttachmentStorage() {
+    if (!this.attachmentStorage)
+      throw new ConflictException("فضای خصوصی فایل‌های سفارش آماده نیست.");
+    return this.attachmentStorage;
+  }
+  private assertConversationActor(
+    actor: Actor,
+    row: Commission,
+    write: boolean,
+  ) {
+    if (this.identity.key(actor) === row.ownerKey) return;
+    if (
+      actor.user?.role === "artist" &&
+      this.lifecycle(row).assignedArtistId === actor.user.id
+    )
+      return;
+    if (
+      actor.user?.role === "admin" &&
+      canAdmin(
+        actor.user.adminRole ?? undefined,
+        write ? "commission.write" : "commission.read",
+      )
+    )
+      return;
+    throw new ForbiddenException(
+      "برای دسترسی به گفت‌وگوی این سفارش مجاز نیستید.",
+    );
+  }
 
   async listMine(actor: Actor) {
     if (!actor.user) return [];
@@ -193,7 +594,17 @@ export class CommissionsService {
       where: { ownerKey: this.identity.key(actor) },
       order: { updatedAt: "DESC" },
     });
-    return rows.map((row) => this.toCustomer(row.payload, this.lifecycle(row)));
+    return Promise.all(
+      rows.map(async (row) =>
+        this.toCustomer(
+          await this.restoreAttachmentMessages(
+            row.id,
+            this.toCommission(row.payload),
+          ),
+          this.lifecycle(row),
+        ),
+      ),
+    );
   }
 
   async listWorkshop(actor: Actor) {
@@ -205,8 +616,16 @@ export class CommissionsService {
             (row) => this.lifecycle(row).assignedArtistId === actor.user!.id,
           )
         : rows;
-    return visible.map((row) =>
-      this.toWorkshop(row.payload, this.lifecycle(row)),
+    return Promise.all(
+      visible.map(async (row) =>
+        this.toWorkshop(
+          await this.restoreAttachmentMessages(
+            row.id,
+            this.toCommission(row.payload),
+          ),
+          this.lifecycle(row),
+        ),
+      ),
     );
   }
 
@@ -216,13 +635,20 @@ export class CommissionsService {
     if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
     if (actor.user?.role === "artist") this.assertAssignedArtist(actor, row);
     else this.requireAdminPermission(actor, "commission.write");
-    return this.toWorkshop(row.payload, this.lifecycle(row));
+    return this.toWorkshop(
+      await this.restoreAttachmentMessages(id, this.toCommission(row.payload)),
+      this.lifecycle(row),
+    );
   }
 
   async getMine(actor: Actor, id: string) {
     this.requireSignedIn(actor);
     const row = await this.requireOwned(actor, id);
-    return this.toCustomer(row.payload, this.lifecycle(row));
+    const restored = await this.restoreAttachmentMessages(
+      id,
+      this.toCommission(row.payload),
+    );
+    return this.toCustomer(restored, this.lifecycle(row));
   }
 
   async create(actor: Actor, input: CreateCommissionDto) {
@@ -465,7 +891,17 @@ export class CommissionsService {
   async listAll(actor: Actor) {
     this.requireAdminPermission(actor, "commission.read");
     const rows = await this.commissions.find({ order: { updatedAt: "DESC" } });
-    return rows.map((row) => this.toAdmin(row));
+    return Promise.all(
+      rows.map(async (row) =>
+        this.toAdmin({
+          ...row,
+          payload: await this.restoreAttachmentMessages(
+            row.id,
+            this.toCommission(row.payload),
+          ),
+        }),
+      ),
+    );
   }
 
   async listAssignableArtists(actor: Actor, commissionId?: string) {
@@ -648,7 +1084,13 @@ export class CommissionsService {
     this.requireAdminPermission(actor, "commission.read");
     const row = await this.commissions.findOne({ where: { id } });
     if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
-    return this.toAdmin(row);
+    return this.toAdmin({
+      ...row,
+      payload: await this.restoreAttachmentMessages(
+        id,
+        this.toCommission(row.payload),
+      ),
+    });
   }
 
   /**

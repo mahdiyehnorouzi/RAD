@@ -267,6 +267,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
   test("customer registration, ownership, assignment, artist access, and persistent messages", async ({
     browser,
   }, testInfo) => {
+    test.setTimeout(240_000);
     const state = readRuntimeState();
     const customer = await openAs(browser, "customer", 390);
     const errors: string[] = [];
@@ -670,6 +671,191 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await expect(
       customer.page.getByText("پاسخ مشتری از مرورگر آزمایشی"),
     ).toBeVisible();
+
+    // Private commission media is uploaded through a persisted API intent,
+    // signature-verified by the API, linked to the public conversation row,
+    // and served only through an actor-authorized stream endpoint.
+    const referencePng = await sharp({
+      create: {
+        width: 3,
+        height: 2,
+        channels: 3,
+        background: { r: 178, g: 130, b: 99 },
+      },
+    })
+      .png()
+      .toBuffer();
+    await customer.page
+      .locator(".making-compose-media input[type=file]")
+      .setInputFiles({
+        name: "customer-reference.png",
+        mimeType: "image/png",
+        buffer: referencePng,
+      });
+    await expect(
+      customer.page.getByText("customer-reference.png"),
+    ).toBeVisible();
+    await customer.page
+      .getByRole("button", { name: "چسباندن به این مرحله" })
+      .click();
+    const attachedImage = customer.page.locator(
+      ".making-message-attachments [role=img]",
+    );
+    await expect(attachedImage).toBeVisible();
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(attachedImage).toBeVisible();
+    const linkedMediaResponse = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}`,
+    );
+    expect(linkedMediaResponse.status()).toBe(200);
+    const linkedMediaCommission = await linkedMediaResponse.json();
+    expect(
+      linkedMediaCommission.messages.some(
+        (message: { attachments?: unknown[] }) => message.attachments?.length,
+      ),
+      JSON.stringify(linkedMediaCommission.messages),
+    ).toBe(true);
+    await customer.context.grantPermissions(["microphone"], {
+      origin: state.storefrontUrl,
+    });
+    await customer.page.getByRole("button", { name: "ضبط پیام صوتی" }).click();
+    await expect(customer.page.getByRole("timer")).toBeVisible();
+    await customer.page.waitForTimeout(1_200);
+    await customer.page.getByRole("button", { name: "پایان ضبط" }).click();
+    await expect(
+      customer.page.locator(".making-compose-media audio"),
+    ).toBeVisible();
+    await customer.page
+      .getByRole("button", { name: "چسباندن به این مرحله" })
+      .click();
+    await expect(
+      customer.page.locator(".making-message-attachments audio"),
+    ).toBeVisible();
+    for (const width of widths)
+      await shot(customer.page, testInfo, "customer-message-media", width);
+    const withAttachment = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}`,
+    );
+    expect(withAttachment.status()).toBe(200);
+    const persistedCommission = await withAttachment.json();
+    const attachmentMessage = persistedCommission.messages.find(
+      (message: { attachments?: unknown[] }) => message.attachments?.length,
+    );
+    const attachment = attachmentMessage.attachments[0] as {
+      id: string;
+      downloadPath: string;
+    };
+    expect(attachment.downloadPath).toContain(
+      `/commissions/${commissionId}/attachments/${attachment.id}`,
+    );
+    const customerDownload = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}/attachments/${attachment.id}`,
+    );
+    expect(customerDownload.status()).toBe(200);
+    expect(customerDownload.headers()["content-type"]).toContain("image/png");
+    expect((await customerDownload.body()).length).toBeGreaterThan(24);
+    expect(
+      persistedCommission.messages
+        .flatMap(
+          (message: { attachments?: Array<{ mediaKind: string }> }) =>
+            message.attachments ?? [],
+        )
+        .some((file: { mediaKind: string }) => file.mediaKind === "audio"),
+    ).toBe(true);
+    const assignedDownload = await assigned.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}/attachments/${attachment.id}`,
+    );
+    expect(assignedDownload.status()).toBe(200);
+    for (const role of [other, unassigned]) {
+      const forbidden = await role.context.request.get(
+        `${state.apiUrl}/commissions/${commissionId}/attachments/${attachment.id}`,
+      );
+      expect(forbidden.status()).toBe(403);
+    }
+    const finance = await openAs(browser, "finance");
+    const editor = await openAs(browser, "editor");
+    const viewer = await openAs(browser, "viewer");
+    for (const [role, expectedStatus] of [
+      [manager, 200],
+      [finance, 200],
+      [editor, 403],
+      [viewer, 403],
+    ] as const) {
+      const access = await role.context.request.get(
+        `${state.apiUrl}/commissions/${commissionId}/attachments/${attachment.id}`,
+      );
+      expect(access.status()).toBe(expectedStatus);
+    }
+    const forgedVerify = await other.context.request.post(
+      `${state.apiUrl}/commissions/${commissionId}/attachments/verify`,
+      { data: { attachmentId: "00000000-0000-4000-8000-000000000001" } },
+    );
+    expect([403, 404]).toContain(forgedVerify.status());
+    const forgedSign = await other.context.request.post(
+      `${state.apiUrl}/commissions/${commissionId}/attachments/sign`,
+      {
+        data: {
+          fileName: "forged.png",
+          mimeType: "image/png",
+          sizeBytes: referencePng.length,
+        },
+      },
+    );
+    expect(forgedSign.status()).toBe(403);
+    const financeSign = await finance.context.request.post(
+      `${state.apiUrl}/commissions/${commissionId}/attachments/sign`,
+      {
+        data: {
+          fileName: "finance.png",
+          mimeType: "image/png",
+          sizeBytes: referencePng.length,
+        },
+      },
+    );
+    expect(financeSign.status()).toBe(403);
+    const replayLink = await customer.context.request.post(
+      `${state.apiUrl}/commissions/${commissionId}/messages/${attachmentMessage.id}/attachments`,
+      {
+        data: {
+          messageId: attachmentMessage.id,
+          attachmentIds: [attachment.id],
+        },
+      },
+    );
+    expect(replayLink.status()).toBe(201);
+    const crossCommission = await customer.context.request.get(
+      `${state.apiUrl}/commissions/not-this-order/attachments/${attachment.id}`,
+    );
+    expect(crossCommission.status()).toBe(404);
+    await manager.page.reload({ waitUntil: "domcontentloaded" });
+    await openAdminCommission(manager.page, state.adminUrl, commissionId!);
+    await manager.page.getByRole("tab", { name: "پیام‌ها" }).click();
+    await expect(
+      manager.page.getByText("customer-reference.png"),
+    ).toBeVisible();
+    await openAdminCommission(finance.page, state.adminUrl, commissionId!);
+    await finance.page.getByRole("tab", { name: "پیام‌ها" }).click();
+    await expect(
+      finance.page.locator(".commission-message-media input[type=file]"),
+    ).toBeDisabled();
+    await manager.page
+      .locator(".commission-message-media input[type=file]")
+      .setInputFiles({
+        name: "staff-reference.png",
+        mimeType: "image/png",
+        buffer: referencePng,
+      });
+    await expect(manager.page.getByText("staff-reference.png")).toBeVisible();
+    await manager.page.getByRole("button", { name: "ارسال پیام" }).click();
+    await expect(manager.page.getByText("staff-reference.png")).toBeVisible();
+    for (const width of widths)
+      await shot(manager.page, testInfo, "admin-message-attachment", width);
+    expect(errors).toEqual([]);
+    await Promise.all([
+      finance.context.close(),
+      editor.context.close(),
+      viewer.context.close(),
+    ]);
     await customer.page.reload({ waitUntil: "domcontentloaded" });
     await expect(
       customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),

@@ -21,12 +21,17 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-      ? {
-          launchOptions: {
-            executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-          },
-        }
+      ? {}
       : { channel: "chrome" as const }),
+    launchOptions: {
+      ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+        ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH }
+        : {}),
+      args: [
+        "--use-fake-device-for-media-stream",
+        "--use-fake-ui-for-media-stream",
+      ],
+    },
     headless: true,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
@@ -39,12 +44,19 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
-          ? {
-              launchOptions: {
-                executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
-              },
-            }
+          ? {}
           : { channel: "chrome" as const }),
+        launchOptions: {
+          ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+            ? {
+                executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH,
+              }
+            : {}),
+          args: [
+            "--use-fake-device-for-media-stream",
+            "--use-fake-ui-for-media-stream",
+          ],
+        },
       },
     },
   ],

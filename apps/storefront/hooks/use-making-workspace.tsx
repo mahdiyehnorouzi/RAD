@@ -228,6 +228,7 @@ function MakingSession({
             operationId: input.operationId,
           });
       setCommissions((current) => mergeCommissions(current, [saved]));
+      return saved;
     },
     [actions, maker],
   );
@@ -253,7 +254,13 @@ function MakingSession({
       const saved = maker
         ? await fetchWorkshopCommission(id)
         : await fetchCommission(id);
-      setCommissions((items) => mergeCommissions(items, [saved]));
+      // This call is an explicit refresh after a second write (attachment
+      // linking) that may share the same millisecond timestamp as the
+      // preceding message write. Replace the cached row unconditionally so
+      // the linked media is visible as soon as the server confirms it.
+      setCommissions((items) =>
+        items.map((item) => (item.id === id ? saved : item)),
+      );
     },
     [maker],
   );

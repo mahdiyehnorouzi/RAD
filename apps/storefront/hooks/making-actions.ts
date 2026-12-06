@@ -52,7 +52,7 @@ export type MakingActions = {
       internal?: boolean;
       operationId?: string;
     },
-  ) => Promise<void>;
+  ) => Promise<MakingCommission | void>;
   artistDecide: (
     id: string,
     decision: FeasibilityDecision,

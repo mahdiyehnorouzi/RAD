@@ -131,23 +131,15 @@ export class SeaweedfsStorageService implements MediaStorageService {
     const client = this.ensureConfigured();
     const objectKey = `${folder}/${randomBytes(16).toString("hex")}`;
     const limits = mediaLimits();
-    // The monorepo's root development dependency can hoist an older S3Client
-    // declaration beside this API workspace. At runtime the client remains
-    // the same AWS SDK object; narrow the type boundary here so compatible
-    // SDK minor versions do not make an otherwise valid presign call fail
-    // TypeScript due to duplicate generated service unions.
-    const { url, fields } = await createPresignedPost(
-      client as unknown as Parameters<typeof createPresignedPost>[0],
-      {
-        Bucket: this.bucket,
-        Key: objectKey,
-        Expires: UPLOAD_EXPIRES_SECONDS,
-        Conditions: [
-          ["content-length-range", 1, limits[kind]],
-          ["starts-with", "$Content-Type", `${kind}/`],
-        ],
-      },
-    );
+    const { url, fields } = await createPresignedPost(client, {
+      Bucket: this.bucket,
+      Key: objectKey,
+      Expires: UPLOAD_EXPIRES_SECONDS,
+      Conditions: [
+        ["content-length-range", 1, limits[kind]],
+        ["starts-with", "$Content-Type", `${kind}/`],
+      ],
+    });
     return {
       provider: "seaweedfs" as const,
       url: this.publicUploadUrl(url),

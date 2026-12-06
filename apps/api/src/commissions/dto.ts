@@ -13,6 +13,7 @@ import {
   IsArray,
   ArrayUnique,
   IsDateString,
+  MaxLength,
 } from "class-validator";
 import { COMMISSION_COMMANDS, type CommissionCommandInput } from "@rad/types";
 import type { CommissionNegotiationCommand } from "@rad/types";
@@ -141,6 +142,30 @@ export class CommissionMessageDto {
   @IsOptional()
   @IsUUID("4")
   operationId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID("4", { each: true })
+  attachmentIds?: string[];
+}
+
+export class CommissionAttachmentSignDto {
+  @IsString() @MinLength(1) @MaxLength(180) fileName!: string;
+  @IsString() @MinLength(1) @MaxLength(120) mimeType!: string;
+  @IsInt() @Min(1) sizeBytes!: number;
+}
+
+export class CommissionAttachmentVerifyDto {
+  @IsUUID("4") attachmentId!: string;
+}
+
+export class CommissionAttachmentLinkDto {
+  @IsString() @MinLength(3) @MaxLength(100) messageId!: string;
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID("4", { each: true })
+  attachmentIds!: string[];
 }
 
 export class CommissionDecideDto {

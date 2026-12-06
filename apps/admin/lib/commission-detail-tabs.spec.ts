@@ -80,20 +80,6 @@ test("assignment and receipt-review tabs follow their independent permissions", 
     }).map((tab) => tab.id),
     ["summary", "files", "messages", "history", "assignment", "payments"],
   );
-  assert.ok(
-    commissionDetailTabs({ ...stage, canWrite: true }).some(
-      (tab) => tab.id === "agreement",
-    ),
-    "agreement authoring is gated independently by commission.write",
-  );
-  assert.ok(
-    !commissionDetailTabs({
-      ...stage,
-      canAssign: true,
-      canReviewFinance: true,
-    }).some((tab) => tab.id === "agreement"),
-    "assignment and finance permissions do not reveal agreement authoring",
-  );
   assert.deepEqual(
     commissionDetailTabs(stage).map((tab) => tab.id),
     ["summary", "files", "messages", "history"],

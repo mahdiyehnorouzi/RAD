@@ -58,6 +58,39 @@ function StageMessageItem({
         <time>{formatWhen(item.createdAt, locale)}</time>
       </header>
       <p>{copy(item.body, locale)}</p>
+      {item.attachments?.length ? (
+        <ul className="making-message-attachments">
+          {item.attachments.map((file) => (
+            <li key={file.id}>
+              {file.mediaKind === "image" ? (
+                <a
+                  href={file.downloadPath}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`${locale === "fa" ? "نمایش تصویر" : "View image"}: ${file.fileName}`}
+                >
+                  <span
+                    role="img"
+                    aria-label={file.fileName}
+                    style={{ backgroundImage: `url("${file.downloadPath}")` }}
+                  />
+                </a>
+              ) : null}
+              {file.mediaKind === "audio" ? (
+                <audio
+                  controls
+                  preload="none"
+                  src={file.downloadPath}
+                  aria-label={file.fileName}
+                />
+              ) : null}
+              <a href={file.downloadPath} download={file.fileName}>
+                {file.fileName} · {Math.ceil(file.sizeBytes / 1024)} KB
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }

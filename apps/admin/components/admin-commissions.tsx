@@ -49,6 +49,7 @@ import {
   type CommissionHashFocus,
 } from "../lib/commission-notice-link";
 import { StageMeter } from "@rad/ui";
+import { uploadCommissionConversationFile } from "../lib/commission-attachments";
 import type { CommissionNegotiationCommand } from "@rad/types";
 import {
   ConfirmDialog,
@@ -188,6 +189,7 @@ export function AdminCommissions({
     body: { fa: string; en: string },
     internal?: boolean,
     operationId?: string,
+    attachmentIds?: string[],
   ) => Promise<unknown>;
   onBeginReview: (id: string) => Promise<unknown>;
   onLoadArtists: (commissionId?: string) => Promise<AdminCommissionArtist[]>;
@@ -1725,6 +1727,39 @@ function CommissionMessageItem({
       {unread ? <span className="sr-only">پیام خوانده‌نشده</span> : null}
       <span>{date(item.createdAt)}</span>
       <p>{copy(item.body)}</p>
+      {item.attachments?.length ? (
+        <ul className="commission-message-attachments">
+          {item.attachments.map((file) => (
+            <li key={file.id}>
+              {file.mediaKind === "image" ? (
+                <a
+                  href={file.downloadPath}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`نمایش تصویر ${file.fileName}`}
+                >
+                  <span
+                    role="img"
+                    aria-label={file.fileName}
+                    style={{ backgroundImage: `url("${file.downloadPath}")` }}
+                  />
+                </a>
+              ) : null}
+              {file.mediaKind === "audio" ? (
+                <audio
+                  controls
+                  preload="none"
+                  src={file.downloadPath}
+                  aria-label={file.fileName}
+                />
+              ) : null}
+              <a href={file.downloadPath} download={file.fileName}>
+                {file.fileName} · {Math.ceil(file.sizeBytes / 1024)} KB
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -1743,26 +1778,76 @@ export function CommissionMessages({
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingError, setRecordingError] = useState("");
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const mediaRecorder = useRef<MediaRecorder | null>(null);
+  const mediaStream = useRef<MediaStream | null>(null);
+  const abortUpload = useRef<AbortController | null>(null);
+  const uploadedAttachmentIds = useRef<string[]>([]);
+  useEffect(() => {
+    const urls = files.map((file) => URL.createObjectURL(file));
+    setPreviewUrls(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [files]);
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(
+      () => setRecordingSeconds((seconds) => seconds + 1),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [recording]);
 
   const send = () => {
     const body = message.trim();
-    if (!body || !canWrite || inFlight.current) return;
+    if ((!body && !files.length) || !canWrite || inFlight.current) return;
     const operationId = pending.current ?? crypto.randomUUID();
     pending.current = operationId;
     inFlight.current = true;
     setSending(true);
     setError("");
+    abortUpload.current = new AbortController();
     void Promise.resolve()
-      .then(() => onMessage(commission.id, asCopy(body), false, operationId))
+      .then(async () => {
+        const ids = [...uploadedAttachmentIds.current];
+        for (let index = 0; index < files.length; index += 1) {
+          if (ids[index]) continue;
+          ids[index] = await uploadCommissionConversationFile(
+            commission.id,
+            files[index]!,
+            (value) =>
+              setUploadProgress(
+                Math.round(((index + value / 100) / files.length) * 100),
+              ),
+            abortUpload.current?.signal,
+          );
+          uploadedAttachmentIds.current = ids;
+        }
+        await onMessage(
+          commission.id,
+          asCopy(body || "فایل پیوست"),
+          false,
+          operationId,
+          ids,
+        );
+      })
       .then(() => {
         pending.current = null;
+        uploadedAttachmentIds.current = [];
         setMessage("");
+        setFiles([]);
       })
       .catch((err) =>
         setError((err as Error).message || "ارسال پیام ناموفق بود."),
       )
       .finally(() => {
         inFlight.current = false;
+        abortUpload.current = null;
+        setUploadProgress(null);
         setSending(false);
       });
   };
@@ -1794,6 +1879,7 @@ export function CommissionMessages({
           id="studio-message"
           placeholder="پیام کارگاه را بنویسید"
           value={message}
+          canSendWhenEmpty={files.length > 0}
           onChange={(next) => {
             pending.current = null;
             setMessage(next);
@@ -1807,6 +1893,144 @@ export function CommissionMessages({
             error ? { label: "تلاش دوباره", onClick: send } : undefined
           }
         />
+        <div className="commission-message-media">
+          {files.map((file, index) => (
+            <span key={`${file.name}-${index}`}>
+              {file.type.startsWith("image/") ? (
+                <span
+                  role="img"
+                  aria-label={file.name}
+                  style={{
+                    backgroundImage: `url("${previewUrls[index] ?? ""}")`,
+                    display: "inline-block",
+                    width: 48,
+                    height: 48,
+                    backgroundSize: "cover",
+                  }}
+                />
+              ) : null}
+              {file.type.startsWith("audio/") ? (
+                <audio controls src={previewUrls[index]} />
+              ) : null}
+              {file.name} · {Math.ceil(file.size / 1024)} KB{" "}
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  uploadedAttachmentIds.current = [];
+                  setFiles((items) =>
+                    items.filter((_, current) => current !== index),
+                  );
+                }}
+              >
+                حذف
+              </button>
+            </span>
+          ))}
+          <label>
+            افزودن تصویر، صدا یا فایل
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,audio/webm,audio/wav,audio/mpeg,audio/mp4,audio/ogg,application/pdf,text/plain"
+              multiple
+              disabled={sending || !canWrite}
+              onChange={(event) => {
+                const selected = Array.from(event.currentTarget.files ?? []);
+                uploadedAttachmentIds.current = [];
+                setFiles((items) => [...items, ...selected].slice(0, 8));
+                event.currentTarget.value = "";
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={sending || recording || !canWrite}
+            onClick={async () => {
+              setRecordingError("");
+              if (
+                !navigator.mediaDevices?.getUserMedia ||
+                typeof MediaRecorder === "undefined"
+              ) {
+                setRecordingError(
+                  "ضبط صدا پشتیبانی نمی‌شود؛ فایل صوتی انتخاب کنید.",
+                );
+                return;
+              }
+              try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                  audio: true,
+                });
+                mediaStream.current = stream;
+                const mime = ["audio/webm", "audio/mp4", "audio/ogg"].find(
+                  (type) => MediaRecorder.isTypeSupported(type),
+                );
+                const recorder = new MediaRecorder(
+                  stream,
+                  mime ? { mimeType: mime } : undefined,
+                );
+                const chunks: BlobPart[] = [];
+                recorder.ondataavailable = (event) => {
+                  if (event.data.size) chunks.push(event.data);
+                };
+                recorder.onstop = () => {
+                  const type = (recorder.mimeType || "audio/webm").split(
+                    ";",
+                  )[0]!;
+                  setFiles((items) => [
+                    ...items,
+                    new File(
+                      [new Blob(chunks, { type })],
+                      `voice-${Date.now()}.${type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm"}`,
+                      { type },
+                    ),
+                  ]);
+                  stream.getTracks().forEach((track) => track.stop());
+                  mediaStream.current = null;
+                  mediaRecorder.current = null;
+                };
+                recorder.start();
+                mediaRecorder.current = recorder;
+                setRecordingSeconds(0);
+                setRecording(true);
+              } catch {
+                setRecordingError(
+                  "دسترسی میکروفون داده نشد. مجوز مرورگر را بررسی کنید.",
+                );
+              }
+            }}
+          >
+            {recording ? "در حال ضبط" : "ضبط پیام صوتی"}
+          </button>
+          {recording ? (
+            <>
+              <span role="timer">
+                {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:
+                {String(recordingSeconds % 60).padStart(2, "0")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  mediaRecorder.current?.stop();
+                  setRecording(false);
+                }}
+              >
+                پایان ضبط
+              </button>
+            </>
+          ) : null}
+          {uploadProgress !== null ? (
+            <span role="status">
+              بارگذاری {uploadProgress}%{" "}
+              <button
+                type="button"
+                onClick={() => abortUpload.current?.abort()}
+              >
+                لغو
+              </button>
+            </span>
+          ) : null}
+          {recordingError ? <p role="alert">{recordingError}</p> : null}
+        </div>
       </div>
     </div>
   );

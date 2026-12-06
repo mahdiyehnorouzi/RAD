@@ -20,7 +20,6 @@ import {
   SituationBanner,
 } from "../record";
 import { CustomerBrief } from "./customer-brief";
-import { CommissionNegotiationPanel } from "../negotiation-panel";
 import { CustomerMakingSidebar } from "./customer-sidebar";
 import { RecordOfMaking } from "./record-of-making";
 import {
@@ -104,7 +103,6 @@ export function CustomerMakingDetail({ id }: { id: string }) {
       <div className="making-layout">
         <div className="making-main">
           <CustomerBrief commission={commission} />
-          {demo ? null : <CommissionNegotiationPanel commission={commission} />}
           <ChangeCards commission={commission} />
           {demo ? null : <CustomerChangeActions commission={commission} />}
           <QuoteCard commission={commission} />
