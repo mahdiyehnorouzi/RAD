@@ -158,7 +158,7 @@ export async function addWorkshopCommissionMessage(
   });
 }
 
-export type CommissionAttachmentRef = {
+type CommissionAttachmentRef = {
   id: string;
   fileName: string;
   mimeType: string;
