@@ -222,6 +222,57 @@ export class AddArtistAssignment1794700000000 implements MigrationInterface {
         "Artist assignment data exists; restore from backup before reverting this migration.",
       );
     }
+    // Restore the Phase 1 compatibility function before removing the
+    // Phase 2 write barrier. This makes rollback return the old migration
+    // semantics exactly; the deployment must stop the Phase 2 API first.
+    await queryRunner.query(`
+      CREATE OR REPLACE FUNCTION rad_guard_legacy_commission_payload_write()
+      RETURNS trigger LANGUAGE plpgsql AS $
+      BEGIN
+        IF TG_OP = 'INSERT' THEN
+          IF NEW."lifecycle" IS NULL THEN
+            NEW."lifecycle" := jsonb_build_object(
+              'version', 1,
+              'phase', CASE COALESCE(NEW."payload"->>'stage', '')
+                WHEN 'feasibility' THEN 'review'
+                WHEN 'quote' THEN 'quote'
+                WHEN 'approval_deposit' THEN 'quote'
+                WHEN 'making' THEN 'making'
+                WHEN 'pre_kiln' THEN 'making'
+                WHEN 'firing' THEN 'making'
+                WHEN 'reveal' THEN 'balance'
+                WHEN 'shipping' THEN 'balance'
+                WHEN 'complete' THEN 'fulfillment'
+                WHEN 'declined' THEN 'declined'
+                ELSE 'submitted'
+              END,
+              'assignedArtistId', NULL,
+              'specificationRevision', 0,
+              'acceptedSpecificationRevision', NULL,
+              'quoteRevision', 0,
+              'acceptedQuoteRevision', NULL,
+              'depositStatus', 'pending',
+              'balanceStatus', 'pending',
+              'shipmentStatus', 'not_ready',
+              'blocked', true,
+              'revision', 0,
+              'reconciliation', jsonb_build_array('assignment_unverified', 'new_legacy_commission_requires_reconciliation')
+            );
+          END IF;
+          RETURN NEW;
+        END IF;
+
+        IF OLD."lifecycle" IS NOT NULL
+          AND NEW."payload" IS DISTINCT FROM OLD."payload"
+          AND current_setting('rad.commission_lifecycle_writer', true) IS DISTINCT FROM 'v1'
+        THEN
+          RAISE EXCEPTION 'legacy commission payload writes are quiesced during lifecycle rollout'
+            USING ERRCODE = '55000';
+        END IF;
+        RETURN NEW;
+      END;
+      $
+    `);
     await queryRunner.query(
       `DROP TRIGGER "TR_Commission_phase2_writer_guard" ON "Commission"`,
     );
