@@ -547,7 +547,18 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertGreater(dump.stat().st_size, 0)
 
         # 3. A real `npm run migration:run` against the staged artifact.
-        broker.run_pending_migrations(NPM, self.api_dir, self.database_url, "127.0.0.1")
+        try:
+            broker.run_pending_migrations(NPM, self.api_dir, self.database_url, "127.0.0.1")
+        except subprocess.CalledProcessError as error:
+            # Keep CI useful when the CLI captures database errors inside the
+            # migration subprocess. Never echo connection credentials into
+            # the Actions log.
+            diagnostic = "\n".join(
+                part.strip()
+                for part in (error.stdout or "", error.stderr or "")
+                if part.strip()
+            ).replace(self.database_url, "<isolated database URL redacted>")
+            self.fail(f"migration:run failed in isolated PostgreSQL rehearsal:\n{diagnostic[-6000:]}")
 
         tables = self.table_names()
         for table in ("ProductAttribute", "ProductAttributeOption",
