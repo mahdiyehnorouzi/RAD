@@ -16,6 +16,7 @@ export const ADMIN_PERMISSIONS = [
   "commission.read",
   "commission.write",
   "commission.assign",
+  "commission.artist.manage",
   "commission.finance.review",
 ] as const;
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
@@ -33,6 +34,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<
     "commission.read",
     "commission.write",
     "commission.assign",
+    "commission.artist.manage",
     "commission.finance.review",
   ],
   manager: [
@@ -43,6 +45,7 @@ export const ADMIN_ROLE_PERMISSIONS: Record<
     "commission.read",
     "commission.write",
     "commission.assign",
+    "commission.artist.manage",
   ],
   editor: ["product.write", "order.write", "content.write"],
   viewer: [],

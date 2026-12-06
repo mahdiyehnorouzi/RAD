@@ -221,21 +221,164 @@ export class CommissionsService {
       COMMISSION_POLICY_SLUGS,
       "برای ارسال سفارش، شرایط سفارش اختصاصی را بخوان و تیک پذیرش را بزن.",
     );
-    const payload = createSubmittedCommission({
+    let payload = createSubmittedCommission({
       customerName: input.customerName,
       brief: input.brief,
       title: input.title,
       policyAcceptance: { versions, acceptedAt: Date.now() },
     });
-    await this.commissions.save(
-      this.commissions.create({
+    let lifecycle = submittedLifecycle();
+    let assignedArtistId: string | null = null;
+    const ownerKey = this.identity.key(actor);
+    const operationId = input.operationId ?? randomUUID();
+    const requestHash = createHash("sha256")
+      .update(
+        stableJson({
+          customerName: input.customerName,
+          brief: input.brief,
+          title: input.title,
+          acceptedPolicies: versions,
+        }),
+      )
+      .digest("hex");
+    let wasDuplicate = false;
+    await this.commissions.manager.transaction(async (manager) => {
+      await this.markLifecycleWriter(manager);
+      await manager.query(
+        `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+        [`commission-registration:${ownerKey}:${operationId}`],
+      );
+      const [prior] = (await manager.query(
+        `SELECT "requestHash","commissionId" FROM "CommissionRegistrationReceipt" WHERE "ownerKey"=$1 AND "operationId"=$2`,
+        [ownerKey, operationId],
+      )) as Array<{ requestHash: string; commissionId: string }>;
+      if (prior) {
+        if (prior.requestHash !== requestHash)
+          throw new ConflictException(
+            "شناسه ثبت سفارش قبلاً برای محتوای دیگری استفاده شده است.",
+          );
+        const existing = await manager
+          .getRepository(Commission)
+          .findOne({ where: { id: prior.commissionId } });
+        if (!existing)
+          throw new ConflictException(
+            "سابقه ثبت سفارش موجود نیست؛ با پشتیبانی تماس بگیرید.",
+          );
+        payload = this.toCommission(existing.payload);
+        lifecycle = this.lifecycle(existing);
+        assignedArtistId = lifecycle.assignedArtistId;
+        wasDuplicate = true;
+        return;
+      }
+      const commissionRepo = manager.getRepository(Commission);
+      const profile = await this.resolveCategory(
+        manager,
+        payload.brief.category,
+      );
+      if (profile) {
+        const [category] = (await manager.query(
+          `SELECT "id", "parentId" FROM "Category" WHERE "id" = $1 AND "active" = true FOR UPDATE`,
+          [profile],
+        )) as Array<{ id: string; parentId: string | null }>;
+        if (category) {
+          await manager.query(
+            `INSERT INTO "CommissionAssignmentCursor" ("categoryId") VALUES ($1) ON CONFLICT DO NOTHING`,
+            [category.id],
+          );
+          const [cursor] = (await manager.query(
+            `SELECT "nextIndex" FROM "CommissionAssignmentCursor" WHERE "categoryId" = $1 FOR UPDATE`,
+            [category.id],
+          )) as Array<{ nextIndex: string }>;
+          const candidates = (await manager.query(
+            `SELECT u."id", u."name", ap."capacity"
+             FROM "ArtistProfile" ap JOIN "User" u ON u."id" = ap."artistId"
+             WHERE u."role" = 'artist' AND u."status" = 'active'
+               AND ap."available" = true AND ap."autoAssignEnabled" = true
+               AND (ap."unavailableUntil" IS NULL OR ap."unavailableUntil" <= now())
+               AND EXISTS (SELECT 1 FROM "ArtistSpecialty" s JOIN "Category" sc ON sc."id" = s."categoryId"
+                 WHERE s."artistId" = u."id" AND sc."active" = true
+                   AND (sc."id" = $1 OR sc."id" = $2 OR sc."parentId" = $1))
+             ORDER BY u."id" FOR UPDATE OF ap, u`,
+            [category.id, category.parentId],
+          )) as Array<{
+            id: string;
+            name: string;
+            capacity: number;
+          }>;
+          // Read workload only after every candidate profile is locked. The
+          // separate statement gets a fresh READ COMMITTED snapshot after any
+          // wait, so cross-category registrations sharing an artist see the
+          // preceding transaction's committed reservation.
+          const workloadRows = candidates.length
+            ? ((await manager.query(
+                `SELECT lifecycle->>'assignedArtistId' AS "artistId", count(*)::int AS workload
+                 FROM "Commission"
+                 WHERE lifecycle->>'assignedArtistId' = ANY($1::text[])
+                   AND COALESCE(lifecycle->>'phase','') NOT IN ('delivered','declined','cancelled')
+                 GROUP BY lifecycle->>'assignedArtistId'`,
+                [candidates.map((candidate) => candidate.id)],
+              )) as Array<{ artistId: string; workload: number }>)
+            : [];
+          const workloads = new Map(
+            workloadRows.map((row) => [row.artistId, Number(row.workload)]),
+          );
+          const eligible = candidates.filter(
+            (candidate) =>
+              (workloads.get(candidate.id) ?? 0) < candidate.capacity,
+          );
+          if (eligible.length) {
+            const start = Number(
+              BigInt(cursor?.nextIndex ?? "0") % BigInt(eligible.length),
+            );
+            const picked = eligible[start]!;
+            assignedArtistId = picked.id;
+            lifecycle = { ...lifecycle, assignedArtistId };
+            lifecycle.reconciliation = lifecycle.reconciliation.filter(
+              (entry) => entry !== "assignment_unverified",
+            );
+            lifecycle.blocked = lifecycle.reconciliation.length > 0;
+            payload.artistName = picked.name;
+            await manager.query(
+              `UPDATE "CommissionAssignmentCursor" SET "nextIndex" = "nextIndex" + 1, "updatedAt" = now() WHERE "categoryId" = $1`,
+              [category.id],
+            );
+          }
+        }
+      }
+      const row = commissionRepo.create({
         id: payload.id,
-        ownerKey: this.identity.key(actor),
+        ownerKey,
         payload,
-        lifecycle: submittedLifecycle(),
-      }),
-    );
-    return this.toCustomer(payload, submittedLifecycle());
+        lifecycle,
+        categoryId: profile,
+      });
+      await commissionRepo.save(row);
+      await manager.query(
+        `INSERT INTO "CommissionRegistrationReceipt" ("ownerKey","operationId","requestHash","commissionId") VALUES ($1,$2,$3,$4)`,
+        [ownerKey, operationId, requestHash, payload.id],
+      );
+      await manager.query(
+        `INSERT INTO "CommissionAssignment" ("commissionId", "previousArtistId", "artistId", "actorKey", "source", "reason", "operationId")
+         VALUES ($1, NULL, $2, 'system:round-robin', $3, $4, $5)`,
+        [
+          payload.id,
+          assignedArtistId,
+          assignedArtistId ? "automatic" : "unassigned",
+          assignedArtistId ? "category_round_robin" : "no_eligible_artist",
+          randomUUID(),
+        ],
+      );
+    });
+    if (assignedArtistId && !wasDuplicate) {
+      void this.notices
+        .createForOwner(
+          `user:${assignedArtistId}`,
+          "commission_assigned",
+          payload.id,
+        )
+        .catch(() => undefined);
+    }
+    return this.toCustomer(payload, lifecycle);
   }
 
   async saveMine(actor: Actor, id: string, payload: MakingCommission) {
@@ -301,13 +444,180 @@ export class CommissionsService {
     return rows.map((row) => this.toAdmin(row));
   }
 
-  async listAssignableArtists(actor: Actor) {
+  async listAssignableArtists(actor: Actor, commissionId?: string) {
     this.requireAdminPermission(actor, "commission.assign");
-    return this.commissions.manager.getRepository(User).find({
-      select: { id: true, name: true },
-      where: { role: "artist", status: "active" },
-      order: { name: "ASC" },
+    return this.artistChoices(actor, commissionId);
+  }
+
+  async listArtistManagement(actor: Actor) {
+    this.requireAdminPermission(actor, "commission.artist.manage");
+    return this.artistManagementRows();
+  }
+
+  private async artistManagementRows() {
+    const artists = await this.commissions.manager.query(`
+      SELECT u."id", u."name", u."status", ap."available", ap."unavailableUntil",
+        ap."capacity", ap."autoAssignEnabled",
+        (SELECT count(*)::int FROM "Commission" c
+          WHERE c."lifecycle"->>'assignedArtistId'=u."id"
+            AND COALESCE(c."lifecycle"->>'phase','') NOT IN ('delivered','declined','cancelled')) AS workload,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cat."id",'slug',cat."slug",'name',cat."name") ORDER BY cat."slug")
+          FROM "ArtistSpecialty" s JOIN "Category" cat ON cat."id"=s."categoryId" WHERE s."artistId"=u."id"), '[]'::jsonb) AS specialties,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',c."id",'title',c."payload"->'title') ORDER BY c."updatedAt" DESC)
+          FROM "Commission" c WHERE c."lifecycle"->>'assignedArtistId'=u."id"
+            AND COALESCE(c."lifecycle"->>'phase','') NOT IN ('delivered','declined','cancelled')), '[]'::jsonb) AS commissions
+      FROM "User" u JOIN "ArtistProfile" ap ON ap."artistId"=u."id"
+      WHERE u."role"='artist' ORDER BY u."name" ASC
+    `);
+    return artists;
+  }
+
+  private async artistChoices(actor: Actor, commissionId?: string) {
+    this.requireAdminPermission(actor, "commission.assign");
+    const commission = commissionId
+      ? await this.commissions.findOne({ where: { id: commissionId } })
+      : null;
+    if (commissionId && !commission)
+      throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+    const choices = (await this.commissions.manager.query(`
+      SELECT u."id",u."name",u."status",ap."available",ap."unavailableUntil",ap."capacity",ap."autoAssignEnabled",
+        (SELECT count(*)::int FROM "Commission" c WHERE c."lifecycle"->>'assignedArtistId'=u."id"
+          AND COALESCE(c."lifecycle"->>'phase','') NOT IN ('delivered','declined','cancelled')) AS workload,
+        COALESCE((SELECT jsonb_agg(jsonb_build_object('id',cat."id",'slug',cat."slug",'name',cat."name") ORDER BY cat."slug")
+          FROM "ArtistSpecialty" s JOIN "Category" cat ON cat."id"=s."categoryId" WHERE s."artistId"=u."id"), '[]'::jsonb) AS specialties
+      FROM "User" u JOIN "ArtistProfile" ap ON ap."artistId"=u."id" WHERE u."role"='artist' ORDER BY u."name" ASC
+    `)) as Array<{
+      id: string;
+      name: string;
+      status: string;
+      available: boolean;
+      unavailableUntil: Date | string | null;
+      capacity: number;
+      autoAssignEnabled: boolean;
+      workload: number | string;
+      specialties: Array<{ id: string; slug: string; name: unknown }>;
+    }>;
+    const categoryId = commission?.categoryId;
+    let parents: Record<string, string | null> = {};
+    if (categoryId) {
+      const categories = (await this.commissions.manager.query(
+        `SELECT "id","parentId" FROM "Category"`,
+      )) as Array<{ id: string; parentId: string | null }>;
+      parents = Object.fromEntries(categories.map((c) => [c.id, c.parentId]));
+    }
+    return choices.map((artist) => {
+      const specialtyIds = (artist.specialties as Array<{ id: string }>).map(
+        (s) => s.id,
+      );
+      const categoryMatches =
+        !categoryId ||
+        specialtyIds.some(
+          (id) =>
+            id === categoryId ||
+            id === parents[categoryId] ||
+            parents[id] === categoryId,
+        );
+      const reasons = [
+        artist.status !== "active" ? "حساب هنرمند فعال نیست" : "",
+        !artist.available ? "هنرمند پذیرش سفارش را غیرفعال کرده است" : "",
+        artist.unavailableUntil &&
+        new Date(artist.unavailableUntil).getTime() > Date.now()
+          ? "هنرمند تا تاریخ مشخص‌شده در دسترس نیست"
+          : "",
+        Number(artist.workload) >= Number(artist.capacity)
+          ? "ظرفیت هم‌زمان تکمیل است"
+          : "",
+        !categoryMatches ? "تخصص هنرمند با دسته سفارش هم‌خوانی ندارد" : "",
+      ].filter(Boolean);
+      return {
+        ...artist,
+        workload: Number(artist.workload),
+        remainingCapacity: Math.max(
+          0,
+          Number(artist.capacity) - Number(artist.workload),
+        ),
+        eligible: reasons.length === 0,
+        ineligibleReasons: reasons,
+      };
     });
+  }
+
+  private async resolveCategory(
+    manager: EntityManager,
+    value: string | undefined,
+  ) {
+    if (!value?.trim()) return null;
+    const [category] = (await manager.query(
+      `SELECT "id" FROM "Category" WHERE "slug"=$1 OR "name"->>'fa'=$1 OR "name"->>'en'=$1 ORDER BY CASE WHEN "slug"=$1 THEN 0 ELSE 1 END LIMIT 1`,
+      [value.trim()],
+    )) as Array<{ id: string }>;
+    return category?.id ?? null;
+  }
+
+  async updateArtistManagement(
+    actor: Actor,
+    artistId: string,
+    input: {
+      categoryIds: string[];
+      available: boolean;
+      unavailableUntil: string | null;
+      capacity: number;
+      autoAssignEnabled: boolean;
+    },
+  ) {
+    this.requireAdminPermission(actor, "commission.artist.manage");
+    if (
+      !Number.isInteger(input.capacity) ||
+      input.capacity < 1 ||
+      input.capacity > 100
+    ) {
+      throw new BadRequestException("ظرفیت باید عددی بین ۱ تا ۱۰۰ باشد.");
+    }
+    if (
+      input.unavailableUntil &&
+      Number.isNaN(Date.parse(input.unavailableUntil))
+    ) {
+      throw new BadRequestException("تاریخ عدم دسترسی معتبر نیست.");
+    }
+    await this.commissions.manager.transaction(async (manager) => {
+      const user = await manager.getRepository(User).findOne({
+        where: { id: artistId, role: "artist" },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!user) throw new NotFoundException("هنرمند پیدا نشد.");
+      const cats = input.categoryIds.length
+        ? ((await manager.query(
+            `SELECT "id" FROM "Category" WHERE "id" = ANY($1::text[])`,
+            [input.categoryIds],
+          )) as Array<{ id: string }>)
+        : [];
+      if (cats.length !== new Set(input.categoryIds).size)
+        throw new BadRequestException("یک یا چند دسته‌بندی معتبر نیست.");
+      await manager.query(
+        `
+        INSERT INTO "ArtistProfile" ("artistId", "available", "unavailableUntil", "capacity", "autoAssignEnabled", "updatedAt")
+        VALUES ($1,$2,$3,$4,$5,now()) ON CONFLICT ("artistId") DO UPDATE SET
+          "available"=EXCLUDED."available", "unavailableUntil"=EXCLUDED."unavailableUntil",
+          "capacity"=EXCLUDED."capacity", "autoAssignEnabled"=EXCLUDED."autoAssignEnabled", "updatedAt"=now()
+      `,
+        [
+          artistId,
+          input.available,
+          input.unavailableUntil,
+          input.capacity,
+          input.autoAssignEnabled,
+        ],
+      );
+      await manager.query(`DELETE FROM "ArtistSpecialty" WHERE "artistId"=$1`, [
+        artistId,
+      ]);
+      for (const categoryId of input.categoryIds)
+        await manager.query(
+          `INSERT INTO "ArtistSpecialty" ("artistId", "categoryId") VALUES ($1,$2)`,
+          [artistId, categoryId],
+        );
+    });
+    return this.artistManagementRows();
   }
 
   async getAdmin(actor: Actor, id: string) {
@@ -741,6 +1051,7 @@ export class CommissionsService {
       .digest("hex");
     let stageNotice: ReturnType<typeof noticeForStageChange> = null;
     let ownerKey = "";
+    let assignedNoticeArtist: string | null = null;
     const result = await this.commissions.manager.transaction(
       async (manager) => {
         await this.markLifecycleWriter(manager);
@@ -783,38 +1094,91 @@ export class CommissionsService {
         switch (command.type) {
           case "assign": {
             this.requireAdminPermission(actor, "commission.assign");
-            const isUnassignedLegacyCommission =
-              lifecycle.assignedArtistId === null &&
-              lifecycle.reconciliation.includes("assignment_unverified");
             if (
-              !["submitted", "review"].includes(lifecycle.phase) &&
-              !isUnassignedLegacyCommission
+              ["delivered", "declined", "cancelled"].includes(lifecycle.phase)
             ) {
               throw new ConflictException(
-                "در این مرحله امکان تغییر مسئول سفارش وجود ندارد.",
+                "برای سفارش پایان‌یافته امکان تغییر مسئول وجود ندارد.",
               );
             }
+            if (!command.reason?.fa?.trim() && !command.reason?.en?.trim())
+              throw new BadRequestException(
+                "دلیل تخصیص یا واگذاری مجدد الزامی است.",
+              );
+            let artistName: string | null = null;
             if (command.artistId) {
-              const artist = await manager.getRepository(User).findOne({
-                where: {
-                  id: command.artistId,
-                  role: "artist",
-                  status: "active",
-                },
-              });
-              if (!artist)
-                throw new BadRequestException(
-                  "هنرمند فعال و معتبری انتخاب نشده است.",
+              const rows = (await manager.query(
+                `
+                SELECT u."id",u."name",u."status",ap."available",ap."unavailableUntil",ap."capacity"
+                FROM "User" u JOIN "ArtistProfile" ap ON ap."artistId"=u."id"
+                WHERE u."id"=$1 AND u."role"='artist' FOR UPDATE OF u,ap
+              `,
+                [command.artistId],
+              )) as Array<{
+                id: string;
+                name: string;
+                status: string;
+                available: boolean;
+                unavailableUntil: Date | null;
+                capacity: number;
+              }>;
+              const artist = rows[0];
+              if (!artist) throw new BadRequestException("هنرمند معتبر نیست.");
+              if (
+                artist.status !== "active" ||
+                !artist.available ||
+                (artist.unavailableUntil &&
+                  new Date(artist.unavailableUntil).getTime() > Date.now())
+              )
+                throw new ConflictException(
+                  "هنرمند در حال حاضر در دسترس نیست.",
                 );
-              payload = { ...payload, artistName: artist.name };
+              const activeCountRows = (await manager.query(
+                `SELECT count(*)::int AS count FROM "Commission" WHERE "lifecycle"->>'assignedArtistId'=$1 AND id<>$2 AND COALESCE("lifecycle"->>'phase','') NOT IN ('delivered','declined','cancelled')`,
+                [artist.id, id],
+              )) as Array<{ count: number }>;
+              if (Number(activeCountRows[0]?.count ?? 0) >= artist.capacity)
+                throw new ConflictException(
+                  "ظرفیت هم‌زمان این هنرمند تکمیل است.",
+                );
+              if (row.categoryId) {
+                const matches = (await manager.query(
+                  `SELECT EXISTS(
+                  SELECT 1 FROM "ArtistSpecialty" s JOIN "Category" cat ON cat.id=s."categoryId"
+                  JOIN "Category" requested ON requested.id=$2
+                  WHERE s."artistId"=$1 AND cat.active=true
+                    AND (cat.id=requested.id OR cat.id=requested."parentId" OR cat."parentId"=requested.id)
+                ) AS ok`,
+                  [artist.id, row.categoryId],
+                )) as Array<{ ok: boolean }>;
+                if (!matches[0]?.ok)
+                  throw new ConflictException(
+                    "تخصص این هنرمند با دسته سفارش هم‌خوانی ندارد.",
+                  );
+              }
+              artistName = artist.name;
+              payload = { ...payload, artistName };
             }
             nextLifecycle.assignedArtistId = command.artistId;
+            assignedNoticeArtist = command.artistId;
             nextLifecycle.reconciliation = nextLifecycle.reconciliation.filter(
               (item) => item !== "assignment_unverified",
             );
             if (!command.artistId)
               nextLifecycle.reconciliation.push("assignment_unverified");
             nextLifecycle.blocked = nextLifecycle.reconciliation.length > 0;
+            await manager.query(
+              `INSERT INTO "CommissionAssignment" ("commissionId","previousArtistId","artistId","actorKey","source","reason","operationId") VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+              [
+                id,
+                lifecycle.assignedArtistId,
+                command.artistId,
+                actorKey,
+                command.artistId ? "manual" : "unassigned",
+                command.reason.fa?.trim() || command.reason.en?.trim(),
+                request.operationId,
+              ],
+            );
             break;
           }
           case "start_review": {
@@ -933,6 +1297,17 @@ export class CommissionsService {
         this.logger.warn(`Commission command notice failed: ${id}`);
       }
     }
+    if (assignedNoticeArtist) {
+      try {
+        await this.notices.createForOwner(
+          `user:${assignedNoticeArtist}`,
+          "commission_assigned",
+          id,
+        );
+      } catch {
+        this.logger.warn(`Commission assignment notice failed: ${id}`);
+      }
+    }
     return result;
   }
 
@@ -1001,7 +1376,7 @@ export class CommissionsService {
 
   private async markLifecycleWriter(manager: EntityManager) {
     await manager.query(
-      "SELECT set_config('rad.commission_lifecycle_writer', 'v1', true)",
+      "SELECT set_config('rad.commission_lifecycle_writer', 'v2', true)",
     );
   }
 
@@ -1038,6 +1413,7 @@ export class CommissionsService {
       ) {
         throw new BadRequestException("شناسه هنرمند معتبر نیست.");
       }
+      this.assertLocaleCopy(input.reason, "دلیل تخصیص");
       return input;
     }
     if (input.type === "start_review") return input;
@@ -1254,6 +1630,7 @@ export class CommissionsService {
     createdAt: Date;
     updatedAt: Date;
     lifecycle?: CommissionLifecycle | null;
+    categoryId?: string | null;
   }) {
     const payload = this.toCommission(row.payload);
     return {
@@ -1271,6 +1648,7 @@ export class CommissionsService {
       createdAt: payload.createdAt,
       updatedAt: payload.updatedAt,
       lifecycle: row.lifecycle ?? classifyLegacyCommission(payload).lifecycle,
+      categoryId: row.categoryId ?? null,
       payload,
     };
   }

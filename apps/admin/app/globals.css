@@ -3218,6 +3218,28 @@ button.commission-card {
   direction: ltr;
   text-align: start;
 }
+.commission-assignment-status {
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 11px;
+  justify-self: start;
+  padding: 4px 9px;
+}
+.commission-assignment-status.unassigned {
+  background: #fff0df;
+  color: #874919;
+}
+.commission-assignment-status.assigned {
+  background: #e7f2eb;
+  color: #285d3b;
+}
+.commission-assignment-reasons {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+  margin: -4px 0 0;
+  padding-inline-start: 1.2rem;
+}
 .commission-card p {
   margin: 0;
   color: var(--muted);

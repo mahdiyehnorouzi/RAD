@@ -13,7 +13,8 @@ export type StoredNoticeKind =
   | "commission_pre_kiln"
   | "commission_firing"
   | "commission_balance"
-  | "commission_shipped";
+  | "commission_shipped"
+  | "commission_assigned";
 
 export type CommissionNoticeKind = Extract<
   StoredNoticeKind,
@@ -26,6 +27,7 @@ export type CommissionNoticeKind = Extract<
   | "commission_firing"
   | "commission_balance"
   | "commission_shipped"
+  | "commission_assigned"
 >;
 
 /** Map a stage transition to a customer-facing notice (if any). */

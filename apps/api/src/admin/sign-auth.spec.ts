@@ -65,14 +65,15 @@ describe("admin sign-upload endpoint authorization", () => {
       "commission.read",
       "commission.write",
       "commission.assign",
+      "commission.artist.manage",
       "commission.finance.review",
     ] as const;
     const expected: Record<string, readonly boolean[]> = {
-      owner: [true, true, true, true],
-      manager: [true, true, true, false],
-      editor: [false, false, false, false],
-      viewer: [false, false, false, false],
-      finance: [true, false, false, true],
+      owner: [true, true, true, true, true],
+      manager: [true, true, true, true, false],
+      editor: [false, false, false, false, false],
+      viewer: [false, false, false, false, false],
+      finance: [true, false, false, false, true],
     };
     for (const [role, matrix] of Object.entries(expected)) {
       assert.deepEqual(

@@ -171,8 +171,12 @@ export function AdminCommissions({
     operationId?: string,
   ) => Promise<unknown>;
   onBeginReview: (id: string) => Promise<unknown>;
-  onLoadArtists: () => Promise<AdminCommissionArtist[]>;
-  onAssignArtist: (id: string, artistId: string | null) => Promise<unknown>;
+  onLoadArtists: (commissionId?: string) => Promise<AdminCommissionArtist[]>;
+  onAssignArtist: (
+    id: string,
+    artistId: string | null,
+    reason: string,
+  ) => Promise<unknown>;
   onLoadPaymentEvidence: (
     id: string,
   ) => Promise<AdminCommissionPaymentEvidence[]>;
@@ -374,6 +378,13 @@ export function AdminCommissions({
                     </header>
                     <strong>{item.customerName}</strong>
                     <span className="commission-card-id">{item.id}</span>
+                    <span
+                      className={`commission-assignment-status${item.lifecycle?.assignedArtistId ? " assigned" : " unassigned"}`}
+                    >
+                      {item.lifecycle?.assignedArtistId
+                        ? `هنرمند: ${item.artistName || "تخصیص‌یافته"}`
+                        : "در صف تخصیص هنرمند"}
+                    </span>
                     <p>{briefExcerpt(item.concept, 96)}</p>
                     {payload.brief?.budget && (
                       <span className="commission-card-budget">
@@ -756,8 +767,12 @@ function CommissionAssignment({
   onAssignArtist,
 }: {
   commission: AdminCommission;
-  onLoadArtists: () => Promise<AdminCommissionArtist[]>;
-  onAssignArtist: (id: string, artistId: string | null) => Promise<unknown>;
+  onLoadArtists: (commissionId?: string) => Promise<AdminCommissionArtist[]>;
+  onAssignArtist: (
+    id: string,
+    artistId: string | null,
+    reason: string,
+  ) => Promise<unknown>;
 }) {
   const [artists, setArtists] = useState<AdminCommissionArtist[]>([]);
   const [selectedArtistId, setSelectedArtistId] = useState(
@@ -767,10 +782,11 @@ function CommissionAssignment({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [reason, setReason] = useState("");
 
   useEffect(() => {
     let active = true;
-    void onLoadArtists()
+    void onLoadArtists(commission.id)
       .then((result) => {
         if (active) setArtists(result);
       })
@@ -788,7 +804,7 @@ function CommissionAssignment({
     return () => {
       active = false;
     };
-  }, [onLoadArtists]);
+  }, [onLoadArtists, commission.id]);
 
   const assignedId = commission.lifecycle?.assignedArtistId ?? null;
   const assignedName = artists.find((artist) => artist.id === assignedId)?.name;
@@ -797,12 +813,13 @@ function CommissionAssignment({
     assignedName;
 
   async function assign() {
-    if (saving || selectedArtistId === (assignedId ?? "")) return;
+    if (saving || selectedArtistId === (assignedId ?? "") || !reason.trim())
+      return;
     setSaving(true);
     setError("");
     setSuccess("");
     try {
-      await onAssignArtist(commission.id, selectedArtistId || null);
+      await onAssignArtist(commission.id, selectedArtistId || null, reason);
       setSuccess("مسئول سفارش با موفقیت به‌روز شد.");
     } catch (caught) {
       setError(
@@ -847,15 +864,53 @@ function CommissionAssignment({
           >
             <option value="">بدون هنرمند</option>
             {artists.map((artist) => (
-              <option key={artist.id} value={artist.id}>
-                {artist.name}
+              <option
+                key={artist.id}
+                value={artist.id}
+                disabled={!artist.eligible && artist.id !== assignedId}
+              >
+                {artist.name} — {artist.remainingCapacity ?? 0}/
+                {artist.capacity ?? 0} ظرفیت آزاد
+                {artist.ineligibleReasons?.length
+                  ? ` — ${artist.ineligibleReasons.join("، ")}`
+                  : ""}
               </option>
             ))}
           </select>
+          {artists.some((artist) => !artist.eligible) ? (
+            <ul
+              className="commission-assignment-reasons"
+              aria-label="دلیل در دسترس نبودن هنرمندان"
+            >
+              {artists
+                .filter((artist) => !artist.eligible)
+                .map((artist) => (
+                  <li key={artist.id}>
+                    {artist.name}:{" "}
+                    {artist.ineligibleReasons?.join("، ") ||
+                      "هنرمند واجد شرایط نیست."}
+                  </li>
+                ))}
+            </ul>
+          ) : null}
+          <label htmlFor="commission-assignment-reason">
+            دلیل تخصیص یا واگذاری مجدد
+          </label>
+          <input
+            id="commission-assignment-reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            maxLength={500}
+            required
+          />
           <Button
             onClick={() => void assign()}
             loading={saving}
-            disabled={saving || selectedArtistId === (assignedId ?? "")}
+            disabled={
+              saving ||
+              selectedArtistId === (assignedId ?? "") ||
+              !reason.trim()
+            }
           >
             {assignedId ? "به‌روزرسانی مسئول" : "تخصیص هنرمند"}
           </Button>

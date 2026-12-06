@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { CommissionLifecycle } from "@rad/types";
 import type { PolicyAcceptance } from "../policies/type";
 
@@ -93,6 +94,5 @@ export function newEntityId(prefix: string) {
 }
 
 export function newCommissionId() {
-  const n = Math.floor(100 + Math.random() * 900);
-  return `RAD-M-1405-${n}`;
+  return `RAD-M-1405-${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
 }

@@ -32,6 +32,7 @@ import {
   CommissionMessageDto,
   SaveCommissionDto,
   ReviewCommissionPaymentEvidenceDto,
+  UpdateArtistManagementDto,
 } from "../commissions/dto";
 import { ContactService } from "../contact/contact.service";
 import {
@@ -400,9 +401,33 @@ export class AdminController {
   }
 
   @Get("commission-artists")
-  async listCommissionArtists(@Req() request: AuthedRequest) {
+  async listCommissionArtists(
+    @Req() request: AuthedRequest,
+    @Query("commissionId") commissionId?: string,
+  ) {
     return this.commissions.listAssignableArtists(
       await this.identity.fromRequest(request),
+      commissionId,
+    );
+  }
+
+  @Get("artists")
+  async listArtists(@Req() request: AuthedRequest) {
+    return this.commissions.listArtistManagement(
+      await this.identity.fromRequest(request),
+    );
+  }
+
+  @Patch("artists/:id")
+  async updateArtist(
+    @Param("id") id: string,
+    @Body() body: UpdateArtistManagementDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.updateArtistManagement(
+      await this.identity.fromRequest(request),
+      id,
+      body,
     );
   }
 

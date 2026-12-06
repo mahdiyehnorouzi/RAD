@@ -31,4 +31,5 @@ export const NOTICE_ICON: Record<NoticeKind, LucideIcon> = {
   commission_firing: Flame,
   commission_balance: HandCoins,
   commission_shipped: Truck,
+  commission_assigned: PackageCheck,
 };

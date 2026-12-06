@@ -37,6 +37,7 @@ function withMessage(
 
 export type MakingActions = {
   submitDesign: (input: {
+    operationId?: string;
     customerName: string;
     brief: MakingBrief;
     title?: LocaleCopy;

@@ -17,6 +17,8 @@ import "./notifications-page.css";
 
 function noticeHref(notice: Notice) {
   if (notice.kind.startsWith("commission") && notice.productSlug) {
+    if (notice.kind === "commission_assigned")
+      return `/workshop/${notice.productSlug}`;
     return `/making/${notice.productSlug}`;
   }
   if (notice.kind.startsWith("order")) return "/orders";
@@ -66,6 +68,8 @@ export function NotificationsPage({
       return t("noticeCommissionBalance");
     if (notice.kind === "commission_shipped")
       return t("noticeCommissionShipped");
+    if (notice.kind === "commission_assigned")
+      return "یک سفارش اختصاصی به شما واگذار شد.";
     return t("noticeWelcome");
   };
 

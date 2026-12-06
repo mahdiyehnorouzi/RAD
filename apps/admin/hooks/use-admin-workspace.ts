@@ -905,10 +905,16 @@ export function useAdminWorkspace() {
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
       },
-      async listCommissionArtists() {
-        return api<AdminCommissionArtist[]>("/admin/commission-artists");
+      async listCommissionArtists(commissionId?: string) {
+        return api<AdminCommissionArtist[]>(
+          `/admin/commission-artists${commissionId ? `?commissionId=${encodeURIComponent(commissionId)}` : ""}`,
+        );
       },
-      async assignCommissionArtist(id: string, artistId: string | null) {
+      async assignCommissionArtist(
+        id: string,
+        artistId: string | null,
+        reason: string,
+      ) {
         const commission = commissions.find((item) => item.id === id);
         if (!commission) throw new Error("سفارش برای تخصیص در دسترس نیست.");
         await api<CommissionCommandResult>(
@@ -919,7 +925,10 @@ export function useAdminWorkspace() {
               operationId: crypto.randomUUID(),
               expectedRevision: commission.lifecycle?.revision ?? 0,
               type: "assign",
-              data: { artistId },
+              data: {
+                artistId,
+                reason: { fa: reason.trim(), en: reason.trim() },
+              },
             }),
           },
         );

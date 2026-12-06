@@ -14,6 +14,9 @@ import type { DataSource } from "typeorm";
 import { createAppDataSource } from "../../apps/api/src/database/data-source";
 import { assertSafeScriptTarget } from "../../apps/api/src/database/safe-target";
 import { User } from "../../apps/api/src/database/entities/user.entity";
+import { Category } from "../../apps/api/src/database/entities/category.entity";
+import { AddArtistAssignment1794700000000 } from "../../apps/api/src/database/migrations/1794700000000-AddArtistAssignment";
+import { KNOWN_CATEGORY_SEEDS } from "../../apps/api/src/categories/const/category-seeds";
 import { seedArtists, seedArtworks } from "../../apps/api/seed/artwork-rows";
 import { ALL_E2E_TEST_PRODUCT_SLUGS } from "./fixture";
 
@@ -93,6 +96,36 @@ export async function seedE2eDatabase(
       }),
     ),
   );
+
+  const migrationRunner = dataSource.createQueryRunner();
+  await migrationRunner.connect();
+  await new AddArtistAssignment1794700000000().up(migrationRunner);
+  await migrationRunner.release();
+  const categoryRepository = dataSource.getRepository(Category);
+  for (const [index, category] of KNOWN_CATEGORY_SEEDS.entries()) {
+    await categoryRepository.save(
+      categoryRepository.create({
+        slug: category.slug,
+        parentId: null,
+        name: category.name,
+        active: true,
+        sortOrder: category.sortOrder ?? index,
+      }),
+    );
+  }
+  const managedCategories = await categoryRepository.find();
+  for (const artistId of ["e2e-assigned-artist", "e2e-unassigned-artist"]) {
+    for (const category of managedCategories) {
+      await dataSource.query(
+        `INSERT INTO "ArtistSpecialty" ("artistId","categoryId") VALUES ($1,$2) ON CONFLICT DO NOTHING`,
+        [artistId, category.id],
+      );
+    }
+    await dataSource.query(
+      `UPDATE "ArtistProfile" SET capacity=30, available=true, "autoAssignEnabled"=false WHERE "artistId"=$1`,
+      [artistId],
+    );
+  }
 
   return { dataSource };
 }
