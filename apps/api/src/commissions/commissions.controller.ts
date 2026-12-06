@@ -2,6 +2,7 @@ import { Body, Controller, Get, Param, Post, Put, Req } from "@nestjs/common";
 import { CommissionsService } from "./commissions.service";
 import {
   CommissionCommandDto,
+  CommissionNegotiationDto,
   CommissionMessageDto,
   CreateCommissionDto,
   SaveCommissionDto,
@@ -27,6 +28,14 @@ export class CommissionsController {
   async listWorkshop(@Req() request: AuthedRequest) {
     return this.commissions.listWorkshop(
       await this.identity.fromRequest(request),
+    );
+  }
+
+  @Get("workshop/:id")
+  async getWorkshop(@Param("id") id: string, @Req() request: AuthedRequest) {
+    return this.commissions.getWorkshopCommission(
+      await this.identity.fromRequest(request),
+      id,
     );
   }
 
@@ -106,6 +115,19 @@ export class CommissionsController {
           ...(body.data ?? {}),
         } as CommissionCommandInput,
       },
+    );
+  }
+
+  @Post(":id/negotiation")
+  async negotiation(
+    @Param("id") id: string,
+    @Body() body: CommissionNegotiationDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.executeNegotiation(
+      await this.identity.fromRequest(request),
+      id,
+      body,
     );
   }
 

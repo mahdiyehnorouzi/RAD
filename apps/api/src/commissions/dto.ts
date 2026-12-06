@@ -15,6 +15,7 @@ import {
   IsDateString,
 } from "class-validator";
 import { COMMISSION_COMMANDS, type CommissionCommandInput } from "@rad/types";
+import type { CommissionNegotiationCommand } from "@rad/types";
 import type {
   LocaleCopy,
   MakingBrief,
@@ -198,6 +199,18 @@ export class CommissionCommandDto {
   @IsOptional()
   @IsObject()
   data?: Record<string, unknown>;
+}
+
+export class CommissionNegotiationDto {
+  @IsUUID("4")
+  operationId!: string;
+
+  @IsInt()
+  @Min(0)
+  expectedRevision!: number;
+
+  @IsObject()
+  command!: CommissionNegotiationCommand;
 }
 
 export class SubmitCommissionPaymentEvidenceDto {

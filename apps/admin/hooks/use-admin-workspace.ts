@@ -5,6 +5,7 @@ import type {
   AdminCategory,
   AuthUser,
   CommissionCommandResult,
+  CommissionNegotiationCommand,
 } from "@rad/types";
 import { api } from "../lib/api";
 import {
@@ -902,6 +903,26 @@ export function useAdminWorkspace() {
           },
         );
         const saved = await api<AdminCommission>(`/admin/commissions/${id}`);
+        setCommissions((items) => mergeFreshCommission(items, saved));
+        return saved;
+      },
+      async negotiateCommission(
+        id: string,
+        command: CommissionNegotiationCommand,
+        operationId = crypto.randomUUID(),
+      ) {
+        const commission = commissions.find((item) => item.id === id);
+        if (!commission) throw new Error("سفارش برای مذاکره در دسترس نیست.");
+        await api(`/admin/commissions/${id}/negotiation`, {
+          method: "POST",
+          body: JSON.stringify({
+            operationId,
+            expectedRevision: commission.lifecycle?.revision ?? 0,
+            command,
+          }),
+        });
+        const saved = await api<AdminCommission>(`/admin/commissions/${id}`);
+        bumpWrite("commissions");
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
       },

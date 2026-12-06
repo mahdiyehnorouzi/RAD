@@ -108,9 +108,44 @@ async function shot(
     viewport: document.documentElement.clientWidth,
     document: document.documentElement.scrollWidth,
     direction: document.documentElement.dir,
+    overflowing: Array.from(document.querySelectorAll<HTMLElement>("body *"))
+      .map((element) => ({
+        selector: `${element.tagName.toLowerCase()}${element.className && typeof element.className === "string" ? `.${element.className.trim().replaceAll(/\s+/g, ".")}` : ""}`,
+        left: Math.round(element.getBoundingClientRect().left),
+        right: Math.round(element.getBoundingClientRect().right),
+        width: Math.round(element.getBoundingClientRect().width),
+      }))
+      .filter(
+        (element) =>
+          element.left < -2 ||
+          element.right > document.documentElement.clientWidth + 2,
+      )
+      .sort(
+        (a, b) =>
+          Math.max(Math.abs(b.left), Math.abs(b.right - 375)) -
+          Math.max(Math.abs(a.left), Math.abs(a.right - 375)),
+      )
+      .slice(0, 6),
+    roots: ["html", "body", "header", "nav.route-trail", "main", "footer"].map(
+      (selector) => {
+        const element = document.querySelector<HTMLElement>(selector);
+        if (!element) return { selector, missing: true };
+        const rect = element.getBoundingClientRect();
+        return {
+          selector,
+          width: Math.round(rect.width),
+          right: Math.round(rect.right),
+          scrollWidth: element.scrollWidth,
+          minWidth: getComputedStyle(element).minWidth,
+        };
+      },
+    ),
   }));
   expect(metrics.direction).toBe("rtl");
-  expect(metrics.document).toBeLessThanOrEqual(metrics.viewport + 1);
+  expect(
+    metrics.document,
+    JSON.stringify({ overflowing: metrics.overflowing, roots: metrics.roots }),
+  ).toBeLessThanOrEqual(metrics.viewport + 1);
 }
 
 async function createOrderByApi(
@@ -330,6 +365,25 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     for (const width of widths)
       await shot(manager.page, testInfo, "admin-assignment", width);
 
+    // Begin the server-owned review phase before the artist authors the
+    // immutable agreement revisions in the Storefront workshop UI.
+    const assignedDetail = await manager.context.request.get(
+      `${state.apiUrl}/admin/commissions/${commissionId}`,
+    );
+    expect(assignedDetail.status()).toBe(200);
+    const assignedState = await assignedDetail.json();
+    const started = await manager.context.request.post(
+      `${state.apiUrl}/admin/commissions/${commissionId}/commands`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: assignedState.lifecycle.revision,
+          type: "start_review",
+        },
+      },
+    );
+    expect(started.status(), await started.text()).toBe(201);
+
     const assigned = await openAs(browser, "assigned-artist");
     const workshop = await assigned.context.request.get(
       `${state.apiUrl}/commissions/workshop`,
@@ -339,6 +393,20 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
         (item: { id: string }) => item.id === commissionId,
       ),
     ).toBe(true);
+    expect(
+      (
+        await assigned.context.request.get(
+          `${state.apiUrl}/commissions/workshop/${commissionId}`,
+        )
+      ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await manager.context.request.get(
+          `${state.apiUrl}/commissions/workshop/${commissionId}`,
+        )
+      ).status(),
+    ).toBe(200);
     await assigned.page.goto(
       `${state.storefrontUrl}/fa/workshop/${commissionId}`,
       { waitUntil: "domcontentloaded" },
@@ -348,6 +416,193 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
         name: "ماگ آزمایشی برای سفارش اختصاصی",
       }),
     ).toBeVisible();
+    await assigned.page.reload({ waitUntil: "domcontentloaded" });
+    await assigned.page
+      .locator('.negotiation-form textarea[name="specification"]')
+      .first()
+      .fill(
+        JSON.stringify(
+          {
+            category: "ماگ",
+            concept: "ماگ آزمایشی برای سفارش اختصاصی",
+            dimensions: "ارتفاع ۱۰ سانتی‌متر",
+            material: "سفال",
+            colors: ["کرم"],
+            finish: "مات",
+            intendedUse: "نوشیدن چای",
+            quantity: 1,
+            specialRequirements: "دسته راحت",
+            limitations: "بدون طلاکاری",
+          },
+          null,
+          2,
+        ),
+      );
+    await assigned.page
+      .getByRole("button", { name: "ارسال برای بررسی مشتری" })
+      .click();
+    await expect(
+      assigned.page
+        .getByRole("status")
+        .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    ).toBeVisible();
+    for (const width of widths)
+      await shot(
+        assigned.page,
+        testInfo,
+        "artist-specification-submitted",
+        width,
+      );
+
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(customer.page.getByText(/مشخصات نسخه 1/)).toBeVisible();
+    const specificationDecision = customer.page
+      .locator(".negotiation-actions")
+      .first();
+    await specificationDecision
+      .locator('[name="reason"]')
+      .fill("ابعاد دسته کمی بزرگ‌تر شود.");
+    await specificationDecision
+      .getByRole("button", { name: "درخواست اصلاح" })
+      .click();
+    await expect(
+      customer.page
+        .getByRole("status")
+        .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    ).toBeVisible();
+
+    await assigned.page.reload({ waitUntil: "domcontentloaded" });
+    await assigned.page
+      .locator('.negotiation-form textarea[name="specification"]')
+      .first()
+      .fill(
+        JSON.stringify({
+          category: "ماگ",
+          concept: "ماگ آزمایشی برای سفارش اختصاصی",
+          dimensions: "ارتفاع ۱۰ سانتی‌متر، دسته بزرگ‌تر",
+          material: "سفال",
+          colors: ["کرم"],
+          finish: "مات",
+          intendedUse: "نوشیدن چای",
+          quantity: 1,
+          specialRequirements: "دسته راحت",
+          limitations: "بدون طلاکاری",
+        }),
+      );
+    await assigned.page
+      .getByRole("button", { name: "ارسال برای بررسی مشتری" })
+      .click();
+    await expect(assigned.page.getByText(/مشخصات نسخه 2/)).toBeVisible();
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(customer.page.getByText(/مشخصات نسخه 2/)).toBeVisible();
+    await customer.page.getByRole("button", { name: "پذیرش مشخصات" }).click();
+    await expect(
+      customer.page
+        .getByRole("status")
+        .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    ).toBeVisible();
+    for (const width of widths)
+      await shot(
+        customer.page,
+        testInfo,
+        "customer-specification-review",
+        width,
+      );
+
+    await assigned.page.reload({ waitUntil: "domcontentloaded" });
+    const quoteForm = assigned.page.locator(".negotiation-form").last();
+    await quoteForm.locator('[name="artworkAmount"]').fill("2000000");
+    await quoteForm.locator('[name="depositAmount"]').fill("1000000");
+    await quoteForm.locator('[name="shippingAmount"]').fill("100000");
+    await quoteForm.locator('[name="productionDays"]').fill("30");
+    await quoteForm.locator('[name="deliveryWindow"]').fill("چهار هفته");
+    await quoteForm
+      .locator('[name="validUntil"]')
+      .fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16));
+    await quoteForm.getByRole("button", { name: "ارسال پیشنهاد" }).click();
+    await expect(assigned.page.getByText(/پیشنهاد نسخه 1/)).toBeVisible();
+    for (const width of widths)
+      await shot(assigned.page, testInfo, "artist-quote-submitted", width);
+
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(customer.page.getByText(/پیشنهاد نسخه 1/)).toBeVisible();
+    for (const width of widths)
+      await shot(customer.page, testInfo, "customer-quote-review", width);
+    const otherQuoteDecision = await other.context.request.post(
+      `${state.apiUrl}/commissions/${commissionId}/negotiation`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: (
+            await (
+              await customer.context.request.get(
+                `${state.apiUrl}/commissions/${commissionId}`,
+              )
+            ).json()
+          ).lifecycle.revision,
+          command: { type: "decide_quote", revision: 1, decision: "accept" },
+        },
+      },
+    );
+    expect(otherQuoteDecision.status()).toBe(404);
+    const quoteDecision = customer.page.locator(".negotiation-actions").last();
+    await quoteDecision
+      .locator('[name="reason"]')
+      .fill("بازه تحویل به پنج هفته تغییر کند.");
+    await quoteDecision
+      .getByRole("button", { name: "درخواست پیشنهاد تازه" })
+      .click();
+    await expect(
+      customer.page
+        .getByRole("status")
+        .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    ).toBeVisible();
+
+    await assigned.page.reload({ waitUntil: "domcontentloaded" });
+    const revisedQuoteForm = assigned.page.locator(".negotiation-form").last();
+    await revisedQuoteForm.locator('[name="artworkAmount"]').fill("2200000");
+    await revisedQuoteForm.locator('[name="depositAmount"]').fill("1100000");
+    await revisedQuoteForm.locator('[name="shippingAmount"]').fill("100000");
+    await revisedQuoteForm.locator('[name="productionDays"]').fill("35");
+    await revisedQuoteForm.locator('[name="deliveryWindow"]').fill("پنج هفته");
+    await revisedQuoteForm
+      .locator('[name="validUntil"]')
+      .fill(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 16));
+    await revisedQuoteForm
+      .getByRole("button", { name: "ارسال پیشنهاد" })
+      .click();
+    await expect(assigned.page.getByText(/پیشنهاد نسخه 2/)).toBeVisible();
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(customer.page.getByText(/پیشنهاد نسخه 2/)).toBeVisible();
+    await customer.page.getByRole("button", { name: "پذیرش توافق" }).click();
+    await expect(
+      customer.page
+        .getByRole("status")
+        .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    ).toBeVisible();
+    const acceptedAgreementResponse = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}`,
+    );
+    expect(acceptedAgreementResponse.status()).toBe(200);
+    const acceptedAgreement = await acceptedAgreementResponse.json();
+    expect(acceptedAgreement.lifecycle.phase).toBe("deposit");
+    expect(acceptedAgreement.lifecycle.acceptedQuoteRevision).toBe(2);
+    expect(acceptedAgreement.quotes[0].status).toBe("superseded");
+    expect(acceptedAgreement.quotes[1].status).toBe("accepted");
+    expect(acceptedAgreement.quotes[1].balanceAmount).toBe(1_200_000);
+    expect(acceptedAgreement.approvedSnapshot).toBeTruthy();
+    expect(acceptedAgreement.payments).toEqual([]);
+    for (const width of widths)
+      await shot(customer.page, testInfo, "customer-accepted-agreement", width);
+
+    await openAdminCommission(manager.page, state.adminUrl, commissionId!);
+    await expect(
+      manager.page.getByRole("tab", { name: "مشخصات و پیشنهاد" }),
+    ).toBeVisible();
+    await manager.page.getByRole("tab", { name: "مشخصات و پیشنهاد" }).click();
+    await expect(manager.page.getByText(/پیشنهاد نسخه 1/)).toBeVisible();
+    for (const width of widths)
+      await shot(manager.page, testInfo, "admin-negotiation-history", width);
     const artistMessage = await assigned.context.request.post(
       `${state.apiUrl}/commissions/workshop/${commissionId}/messages`,
       {
@@ -364,6 +619,13 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     for (const width of widths)
       await shot(assigned.page, testInfo, "storefront-artist-workshop", width);
     const unassigned = await openAs(browser, "unassigned-artist");
+    expect(
+      (
+        await unassigned.context.request.get(
+          `${state.apiUrl}/commissions/workshop/${commissionId}`,
+        )
+      ).status(),
+    ).toBe(404);
     const noAccess = await unassigned.context.request.get(
       `${state.apiUrl}/commissions/${commissionId}`,
     );

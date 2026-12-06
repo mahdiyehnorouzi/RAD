@@ -17,6 +17,15 @@ export function CommissionsPage() {
       canWrite={workspace.can("commission.write")}
       canAssign={workspace.can("commission.assign")}
       canReviewFinance={workspace.can("commission.finance.review")}
+      onNegotiation={async (id, command, operationId) => {
+        try {
+          await workspace.negotiateCommission(id, command, operationId);
+          announce("نسخه جدید سفارش ذخیره شد.");
+        } catch (error) {
+          announce((error as Error).message);
+          throw error;
+        }
+      }}
       onLoadArtists={workspace.listCommissionArtists}
       onAssignArtist={workspace.assignCommissionArtist}
       onLoadPaymentEvidence={workspace.listCommissionPaymentEvidence}

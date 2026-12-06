@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { CommissionLifecycle } from "@rad/types";
+import type {
+  CommissionLifecycle,
+  CommissionQuoteVersion,
+  CommissionSpecificationVersion,
+} from "@rad/types";
 import type { PolicyAcceptance } from "../policies/type";
 
 export type LocaleCopy = { fa: string; en: string };
@@ -57,6 +61,8 @@ export type MakingCommission = {
   kilnLocked: boolean;
   quote?: unknown;
   approvedSnapshot?: unknown;
+  specifications?: CommissionSpecificationVersion[];
+  quotes?: CommissionQuoteVersion[];
   /** Custom-order rule versions the customer accepted when sending the request. */
   policyAcceptance?: PolicyAcceptance;
   messages: StageMessage[];

@@ -20,6 +20,8 @@ import {
   COMMISSION_UPLOAD_IMAGES,
   createCommission,
   executeCommissionCommand,
+  fetchCommission,
+  fetchWorkshopCommission,
   fetchMyCommissions,
   fetchWorkshopCommissions,
   saveCommission,
@@ -41,6 +43,7 @@ type MakingContextValue = Omit<MakingActions, "submitDesign"> & {
   submitDesign: (
     input: Parameters<MakingActions["submitDesign"]>[0],
   ) => Promise<MakingCommission>;
+  refreshCommission: (id: string) => Promise<void>;
 };
 
 const MakingContext = createContext<MakingContextValue | null>(null);
@@ -245,6 +248,16 @@ function MakingSession({
     [],
   );
 
+  const refreshCommission = useCallback(
+    async (id: string) => {
+      const saved = maker
+        ? await fetchWorkshopCommission(id)
+        : await fetchCommission(id);
+      setCommissions((items) => mergeCommissions(items, [saved]));
+    },
+    [maker],
+  );
+
   const value = useMemo<MakingContextValue>(
     () => ({
       ready,
@@ -259,6 +272,7 @@ function MakingSession({
       },
       addMessage: sendMessage,
       submitDesign,
+      refreshCommission,
     }),
     [
       actions,
@@ -266,6 +280,7 @@ function MakingSession({
       decideArtistCommission,
       maker,
       ready,
+      refreshCommission,
       sendMessage,
       submitDesign,
     ],

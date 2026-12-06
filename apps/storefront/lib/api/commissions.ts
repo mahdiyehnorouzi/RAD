@@ -1,6 +1,7 @@
 import type {
   CommissionCommandInput,
   CommissionCommandResult,
+  CommissionNegotiationCommand,
   PolicyVersions,
 } from "@rad/types";
 import type { MakingBrief, MakingCommission } from "@/components/making/type";
@@ -48,6 +49,10 @@ export async function fetchWorkshopCommissions() {
   });
 }
 
+export async function fetchWorkshopCommission(id: string) {
+  return api<MakingCommission>(`/commissions/workshop/${id}`);
+}
+
 export async function fetchCommission(id: string) {
   return api<MakingCommission>(`/commissions/${id}`);
 }
@@ -70,6 +75,20 @@ export async function executeCommissionCommand(
         Object.entries(input.command).filter(([key]) => key !== "type"),
       ),
     }),
+  });
+}
+
+export async function executeCommissionNegotiation(
+  id: string,
+  input: {
+    operationId: string;
+    expectedRevision: number;
+    command: CommissionNegotiationCommand;
+  },
+) {
+  return api(`/commissions/${id}/negotiation`, {
+    method: "POST",
+    body: JSON.stringify(input),
   });
 }
 
