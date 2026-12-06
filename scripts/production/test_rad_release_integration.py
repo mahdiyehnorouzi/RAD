@@ -137,7 +137,13 @@ class RealPostgresMigrationTests(unittest.TestCase):
         cls.backup_dir = Path(cls.tmp.name) / "backups"
         cls.backup_dir.mkdir(mode=0o700)
         cls.container = f"rad-migrate-it-{os.getpid()}-{int(time.time())}"
+        cls.verify_container = f"{cls.container}-restore"
+        cls.network = f"{cls.container}-net"
         subprocess.run([DOCKER, "rm", "-f", cls.container], capture_output=True)  # best-effort, stale name
+        subprocess.run([DOCKER, "rm", "-f", cls.verify_container], capture_output=True)
+        subprocess.run([DOCKER, "network", "rm", cls.network], capture_output=True)
+        subprocess.run([DOCKER, "network", "create", cls.network],
+                       check=True, capture_output=True, text=True, timeout=15)
         subprocess.run([
             DOCKER, "run", "-d", "--rm", "--name", cls.container,
             "-v", f"{cls.backup_dir}:{cls.backup_dir}",
@@ -148,22 +154,42 @@ class RealPostgresMigrationTests(unittest.TestCase):
         try:
             cls.port = cls._published_port()
             cls._wait_ready()
-            # A separate database in this disposable PostgreSQL 16 container
-            # exercises a real pg_restore target without external services.
-            subprocess.run(
-                [DOCKER, "exec", cls.container, "psql",
-                 "postgresql://postgres:postgres@127.0.0.1:5432/postgres",
-                 "-c", "CREATE DATABASE rad_migrate_restore;"],
-                check=True, capture_output=True, text=True, timeout=15)
+            subprocess.run([DOCKER, "network", "connect", cls.network, cls.container],
+                           check=True, capture_output=True, text=True, timeout=15)
+            subprocess.run([
+                DOCKER, "run", "-d", "--rm", "--name", cls.verify_container,
+                "--network", cls.network, "--network-alias", "rad-migrate-verify",
+                "-e", "POSTGRES_PASSWORD=postgres",
+                "-e", "POSTGRES_DB=rad_restore_verify",
+                "postgres:16-alpine",
+            ], check=True, capture_output=True, text=True, timeout=60)
+            cls._wait_ready_for(cls.verify_container)
             cls.verify_database_url = (
-                "postgresql://postgres:postgres@127.0.0.1:5432/rad_migrate_restore"
+                "postgresql://postgres:postgres@rad-migrate-verify:5432/rad_restore_verify"
             )
             cls._stage_production_artifact()
             cls._create_baseline_schema()
         except Exception:
             subprocess.run([DOCKER, "rm", "-f", cls.container], capture_output=True)
+            subprocess.run([DOCKER, "rm", "-f", cls.verify_container], capture_output=True)
+            subprocess.run([DOCKER, "network", "rm", cls.network], capture_output=True)
             raise
         cls.database_url = f"postgresql://postgres:postgres@127.0.0.1:{cls.port}/rad_migrate_it"
+
+    @classmethod
+    def _wait_ready_for(cls, container, attempts=40):
+        last_error = None
+        for _ in range(attempts):
+            result = subprocess.run(
+                [DOCKER, "exec", container, "psql",
+                 "postgresql://postgres:postgres@127.0.0.1:5432/postgres",
+                 "-tAc", "SELECT 1;"],
+                capture_output=True, text=True, timeout=10)
+            if result.returncode == 0 and result.stdout.strip() == "1":
+                return
+            last_error = result.stderr.strip()
+            time.sleep(0.5)
+        raise RuntimeError(f"Postgres test container did not become ready in time: {last_error}")
 
     @classmethod
     def _stage_production_artifact(cls):
@@ -275,6 +301,8 @@ class RealPostgresMigrationTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         subprocess.run([DOCKER, "rm", "-f", cls.container], capture_output=True)
+        subprocess.run([DOCKER, "rm", "-f", cls.verify_container], capture_output=True)
+        subprocess.run([DOCKER, "network", "rm", cls.network], capture_output=True)
         cls.tmp.cleanup()
 
     def setUp(self):
