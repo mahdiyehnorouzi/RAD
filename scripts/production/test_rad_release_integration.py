@@ -213,6 +213,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
              '  id text PRIMARY KEY,'
              '  name text NOT NULL,'
              '  email text NOT NULL UNIQUE,'
+             '  role text NOT NULL DEFAULT \'customer\', '
              '  "passwordHash" text NOT NULL'
              ');'
              """INSERT INTO "User" (id, name, email, "passwordHash") VALUES
