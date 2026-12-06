@@ -1,0 +1,781 @@
+import { createHmac } from "node:crypto";
+import { mkdirSync } from "node:fs";
+import path from "node:path";
+import { Client } from "pg";
+import sharp from "sharp";
+import {
+  expect,
+  test,
+  type Browser,
+  type Page,
+  type TestInfo,
+} from "@playwright/test";
+import { readRuntimeState } from "../support/state";
+
+const widths = [375, 390, 768, 1024, 1280, 1440];
+async function tinyPng(color: { r: number; g: number; b: number }) {
+  const image = await sharp({
+    create: { width: 1, height: 1, channels: 3, background: color },
+  })
+    .png()
+    .toBuffer();
+  return `data:image/png;base64,${image.toString("base64")}`;
+}
+
+type TestRole =
+  | "customer"
+  | "other-customer"
+  | "assigned-artist"
+  | "unassigned-artist"
+  | "manager"
+  | "editor"
+  | "viewer"
+  | "finance";
+
+const identities: Record<
+  TestRole,
+  { id: string; role: string; adminRole?: string }
+> = {
+  customer: { id: "e2e-customer", role: "customer" },
+  "other-customer": { id: "e2e-other-customer", role: "customer" },
+  "assigned-artist": { id: "e2e-assigned-artist", role: "artist" },
+  "unassigned-artist": { id: "e2e-unassigned-artist", role: "artist" },
+  manager: { id: "e2e-manager", role: "admin", adminRole: "manager" },
+  editor: { id: "e2e-editor", role: "admin", adminRole: "editor" },
+  viewer: { id: "e2e-viewer", role: "admin", adminRole: "viewer" },
+  finance: { id: "e2e-finance", role: "admin", adminRole: "finance" },
+};
+
+function b64url(value: string) {
+  return Buffer.from(value).toString("base64url");
+}
+
+function sessionToken(role: TestRole) {
+  const { id, role: accountRole, adminRole } = identities[role];
+  const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const now = Math.floor(Date.now() / 1000);
+  const payload = b64url(
+    JSON.stringify({
+      sub: id,
+      role: accountRole,
+      adminRole: adminRole ?? null,
+      iat: now,
+      exp: now + 60 * 60,
+    }),
+  );
+  const body = `${header}.${payload}`;
+  const signature = createHmac("sha256", readRuntimeState().jwtSecret)
+    .update(body)
+    .digest("base64url");
+  return `${body}.${signature}`;
+}
+
+async function openAs(browser: Browser, role: TestRole, viewport = 1280) {
+  const state = readRuntimeState();
+  const context = await browser.newContext({
+    viewport: { width: viewport, height: 900 },
+    reducedMotion: "reduce",
+  });
+  await context.addCookies(
+    [state.apiUrl, state.storefrontUrl, state.adminUrl].map((url) => ({
+      name: "rad.auth",
+      value: sessionToken(role),
+      url,
+      httpOnly: true,
+      sameSite: "Lax",
+    })),
+  );
+  return { context, page: await context.newPage(), state };
+}
+
+async function shot(
+  page: Page,
+  testInfo: TestInfo,
+  label: string,
+  width: number,
+) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.waitForTimeout(150);
+  const dir = testInfo.outputPath("commission-screenshots");
+  mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${label}-${width}.png`);
+  await page.screenshot({ path: file, fullPage: true });
+  await testInfo.attach(`${label}-${width}px`, {
+    path: file,
+    contentType: "image/png",
+  });
+  const metrics = await page.evaluate(() => ({
+    viewport: document.documentElement.clientWidth,
+    document: document.documentElement.scrollWidth,
+    direction: document.documentElement.dir,
+  }));
+  expect(metrics.direction).toBe("rtl");
+  expect(metrics.document).toBeLessThanOrEqual(metrics.viewport + 1);
+}
+
+async function createOrderByApi(
+  context: Awaited<ReturnType<typeof openAs>>["context"],
+  apiUrl: string,
+  concept: string,
+) {
+  const response = await context.request.post(`${apiUrl}/commissions`, {
+    data: {
+      customerName: "E2E Customer",
+      title: { fa: concept, en: concept },
+      brief: {
+        concept,
+        dimensions: "یک اندازه آزمایشی",
+        material: "سفال",
+        intendedUse: "آزمایش محلی",
+        budget: "آزمایشی",
+        permission: "پیشنهاد تغییر مجاز است",
+        category: "ظروف",
+      },
+      acceptedPolicies: {
+        custom: "2026-11-09",
+        terms: "2026-11-09",
+        privacy: "2026-09-27",
+      },
+    },
+  });
+  expect(response.status(), await response.text()).toBe(201);
+  return response.json() as Promise<{
+    id: string;
+    lifecycle: { revision: number };
+  }>;
+}
+
+async function prepareReceiptQuote(databaseUrl: string, id: string) {
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const row = await client.query<{
+      lifecycle: Record<string, unknown>;
+      payload: Record<string, unknown>;
+    }>('SELECT lifecycle, payload FROM "Commission" WHERE id = $1', [id]);
+    const current = row.rows[0];
+    if (!current) throw new Error(`E2E commission ${id} is missing`);
+    const lifecycle = {
+      ...current.lifecycle,
+      phase: "deposit",
+      specificationRevision: 1,
+      acceptedSpecificationRevision: 1,
+      quoteRevision: 1,
+      acceptedQuoteRevision: 1,
+      depositStatus: "pending",
+      balanceStatus: "pending",
+      blocked: false,
+      reconciliation: [],
+      revision: 1,
+    };
+    const payload = {
+      ...current.payload,
+      stage: "approval_deposit",
+      nextActor: "customer",
+      approvedSnapshot: {
+        approvedAt: Date.now(),
+        quote: { priceToman: 10000, depositToman: 4000 },
+      },
+    };
+    await client.query("BEGIN");
+    await client.query("SET LOCAL rad.commission_lifecycle_writer = 'v1'");
+    await client.query(
+      'UPDATE "Commission" SET lifecycle = $2::jsonb, payload = $3::jsonb WHERE id = $1',
+      [id, JSON.stringify(lifecycle), JSON.stringify(payload)],
+    );
+    await client.query("COMMIT");
+  } finally {
+    await client.end();
+  }
+}
+
+async function submitReceipt(
+  context: Awaited<ReturnType<typeof openAs>>["context"],
+  apiUrl: string,
+  id: string,
+  operationId: string,
+) {
+  const color = {
+    r: Number.parseInt(operationId.replaceAll("-", "").slice(0, 2), 16),
+    g: Number.parseInt(operationId.replaceAll("-", "").slice(2, 4), 16),
+    b: Number.parseInt(operationId.replaceAll("-", "").slice(4, 6), 16),
+  };
+  return context.request.post(`${apiUrl}/commissions/${id}/payment-evidence`, {
+    data: {
+      operationId,
+      expectedRevision: 1,
+      kind: "deposit",
+      receiptImage: await tinyPng(color),
+    },
+  });
+}
+
+async function openAdminCommission(page: Page, adminUrl: string, id: string) {
+  await page.goto(
+    `${adminUrl}/commissions#commissions/${encodeURIComponent(id)}`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
+  await expect(
+    page.getByRole("heading", { name: "سفارش اختصاصی" }).last(),
+  ).toBeVisible();
+  await expect(page.locator(".commission-detail")).toBeVisible();
+}
+
+test.describe("@commission targeted Storefront and Admin browser QA", () => {
+  test("customer registration, ownership, assignment, artist access, and persistent messages", async ({
+    browser,
+  }, testInfo) => {
+    const state = readRuntimeState();
+    const customer = await openAs(browser, "customer", 390);
+    const errors: string[] = [];
+    customer.page.on("pageerror", (error) => errors.push(error.message));
+    const sessionReady = customer.page.waitForResponse(
+      (response) =>
+        response.url().includes("/backend/session") && response.ok(),
+    );
+    await customer.page.goto(`${state.storefrontUrl}/fa/studio/start`, {
+      waitUntil: "domcontentloaded",
+    });
+    const session = await sessionReady;
+    expect((await session.json()).user.id).toBe("e2e-customer");
+    const idea = customer.page.getByPlaceholder("ایده‌ات رو بنویس…");
+    await expect(idea).toBeVisible();
+    await idea.fill("ماگ آزمایشی برای سفارش اختصاصی");
+    await expect(idea).toHaveValue("ماگ آزمایشی برای سفارش اختصاصی");
+    await customer.page
+      .getByRole("button", { name: "بریم برای انتخاب‌ها" })
+      .click();
+    await customer.page
+      .getByRole("button", { name: "ماگ" })
+      .click({ force: true });
+    await expect(
+      customer.page.getByRole("heading", { name: "چه رنگی مد نظرته؟" }),
+    ).toBeVisible();
+    await customer.page
+      .locator('section[data-open="true"] button')
+      .first()
+      .click({ force: true });
+    await customer.page.getByRole("button", { name: "ادامه" }).click();
+    await customer.page.getByRole("radio").first().click({ force: true });
+    await customer.page.getByRole("checkbox").check({ force: true });
+    await customer.page
+      .getByRole("button", { name: "ثبت درخواست ساخت" })
+      .click();
+    const followLink = customer.page.getByRole("link", {
+      name: "دیدن وضعیت سفارش",
+    });
+    await expect(followLink).toBeVisible();
+    const followHref = await followLink.getAttribute("href");
+    const commissionId = followHref?.match(/\/making\/([^/?#]+)/)?.[1];
+    expect(commissionId).toBeTruthy();
+    await followLink.click();
+    await expect(customer.page).toHaveURL(/\/making\//);
+
+    const persisted = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}`,
+    );
+    expect(persisted.status()).toBe(200);
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      customer.page.getByText("ماگ آزمایشی برای سفارش اختصاصی").first(),
+    ).toBeVisible();
+    for (const width of widths)
+      await shot(customer.page, testInfo, "customer-commission-detail", width);
+
+    const other = await openAs(browser, "other-customer");
+    const stolen = await other.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}`,
+    );
+    expect(stolen.status()).toBe(404);
+    await other.page.goto(`${state.storefrontUrl}/fa/making/${commissionId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(
+      other.page.getByText(/پیدا نشد|یافت نشد|سفارشی وجود ندارد/),
+    ).toBeVisible();
+
+    const manager = await openAs(browser, "manager");
+    await openAdminCommission(manager.page, state.adminUrl, commissionId!);
+    await manager.page.getByRole("tab", { name: "مسئول سفارش" }).click();
+    await expect(manager.page.getByText("تعیین‌نشده")).toBeVisible();
+    await manager.page
+      .locator("#commission-artist")
+      .selectOption("e2e-assigned-artist");
+    await manager.page.getByRole("button", { name: "تخصیص هنرمند" }).click();
+    await expect(
+      manager.page.getByText("مسئول سفارش با موفقیت به‌روز شد."),
+    ).toBeVisible();
+    await expect(
+      manager.page.locator(
+        '.commission-operations[aria-label="تخصیص هنرمند"] strong',
+      ),
+    ).toHaveText("Assigned E2E Artist");
+    for (const width of widths)
+      await shot(manager.page, testInfo, "admin-assignment", width);
+
+    const assigned = await openAs(browser, "assigned-artist");
+    const workshop = await assigned.context.request.get(
+      `${state.apiUrl}/commissions/workshop`,
+    );
+    expect(
+      (await workshop.json()).some(
+        (item: { id: string }) => item.id === commissionId,
+      ),
+    ).toBe(true);
+    await assigned.page.goto(
+      `${state.storefrontUrl}/fa/workshop/${commissionId}`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(
+      assigned.page.getByRole("heading", {
+        name: "ماگ آزمایشی برای سفارش اختصاصی",
+      }),
+    ).toBeVisible();
+    const artistMessage = await assigned.context.request.post(
+      `${state.apiUrl}/commissions/workshop/${commissionId}/messages`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          body: {
+            fa: "پیام هنرمند از کارگاه آزمایشی",
+            en: "Artist message from isolated workshop QA",
+          },
+        },
+      },
+    );
+    expect(artistMessage.status()).toBe(201);
+    for (const width of widths)
+      await shot(assigned.page, testInfo, "storefront-artist-workshop", width);
+    const unassigned = await openAs(browser, "unassigned-artist");
+    const noAccess = await unassigned.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}`,
+    );
+    expect(noAccess.status()).toBe(404);
+    const workshopRows = await unassigned.context.request.get(
+      `${state.apiUrl}/commissions/workshop`,
+    );
+    expect(
+      (await workshopRows.json()).some(
+        (item: { id: string }) => item.id === commissionId,
+      ),
+    ).toBe(false);
+
+    await manager.page.getByRole("tab", { name: "پیام‌ها" }).click();
+    await manager.page
+      .locator("#studio-message")
+      .fill("پیام مدیر از مرورگر آزمایشی");
+    await manager.page.getByRole("button", { name: "ارسال پیام" }).click();
+    await expect(
+      manager.page.getByText("پیام مدیر از مرورگر آزمایشی"),
+    ).toBeVisible();
+    for (const width of widths)
+      await shot(manager.page, testInfo, "admin-commission-messages", width);
+    await manager.page.reload({ waitUntil: "domcontentloaded" });
+    await manager.page.getByRole("tab", { name: "پیام‌ها" }).click();
+    await expect(
+      manager.page.getByText("پیام مدیر از مرورگر آزمایشی"),
+    ).toBeVisible();
+
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),
+    ).toBeVisible();
+    await expect(
+      customer.page.getByText("پیام مدیر از مرورگر آزمایشی"),
+    ).toBeVisible();
+    const customerComposer = customer.page.locator("#stage-message");
+    await customerComposer.fill("پاسخ مشتری از مرورگر آزمایشی");
+    await customer.page
+      .getByRole("button", { name: "چسباندن به این مرحله" })
+      .click();
+    await expect(
+      customer.page.getByText("پاسخ مشتری از مرورگر آزمایشی"),
+    ).toBeVisible();
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),
+    ).toBeVisible();
+    await expect(
+      customer.page.getByText("پاسخ مشتری از مرورگر آزمایشی"),
+    ).toBeVisible();
+    expect(errors).toEqual([]);
+
+    await Promise.all([
+      customer.context.close(),
+      other.context.close(),
+      manager.context.close(),
+      assigned.context.close(),
+      unassigned.context.close(),
+    ]);
+  });
+
+  test("legacy assignment preserves reconciliation holds and unauthorized roles cannot assign", async ({
+    browser,
+  }, testInfo) => {
+    const state = readRuntimeState();
+    const id = `E2E-LEGACY-${Date.now()}`;
+    const client = new Client({ connectionString: state.databaseUrl });
+    await client.connect();
+    try {
+      await client.query(
+        'INSERT INTO "Commission" (id, "ownerKey", payload, lifecycle) VALUES ($1, $2, $3::jsonb, NULL)',
+        [
+          id,
+          "user:e2e-customer",
+          JSON.stringify({
+            id,
+            title: { fa: "سفارش قدیمی آزمایشی", en: "Legacy E2E order" },
+            customerName: "E2E Customer",
+            artistName: "در انتظار تخصیص",
+            brief: {
+              concept: "سفارش قدیمی آزمایشی",
+              dimensions: "",
+              material: "سفال",
+              intendedUse: "",
+              budget: "",
+              permission: "",
+              category: "ظروف",
+            },
+            stage: "complete",
+            nextActor: "none",
+            estimatedCompletion: Date.now(),
+            createdAt: Date.now(),
+            updatedAt: Date.now(),
+            kilnLocked: false,
+            messages: [],
+            changeRequests: [],
+            updates: [],
+            payments: [{ status: "paid", amount: 5000 }],
+            audit: [],
+            internalNotes: [],
+          }),
+        ],
+      );
+    } finally {
+      await client.end();
+    }
+    const manager = await openAs(browser, "manager");
+    await openAdminCommission(manager.page, state.adminUrl, id);
+    await manager.page.getByRole("tab", { name: "مسئول سفارش" }).click();
+    await manager.page
+      .locator("#commission-artist")
+      .selectOption("e2e-assigned-artist");
+    await manager.page.getByRole("button", { name: "تخصیص هنرمند" }).click();
+    await expect(
+      manager.page.getByText("این سفارش برای تطبیق داده‌های قدیمی"),
+    ).toBeVisible();
+    const saved = await manager.context.request.get(
+      `${state.apiUrl}/admin/commissions/${id}`,
+    );
+    expect(saved.status()).toBe(200);
+    const savedBody = await saved.text();
+    const commission = JSON.parse(savedBody) as {
+      lifecycle: {
+        assignedArtistId: string | null;
+        blocked: boolean;
+        reconciliation: string[];
+        revision: number;
+      };
+      payload: { payments: Array<{ status: string }> };
+    };
+    expect(
+      commission.lifecycle.assignedArtistId,
+      `admin detail response: ${savedBody}`,
+    ).toBe("e2e-assigned-artist");
+    expect(commission.lifecycle.blocked).toBe(true);
+    expect(commission.lifecycle.reconciliation).toContain(
+      "legacy_payments_require_reconciliation",
+    );
+    expect(commission.payload.payments[0].status).toBe("paid");
+    for (const width of widths)
+      await shot(manager.page, testInfo, "admin-legacy-assignment-hold", width);
+
+    for (const role of ["editor", "viewer", "finance"] as const) {
+      const actor = await openAs(browser, role);
+      const action = await actor.context.request.post(
+        `${state.apiUrl}/admin/commissions/${id}/commands`,
+        {
+          data: {
+            operationId: crypto.randomUUID(),
+            expectedRevision: commission.lifecycle.revision,
+            type: "assign",
+            data: { artistId: "e2e-unassigned-artist" },
+          },
+        },
+      );
+      expect([401, 403]).toContain(action.status());
+      const artists = await actor.context.request.get(
+        `${state.apiUrl}/admin/commission-artists`,
+      );
+      expect(artists.status()).toBe(403);
+      if (role !== "finance") {
+        await actor.page.goto(`${state.adminUrl}/commissions`, {
+          waitUntil: "domcontentloaded",
+        });
+        await expect(
+          actor.page.getByRole("link", { name: "سفارش اختصاصی" }),
+        ).toHaveCount(0);
+        await shot(
+          actor.page,
+          testInfo,
+          `admin-${role}-commission-hidden`,
+          375,
+        );
+      }
+      await actor.context.close();
+    }
+    await manager.context.close();
+  });
+
+  test("finance receipt approval/rejection UI and direct API authorization and replay checks", async ({
+    browser,
+  }, testInfo) => {
+    const state = readRuntimeState();
+    const customer = await openAs(browser, "customer");
+    const approved = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "رسید قابل تأیید E2E",
+    );
+    const rejected = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "رسید قابل رد E2E",
+    );
+    await prepareReceiptQuote(state.databaseUrl, approved.id);
+    await prepareReceiptQuote(state.databaseUrl, rejected.id);
+
+    const forged = await customer.context.request.post(
+      `${state.apiUrl}/commissions/${approved.id}/payment-evidence`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: 1,
+          kind: "deposit",
+          amountToman: 1,
+          receiptImage: await tinyPng({ r: 130, g: 90, b: 60 }),
+        },
+      },
+    );
+    expect(forged.status()).toBe(400);
+    const receiptA = await submitReceipt(
+      customer.context,
+      state.apiUrl,
+      approved.id,
+      crypto.randomUUID(),
+    );
+    const receiptB = await submitReceipt(
+      customer.context,
+      state.apiUrl,
+      rejected.id,
+      crypto.randomUUID(),
+    );
+    expect(receiptA.status()).toBe(201);
+    expect(receiptB.status(), await receiptB.text()).toBe(201);
+    const evidenceA = await receiptA.json();
+    const evidenceB = await receiptB.json();
+
+    const manager = await openAs(browser, "manager");
+    for (const id of [approved.id, rejected.id]) {
+      const list = await manager.context.request.get(
+        `${state.apiUrl}/admin/commissions/${id}/payment-evidence`,
+      );
+      expect(list.status()).toBe(403);
+    }
+    const managerReview = await manager.context.request.post(
+      `${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence/${evidenceA.id}/review`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: 2,
+          decision: "approve",
+        },
+      },
+    );
+    expect(managerReview.status()).toBe(403);
+    const customerReview = await customer.context.request.get(
+      `${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence`,
+    );
+    expect([401, 403]).toContain(customerReview.status());
+
+    const finance = await openAs(browser, "finance");
+    const financeAssign = await finance.context.request.post(
+      `${state.apiUrl}/admin/commissions/${approved.id}/commands`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: 2,
+          type: "assign",
+          data: { artistId: "e2e-assigned-artist" },
+        },
+      },
+    );
+    expect(financeAssign.status()).toBe(403);
+    const crossCommission = await finance.context.request.post(
+      `${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence/${evidenceB.id}/review`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: 2,
+          decision: "approve",
+        },
+      },
+    );
+    expect(crossCommission.status()).toBe(404);
+    const stale = await finance.context.request.post(
+      `${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence/${evidenceA.id}/review`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: 0,
+          decision: "approve",
+        },
+      },
+    );
+    expect(stale.status()).toBe(409);
+
+    await openAdminCommission(finance.page, state.adminUrl, approved.id);
+    await expect(
+      finance.page.getByRole("tab", { name: "مسئول سفارش" }),
+    ).toHaveCount(0);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    await expect(finance.page.getByText("در انتظار بررسی")).toBeVisible();
+    await expect(finance.page.getByText("۴٬۰۰۰ تومان")).toBeVisible();
+    for (const width of widths)
+      await shot(finance.page, testInfo, "admin-finance-receipt-review", width);
+
+    for (const width of widths) {
+      await finance.page.setViewportSize({ width, height: 900 });
+      await finance.page.getByRole("button", { name: "تأیید رسید" }).click();
+      await expect(
+        finance.page.getByRole("dialog", { name: "تأیید رسید؟" }),
+      ).toBeVisible();
+      await shot(
+        finance.page,
+        testInfo,
+        "admin-finance-approval-confirmation",
+        width,
+      );
+      await finance.page.getByRole("button", { name: "انصراف" }).click();
+    }
+    await finance.page.getByRole("button", { name: "تأیید رسید" }).click();
+    await finance.page.getByRole("button", { name: "تأیید پرداخت" }).click();
+    await expect(finance.page.getByText("رسید تأیید شد.")).toBeVisible();
+    await expect(finance.page.getByText("تأییدشده")).toBeVisible();
+    const verifiedRows = await customer.context.request
+      .get(`${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence`)
+      .catch(() => null);
+    expect(verifiedRows?.status()).toBe(403);
+    const approvedCommission = await finance.context.request.get(
+      `${state.apiUrl}/admin/commissions/${approved.id}`,
+    );
+    expect((await approvedCommission.json()).lifecycle.depositStatus).toBe(
+      "verified",
+    );
+    for (const width of widths)
+      await shot(
+        finance.page,
+        testInfo,
+        "admin-finance-approved-receipt",
+        width,
+      );
+
+    await openAdminCommission(finance.page, state.adminUrl, rejected.id);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    await expect(
+      finance.page.getByRole("button", { name: "رد رسید" }),
+    ).toBeDisabled();
+    await finance.page
+      .locator(`#receipt-reason-${evidenceB.id}`)
+      .fill("تصویر رسید خوانا نیست.");
+    for (const width of widths) {
+      await finance.page.setViewportSize({ width, height: 900 });
+      await finance.page.getByRole("button", { name: "رد رسید" }).click();
+      await expect(
+        finance.page.getByRole("dialog", { name: "رد رسید؟" }),
+      ).toBeVisible();
+      await shot(
+        finance.page,
+        testInfo,
+        "admin-finance-rejection-confirmation",
+        width,
+      );
+      await finance.page.getByRole("button", { name: "انصراف" }).click();
+    }
+    await finance.page.getByRole("button", { name: "رد رسید" }).click();
+    await finance.page.getByRole("button", { name: "ثبت رد رسید" }).click();
+    await expect(
+      finance.page.getByText("رسید با ثبت دلیل رد شد."),
+    ).toBeVisible();
+    await expect(finance.page.getByText("ردشده")).toBeVisible();
+    await expect(
+      finance.page.getByText("دلیل رد: تصویر رسید خوانا نیست."),
+    ).toBeVisible();
+    const rejectedRows = await finance.context.request.get(
+      `${state.apiUrl}/admin/commissions/${rejected.id}/payment-evidence`,
+    );
+    const rejectedEvidence = (await rejectedRows.json())[0];
+    expect(rejectedEvidence.status).toBe("rejected");
+    expect(rejectedEvidence.rejectionReason.fa).toBe("تصویر رسید خوانا نیست.");
+    expect(rejectedEvidence.audit.at(-1).action).toBe("receipt_rejected");
+    expect(rejectedEvidence.reviewedBy).toBe("user:e2e-finance");
+    for (const width of widths)
+      await shot(
+        finance.page,
+        testInfo,
+        "admin-finance-rejected-receipt",
+        width,
+      );
+
+    const duplicateReview = await finance.context.request.post(
+      `${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence/${evidenceA.id}/review`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: 2,
+          decision: "approve",
+        },
+      },
+    );
+    expect(duplicateReview.status()).toBe(409);
+
+    for (const role of ["editor", "viewer"] as const) {
+      const staff = await openAs(browser, role);
+      const read = await staff.context.request.get(
+        `${state.apiUrl}/admin/commissions/${approved.id}`,
+      );
+      expect(read.status()).toBe(403);
+      const review = await staff.context.request.post(
+        `${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence/${evidenceA.id}/review`,
+        {
+          data: {
+            operationId: crypto.randomUUID(),
+            expectedRevision: 2,
+            decision: "approve",
+          },
+        },
+      );
+      expect(review.status()).toBe(403);
+      await staff.page.goto(`${state.adminUrl}/commissions`, {
+        waitUntil: "domcontentloaded",
+      });
+      await expect(
+        staff.page.getByRole("link", { name: "سفارش اختصاصی" }),
+      ).toHaveCount(0);
+      await shot(
+        staff.page,
+        testInfo,
+        `admin-${role}-protected-commission-controls`,
+        375,
+      );
+      await staff.context.close();
+    }
+    await Promise.all([
+      customer.context.close(),
+      manager.context.close(),
+      finance.context.close(),
+    ]);
+  });
+});

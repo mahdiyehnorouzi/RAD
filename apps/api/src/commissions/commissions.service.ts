@@ -301,6 +301,15 @@ export class CommissionsService {
     return rows.map((row) => this.toAdmin(row));
   }
 
+  async listAssignableArtists(actor: Actor) {
+    this.requireAdminPermission(actor, "commission.assign");
+    return this.commissions.manager.getRepository(User).find({
+      select: { id: true, name: true },
+      where: { role: "artist", status: "active" },
+      order: { name: "ASC" },
+    });
+  }
+
   async getAdmin(actor: Actor, id: string) {
     this.requireAdminPermission(actor, "commission.read");
     const row = await this.commissions.findOne({ where: { id } });

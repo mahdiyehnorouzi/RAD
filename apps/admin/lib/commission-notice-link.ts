@@ -9,7 +9,13 @@ export type CommissionHashFocus = {
 };
 
 export type CommissionDetailTab =
-  "summary" | "files" | "messages" | "history" | "decision";
+  | "summary"
+  | "files"
+  | "messages"
+  | "history"
+  | "decision"
+  | "assignment"
+  | "payments";
 
 /** Last public message, if the customer wrote it. Order notices have none. */
 export function latestCustomerMessage(commission: {

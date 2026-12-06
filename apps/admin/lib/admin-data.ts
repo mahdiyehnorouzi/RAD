@@ -315,6 +315,33 @@ export interface AdminCommission {
   payload: unknown;
 }
 
+export interface AdminCommissionArtist {
+  id: string;
+  name: string;
+}
+
+export interface AdminCommissionPaymentEvidence {
+  id: string;
+  commissionId: string;
+  kind: "deposit" | "balance";
+  amountToman: number;
+  quoteRevision: number;
+  status: "pending_review" | "verified" | "rejected";
+  submittedAt: string | number;
+  submittedBy: string;
+  receiptImage: string;
+  reviewedBy: string | null;
+  reviewedAt: string | number | null;
+  rejectionReason: { fa: string; en: string } | null;
+  audit: Array<{
+    action: string;
+    actorKey: string;
+    at: string;
+    operationId: string;
+    reason?: { fa: string; en: string };
+  }>;
+}
+
 export const commissionStageOrder: AdminCommissionStage[] = [
   "design_submitted",
   "feasibility",

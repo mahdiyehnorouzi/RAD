@@ -313,7 +313,9 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </aside>
         <main className="admin-main">
           <header className="admin-topbar">
-            <h1>{navItems.find((item) => item.id === section)?.label}</h1>
+            {/* Keep the server and first client paint identical while the
+                pathname-driven section is resolving. */}
+            <h1>دفتر کوره</h1>
           </header>
           <p className="admin-loading" role="status">
             در حال بارگذاری…

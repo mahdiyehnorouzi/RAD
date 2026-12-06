@@ -14,7 +14,13 @@ export function CommissionsPage() {
       }
       loadError={workspace.loadErrors.has("commissions")}
       onRetry={() => workspace.retryResource("commissions")}
-      canWrite={workspace.can("order.write")}
+      canWrite={workspace.can("commission.write")}
+      canAssign={workspace.can("commission.assign")}
+      canReviewFinance={workspace.can("commission.finance.review")}
+      onLoadArtists={workspace.listCommissionArtists}
+      onAssignArtist={workspace.assignCommissionArtist}
+      onLoadPaymentEvidence={workspace.listCommissionPaymentEvidence}
+      onReviewPaymentEvidence={workspace.reviewCommissionPaymentEvidence}
       onBeginReview={async (id) => {
         try {
           await workspace.beginCommissionReview(id);

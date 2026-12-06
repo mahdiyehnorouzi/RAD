@@ -36,12 +36,14 @@ const E2E_DIR = path.join(process.cwd(), "e2e");
 const REPO_ROOT = process.cwd();
 const API_DIR = path.join(REPO_ROOT, "apps", "api");
 const STOREFRONT_DIR = path.join(REPO_ROOT, "apps", "storefront");
+const ADMIN_DIR = path.join(REPO_ROOT, "apps", "admin");
 
 let pg: EmbeddedPostgres | undefined;
 let pgDataDir = "";
 let gateway: MockZarinpalGateway | undefined;
 let apiProcess: ChildProcess | undefined;
 let storefrontProcess: ChildProcess | undefined;
+let adminProcess: ChildProcess | undefined;
 
 function failClosedPreflightCheck() {
   if (process.env.NODE_ENV === "production") {
@@ -180,6 +182,7 @@ export default async function globalSetup() {
   //    points at THIS run's storefront, not the orders.service.ts fallback
   //    of http://localhost:3000, which nothing is listening on here.
   const apiPort = await freePort();
+  const jwtSecret = "rad-e2e-isolated-signing-secret";
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const storefrontPort = await freePort();
   const storefrontUrl = `http://127.0.0.1:${storefrontPort}`;
@@ -201,6 +204,7 @@ export default async function globalSetup() {
       PORT: String(apiPort),
       HOST: "127.0.0.1",
       DATABASE_URL: databaseUrl,
+      JWT_SECRET: jwtSecret,
       TYPEORM_SYNCHRONIZE: "false",
       PAYMENT_MODE: "gateway",
       ZARINPAL_SANDBOX: "true",
@@ -227,12 +231,36 @@ export default async function globalSetup() {
   );
   await waitForHttp(storefrontUrl, 120_000, "storefront");
 
+  // 6. The real Admin app, connected through its same-origin API proxy.
+  const adminPort = await freePort();
+  const adminUrl = `http://127.0.0.1:${adminPort}`;
+  adminProcess = spawnLogged(
+    "npx",
+    ["next", "dev", "-H", "127.0.0.1", "-p", String(adminPort)],
+    {
+      cwd: ADMIN_DIR,
+      label: "admin",
+      env: {
+        ...process.env,
+        NODE_ENV: "development",
+        API_URL: apiUrl,
+      },
+    },
+  );
+  await waitForHttp(`${adminUrl}/api/health`, 120_000, "admin");
+
   writeRuntimeState({
     apiUrl,
     storefrontUrl,
+    adminUrl,
     gatewayUrl: gateway.baseUrl,
     databaseUrl,
-    pids: { api: apiProcess.pid ?? 0, storefront: storefrontProcess.pid ?? 0 },
+    jwtSecret,
+    pids: {
+      api: apiProcess.pid ?? 0,
+      storefront: storefrontProcess.pid ?? 0,
+      admin: adminProcess.pid ?? 0,
+    },
     pgDataDir,
   });
 
@@ -242,6 +270,7 @@ export default async function globalSetup() {
   // value) once after every test has finished, in this SAME process — so
   // it closes over the exact pg/gateway/process handles started above.
   return async function globalTeardown() {
+    adminProcess?.kill("SIGTERM");
     storefrontProcess?.kill("SIGTERM");
     apiProcess?.kill("SIGTERM");
     await gateway?.stop();

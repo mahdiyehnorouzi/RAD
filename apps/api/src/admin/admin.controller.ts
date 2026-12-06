@@ -399,6 +399,13 @@ export class AdminController {
     return this.commissions.listAll(await this.identity.fromRequest(request));
   }
 
+  @Get("commission-artists")
+  async listCommissionArtists(@Req() request: AuthedRequest) {
+    return this.commissions.listAssignableArtists(
+      await this.identity.fromRequest(request),
+    );
+  }
+
   @Post("commissions/:id/commands")
   async commissionCommand(
     @Param("id") id: string,

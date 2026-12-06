@@ -3343,6 +3343,97 @@ button.commission-detail-close {
   border-bottom-color: var(--mineral);
   font-weight: var(--font-weight-medium);
 }
+.commission-operations {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--canvas) 54%, white);
+}
+.commission-operations h4,
+.commission-operations p {
+  margin: 0;
+}
+.commission-operation-form,
+.commission-receipt-actions {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.commission-operation-form select,
+.commission-receipt-actions textarea {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fffaf2;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  padding: 9px 12px;
+}
+.commission-receipt-actions textarea {
+  resize: vertical;
+}
+.commission-operation-success {
+  color: var(--success);
+  font-weight: var(--font-weight-medium);
+}
+.commission-receipt-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.commission-receipt-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.commission-receipt-image {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--mineral);
+  text-decoration: underline;
+}
+.commission-receipt-image img {
+  display: block;
+  width: min(100%, 360px);
+  max-height: 320px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: white;
+}
+.commission-receipt-card details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: var(--font-weight-medium);
+}
+.commission-receipt-card details ol {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 22px;
+  overflow-wrap: anywhere;
+}
+.commission-receipt-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .commission-facts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));

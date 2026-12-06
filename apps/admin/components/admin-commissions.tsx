@@ -26,7 +26,9 @@ import {
   resolveCommissionSelection,
   stageCountLabel,
   type AdminCommission,
+  type AdminCommissionArtist,
   type AdminCommissionMessage,
+  type AdminCommissionPaymentEvidence,
   type AdminCommissionStage,
 } from "../lib/admin-data";
 import { useOptionalAdminChrome } from "./admin-shell";
@@ -49,6 +51,7 @@ import {
 import { StageMeter } from "@rad/ui";
 import {
   ConfirmDialog,
+  DialogShell,
   useBodyScrollLock,
   useIsMobileViewport,
 } from "./admin-dialog";
@@ -73,6 +76,12 @@ const date = (value: number) =>
   }).format(value);
 const shortDate = (value: number) =>
   new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(value);
+const paymentDate = (value: number | string) =>
+  new Intl.DateTimeFormat("fa-IR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(typeof value === "number" ? value : new Date(value));
+const toman = new Intl.NumberFormat("fa-IR");
 
 // The commission entity stores almost everything inside a jsonb `payload`
 // blob (see apps/api/src/commissions/commission.types.ts — `MakingBrief` /
@@ -126,15 +135,23 @@ export function AdminCommissions({
   loadError,
   onRetry,
   canWrite,
+  canAssign,
+  canReviewFinance,
   onDecide,
   onMessage,
   onBeginReview,
+  onLoadArtists,
+  onAssignArtist,
+  onLoadPaymentEvidence,
+  onReviewPaymentEvidence,
 }: {
   commissions: AdminCommission[];
   loading: boolean;
   loadError: boolean;
   onRetry: () => void;
   canWrite: boolean;
+  canAssign: boolean;
+  canReviewFinance: boolean;
   onDecide: (input: {
     id: string;
     decision: "approve" | "request_change" | "offer_alternative" | "decline";
@@ -154,6 +171,17 @@ export function AdminCommissions({
     operationId?: string,
   ) => Promise<unknown>;
   onBeginReview: (id: string) => Promise<unknown>;
+  onLoadArtists: () => Promise<AdminCommissionArtist[]>;
+  onAssignArtist: (id: string, artistId: string | null) => Promise<unknown>;
+  onLoadPaymentEvidence: (
+    id: string,
+  ) => Promise<AdminCommissionPaymentEvidence[]>;
+  onReviewPaymentEvidence: (input: {
+    id: string;
+    evidenceId: string;
+    decision: "approve" | "reject";
+    reason?: { fa: string; en: string };
+  }) => Promise<unknown>;
 }) {
   // Opening Custom Orders always shows the list first; a selection only
   // comes from the admin tapping a card, or from a hash deep-link/refresh
@@ -379,10 +407,16 @@ export function AdminCommissions({
               commission={selected}
               mobile={isMobile}
               canWrite={canWrite}
+              canAssign={canAssign}
+              canReviewFinance={canReviewFinance}
               noticeFocus={focus?.id === selected.id ? focus : null}
               onDecide={onDecide}
               onMessage={onMessage}
               onClose={closeDetail}
+              onLoadArtists={onLoadArtists}
+              onAssignArtist={onAssignArtist}
+              onLoadPaymentEvidence={onLoadPaymentEvidence}
+              onReviewPaymentEvidence={onReviewPaymentEvidence}
             />
           ) : !isMobile ? (
             // On mobile the list is the whole screen when nothing is
@@ -421,18 +455,34 @@ function CommissionDetail({
   commission,
   mobile,
   canWrite,
+  canAssign,
+  canReviewFinance,
   noticeFocus,
   onDecide,
   onMessage,
   onClose,
+  onLoadArtists,
+  onAssignArtist,
+  onLoadPaymentEvidence,
+  onReviewPaymentEvidence,
 }: {
   commission: AdminCommission;
   mobile: boolean;
   canWrite: boolean;
+  canAssign: boolean;
+  canReviewFinance: boolean;
   noticeFocus: CommissionHashFocus | null;
   onDecide: Parameters<typeof AdminCommissions>[0]["onDecide"];
   onMessage: Parameters<typeof AdminCommissions>[0]["onMessage"];
   onClose: () => void;
+  onLoadArtists: Parameters<typeof AdminCommissions>[0]["onLoadArtists"];
+  onAssignArtist: Parameters<typeof AdminCommissions>[0]["onAssignArtist"];
+  onLoadPaymentEvidence: Parameters<
+    typeof AdminCommissions
+  >[0]["onLoadPaymentEvidence"];
+  onReviewPaymentEvidence: Parameters<
+    typeof AdminCommissions
+  >[0]["onReviewPaymentEvidence"];
 }) {
   const open =
     commission.stage === "design_submitted" ||
@@ -492,7 +542,11 @@ function CommissionDetail({
       : [];
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const tabs = commissionDetailTabs(commission);
+  const tabs = commissionDetailTabs({
+    ...commission,
+    canAssign,
+    canReviewFinance,
+  });
 
   return (
     <div className="commission-detail">
@@ -609,6 +663,22 @@ function CommissionDetail({
         </div>
       )}
 
+      {tab === "assignment" && canAssign ? (
+        <CommissionAssignment
+          commission={commission}
+          onLoadArtists={onLoadArtists}
+          onAssignArtist={onAssignArtist}
+        />
+      ) : null}
+
+      {tab === "payments" && canReviewFinance ? (
+        <CommissionPaymentReview
+          commission={commission}
+          onLoad={onLoadPaymentEvidence}
+          onReview={onReviewPaymentEvidence}
+        />
+      ) : null}
+
       {tab === "files" &&
         (images.length ? (
           <div className="commission-files">
@@ -677,6 +747,416 @@ function CommissionDetail({
         </p>
       )}
     </div>
+  );
+}
+
+function CommissionAssignment({
+  commission,
+  onLoadArtists,
+  onAssignArtist,
+}: {
+  commission: AdminCommission;
+  onLoadArtists: () => Promise<AdminCommissionArtist[]>;
+  onAssignArtist: (id: string, artistId: string | null) => Promise<unknown>;
+}) {
+  const [artists, setArtists] = useState<AdminCommissionArtist[]>([]);
+  const [selectedArtistId, setSelectedArtistId] = useState(
+    commission.lifecycle?.assignedArtistId ?? "",
+  );
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void onLoadArtists()
+      .then((result) => {
+        if (active) setArtists(result);
+      })
+      .catch((caught) => {
+        if (active)
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "دریافت فهرست هنرمندان ناموفق بود.",
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [onLoadArtists]);
+
+  const assignedId = commission.lifecycle?.assignedArtistId ?? null;
+  const assignedName = artists.find((artist) => artist.id === assignedId)?.name;
+  const currentArtistName =
+    (commission.payload as { artistName?: string } | null)?.artistName ||
+    assignedName;
+
+  async function assign() {
+    if (saving || selectedArtistId === (assignedId ?? "")) return;
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await onAssignArtist(commission.id, selectedArtistId || null);
+      setSuccess("مسئول سفارش با موفقیت به‌روز شد.");
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "تخصیص هنرمند ناموفق بود.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="commission-operations" aria-label="تخصیص هنرمند">
+      <h4>مسئول سفارش</h4>
+      <p>
+        هنرمند فعلی:{" "}
+        <strong>
+          {assignedId
+            ? currentArtistName || "هنرمند تخصیص‌یافته"
+            : "تعیین‌نشده"}
+        </strong>
+      </p>
+      {commission.lifecycle?.blocked ? (
+        <p className="commission-note">
+          این سفارش برای تطبیق داده‌های قدیمی در حالت بررسی باقی می‌ماند؛ تخصیص،
+          موارد نیازمند تطبیق را حذف نمی‌کند.
+        </p>
+      ) : null}
+      {loading ? <p role="status">در حال دریافت فهرست هنرمندان…</p> : null}
+      {!loading && artists.length === 0 && !error ? (
+        <p className="commission-empty-detail inline">
+          هنرمند فعالی برای تخصیص وجود ندارد.
+        </p>
+      ) : null}
+      {!loading && artists.length ? (
+        <div className="commission-operation-form">
+          <label htmlFor="commission-artist">انتخاب هنرمند</label>
+          <select
+            id="commission-artist"
+            value={selectedArtistId}
+            onChange={(event) => setSelectedArtistId(event.target.value)}
+            disabled={saving}
+          >
+            <option value="">بدون هنرمند</option>
+            {artists.map((artist) => (
+              <option key={artist.id} value={artist.id}>
+                {artist.name}
+              </option>
+            ))}
+          </select>
+          <Button
+            onClick={() => void assign()}
+            loading={saving}
+            disabled={saving || selectedArtistId === (assignedId ?? "")}
+          >
+            {assignedId ? "به‌روزرسانی مسئول" : "تخصیص هنرمند"}
+          </Button>
+        </div>
+      ) : null}
+      {error ? (
+        <p className="admin-inline-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {success ? (
+        <p className="commission-operation-success" role="status">
+          {success}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function CommissionPaymentReview({
+  commission,
+  onLoad,
+  onReview,
+}: {
+  commission: AdminCommission;
+  onLoad: (id: string) => Promise<AdminCommissionPaymentEvidence[]>;
+  onReview: (input: {
+    id: string;
+    evidenceId: string;
+    decision: "approve" | "reject";
+    reason?: { fa: string; en: string };
+  }) => Promise<unknown>;
+}) {
+  const [evidence, setEvidence] = useState<AdminCommissionPaymentEvidence[]>(
+    [],
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [reason, setReason] = useState("");
+  const [decision, setDecision] = useState<{
+    evidenceId: string;
+    value: "approve" | "reject";
+  } | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+
+  const refresh = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setEvidence(await onLoad(commission.id));
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "دریافت رسیدها ناموفق بود.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void onLoad(commission.id)
+      .then((items) => {
+        if (active) setEvidence(items);
+      })
+      .catch((caught) => {
+        if (active)
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "دریافت رسیدها ناموفق بود.",
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [commission.id, onLoad]);
+
+  async function confirmReview() {
+    if (!decision || reviewingId) return;
+    const reasonText = reason.trim();
+    if (decision.value === "reject" && !reasonText) {
+      setError("برای رد رسید، دلیل را بنویسید.");
+      return;
+    }
+    setReviewingId(decision.evidenceId);
+    setError("");
+    setSuccess("");
+    try {
+      await onReview({
+        id: commission.id,
+        evidenceId: decision.evidenceId,
+        decision: decision.value,
+        reason: decision.value === "reject" ? asCopy(reasonText) : undefined,
+      });
+      setSuccess(
+        decision.value === "approve"
+          ? "رسید تأیید شد."
+          : "رسید با ثبت دلیل رد شد.",
+      );
+      setDecision(null);
+      setReason("");
+      await refresh();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "بررسی رسید ناموفق بود.",
+      );
+    } finally {
+      setReviewingId(null);
+    }
+  }
+
+  const labels = {
+    pending_review: "در انتظار بررسی",
+    verified: "تأییدشده",
+    rejected: "ردشده",
+  } as const;
+
+  return (
+    <section
+      className="commission-operations commission-payment-review"
+      aria-label="بررسی رسید پرداخت"
+    >
+      <h4>رسیدهای پرداخت</h4>
+      {loading ? <p role="status">در حال دریافت رسیدها…</p> : null}
+      {error ? (
+        <div className="admin-inline-error" role="alert">
+          {error}
+          <Button variant="ghost" onClick={() => void refresh()}>
+            تلاش دوباره
+          </Button>
+        </div>
+      ) : null}
+      {!loading && !error && evidence.length === 0 ? (
+        <p className="commission-empty-detail inline">
+          هنوز رسیدی برای این سفارش ثبت نشده است.
+        </p>
+      ) : null}
+      {evidence.map((item) => (
+        <article className="commission-receipt-card" key={item.id}>
+          <header>
+            <strong>
+              {item.kind === "deposit" ? "بیعانه" : "مانده پرداخت"}
+            </strong>
+            <span
+              className={`status-badge ${item.status === "verified" ? "green" : item.status === "pending_review" ? "oxide" : "muted"}`}
+            >
+              {labels[item.status]}
+            </span>
+          </header>
+          <p>مبلغ: {toman.format(item.amountToman)} تومان</p>
+          <p>نسخه پیشنهاد: {toman.format(item.quoteRevision)}</p>
+          <p>تاریخ ثبت: {paymentDate(item.submittedAt)}</p>
+          {item.receiptImage ? (
+            <a
+              className="commission-receipt-image"
+              href={item.receiptImage}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img
+                src={item.receiptImage}
+                alt={`رسید ${item.kind === "deposit" ? "بیعانه" : "مانده پرداخت"}`}
+              />
+              <span>مشاهده تصویر رسید</span>
+            </a>
+          ) : null}
+          {item.reviewedBy ? <p>بررسی‌کننده: {item.reviewedBy}</p> : null}
+          {item.reviewedAt ? (
+            <p>تاریخ بررسی: {paymentDate(item.reviewedAt)}</p>
+          ) : null}
+          {item.rejectionReason ? (
+            <p>دلیل رد: {copy(item.rejectionReason)}</p>
+          ) : null}
+          {item.audit.length ? (
+            <details>
+              <summary>تاریخچه بررسی</summary>
+              <ol>
+                {item.audit.map((entry, index) => (
+                  <li key={`${entry.operationId}-${entry.at}-${index}`}>
+                    {entry.action === "receipt_verified"
+                      ? "تأیید رسید"
+                      : "رد رسید"}{" "}
+                    · {entry.actorKey} · {paymentDate(entry.at)}
+                    {entry.reason?.fa ? ` · ${entry.reason.fa}` : ""}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
+          {item.status === "pending_review" ? (
+            <div className="commission-receipt-actions">
+              <label htmlFor={`receipt-reason-${item.id}`}>
+                دلیل رد (برای رد الزامی است)
+              </label>
+              <textarea
+                id={`receipt-reason-${item.id}`}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                rows={2}
+                maxLength={500}
+                placeholder="دلیل رد رسید را بنویسید"
+                disabled={reviewingId === item.id}
+              />
+              <Button
+                disabled={reviewingId === item.id}
+                onClick={() =>
+                  setDecision({ evidenceId: item.id, value: "approve" })
+                }
+              >
+                تأیید رسید
+              </Button>
+              <Button
+                variant="danger"
+                disabled={reviewingId === item.id || !reason.trim()}
+                onClick={() =>
+                  setDecision({ evidenceId: item.id, value: "reject" })
+                }
+              >
+                رد رسید
+              </Button>
+            </div>
+          ) : null}
+        </article>
+      ))}
+      {success ? (
+        <p className="commission-operation-success" role="status">
+          {success}
+        </p>
+      ) : null}
+      {decision ? (
+        <ReviewConfirmation
+          title={decision.value === "approve" ? "تأیید رسید؟" : "رد رسید؟"}
+          description={
+            decision.value === "approve"
+              ? "این رسید به‌عنوان مدرک پرداخت تأیید و در تاریخچه ثبت می‌شود."
+              : `رسید با این دلیل رد می‌شود: ${reason.trim()}`
+          }
+          confirmLabel={
+            decision.value === "approve" ? "تأیید پرداخت" : "ثبت رد رسید"
+          }
+          rejecting={decision.value === "reject"}
+          pending={reviewingId === decision.evidenceId}
+          error={error}
+          onCancel={() => setDecision(null)}
+          onConfirm={() => void confirmReview()}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function ReviewConfirmation({
+  title,
+  description,
+  confirmLabel,
+  rejecting,
+  pending,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  rejecting: boolean;
+  pending: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <DialogShell
+      title={title}
+      description={description}
+      onClose={onCancel}
+      compact
+    >
+      {error ? (
+        <p className="admin-inline-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="dialog-actions">
+        <Button variant="secondary" onClick={onCancel} disabled={pending}>
+          انصراف
+        </Button>
+        <Button
+          variant={rejecting ? "danger" : "primary"}
+          loading={pending}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </Button>
+      </div>
+    </DialogShell>
   );
 }
 

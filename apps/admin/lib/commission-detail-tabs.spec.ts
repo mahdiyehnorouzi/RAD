@@ -60,6 +60,32 @@ test("the decision tab is added only for the existing review gate, not every sta
   );
 });
 
+test("assignment and receipt-review tabs follow their independent permissions", () => {
+  const stage = { stage: "making", nextActor: "artist" };
+  assert.deepEqual(
+    commissionDetailTabs({ ...stage, canAssign: true }).map((tab) => tab.id),
+    ["summary", "files", "messages", "history", "assignment"],
+  );
+  assert.deepEqual(
+    commissionDetailTabs({ ...stage, canReviewFinance: true }).map(
+      (tab) => tab.id,
+    ),
+    ["summary", "files", "messages", "history", "payments"],
+  );
+  assert.deepEqual(
+    commissionDetailTabs({
+      ...stage,
+      canAssign: true,
+      canReviewFinance: true,
+    }).map((tab) => tab.id),
+    ["summary", "files", "messages", "history", "assignment", "payments"],
+  );
+  assert.deepEqual(
+    commissionDetailTabs(stage).map((tab) => tab.id),
+    ["summary", "files", "messages", "history"],
+  );
+});
+
 test("the detail view renders the tablist between StageMeter and the summary pane", () => {
   const source = readFileSync(
     join(root, "components/admin-commissions.tsx"),
