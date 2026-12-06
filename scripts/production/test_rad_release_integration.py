@@ -797,7 +797,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_lifecycle_revert)],
-            [COMMISSION_LIFECYCLE_MIGRATION],
+            [COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
         )
 
         # 4b. Reverting categories drops only the Category table and
