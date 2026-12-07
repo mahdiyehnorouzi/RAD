@@ -63,6 +63,22 @@ export const en = {
   noticeCommissionFiring:
     "Firing was recorded. The balance is due on the making path.",
   noticeCommissionBalance: "Balance paid—your order is moving to shipping.",
+  noticeCommissionDepositVerified:
+    "Your custom order deposit was verified by the server.",
+  noticeCommissionReceiptSubmitted:
+    "Your custom order payment receipt was submitted for finance review.",
+  noticeCommissionReceiptApproved:
+    "Your custom order payment receipt was approved.",
+  noticeCommissionReceiptRejected:
+    "Your custom order payment receipt was rejected. See the reason on the order.",
+  noticeCommissionPaymentReconciliation:
+    "Your custom order payment needs finance review.",
+  noticeCommissionSettlementRequested:
+    "Final settlement was requested for your custom order.",
+  noticeCommissionSettlementVerified:
+    "Final settlement for your custom order was verified by the server.",
+  noticeCommissionRefundUpdated:
+    "The refund status for your custom order was updated.",
   noticeCommissionShipped:
     "Your custom order shipped. Tracking is on the making path.",
   home: "RAD home",

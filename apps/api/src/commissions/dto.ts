@@ -154,6 +154,9 @@ export class CommissionAttachmentSignDto {
   @IsString() @MinLength(1) @MaxLength(180) fileName!: string;
   @IsString() @MinLength(1) @MaxLength(120) mimeType!: string;
   @IsInt() @Min(1) sizeBytes!: number;
+  @IsOptional()
+  @IsIn(["conversation", "payment_receipt", "refund_evidence"])
+  purpose?: "conversation" | "payment_receipt" | "refund_evidence";
 }
 
 export class CommissionAttachmentVerifyDto {
@@ -253,9 +256,95 @@ export class SubmitCommissionPaymentEvidenceDto {
   kind!: "deposit" | "balance";
 
   @ApiProperty({ description: "JPEG, PNG, or WebP receipt image data URL" })
+  @IsOptional()
   @IsString()
   @MinLength(1)
-  receiptImage!: string;
+  receiptImage?: string;
+
+  @IsOptional()
+  @IsUUID("4")
+  receiptAttachmentId?: string;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  submittedAmountToman?: number;
+
+  @IsOptional()
+  @IsString()
+  @MinLength(4)
+  @MaxLength(80)
+  bankReference?: string;
+
+  @IsOptional()
+  @IsDateString()
+  transferDate?: string;
+
+  @IsOptional()
+  @IsUUID("4")
+  paymentAttemptId?: string;
+}
+
+export class StartCommissionPaymentDto {
+  @IsUUID("4") operationId!: string;
+  @IsInt() @Min(0) expectedRevision!: number;
+  @IsIn(["deposit", "balance"]) kind!: "deposit" | "balance";
+  @IsIn(["zarinpal", "card_to_card"]) method!: "zarinpal" | "card_to_card";
+}
+
+export class RequestCommissionSettlementDto {
+  @IsUUID("4") operationId!: string;
+  @IsInt() @Min(0) expectedRevision!: number;
+}
+
+export class ResolveCommissionPaymentAttemptDto {
+  @IsUUID("4")
+  operationId!: string;
+
+  @IsInt()
+  @Min(0)
+  expectedRevision!: number;
+
+  @IsIn(["confirm_payment", "confirm_not_paid"])
+  decision!: "confirm_payment" | "confirm_not_paid";
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  providerReference?: string;
+
+  @IsString()
+  @MinLength(8)
+  @MaxLength(500)
+  reason!: string;
+}
+
+export class CreateCommissionRefundDto {
+  @IsUUID("4") operationId!: string;
+  @IsUUID("4") paymentEventId!: string;
+  @IsInt() @Min(1) amountToman!: number;
+  @IsString() @MinLength(5) @MaxLength(500) reason!: string;
+}
+
+export class CompleteCommissionRefundDto {
+  @IsString() @MinLength(4) @MaxLength(120) providerReference!: string;
+  @IsString() @MinLength(8) @MaxLength(500) completionEvidence!: string;
+}
+
+export class ReviewCommissionRefundDto {
+  @IsUUID("4") operationId!: string;
+  @IsIn(["complete", "reject"]) decision!: "complete" | "reject";
+  @IsOptional()
+  @IsString()
+  @MinLength(4)
+  @MaxLength(120)
+  providerReference?: string;
+  @IsOptional()
+  @IsString()
+  @MinLength(8)
+  @MaxLength(500)
+  completionEvidence?: string;
+  @IsOptional() @IsString() @MinLength(5) @MaxLength(500) reason?: string;
 }
 
 export class ReviewCommissionPaymentEvidenceDto {

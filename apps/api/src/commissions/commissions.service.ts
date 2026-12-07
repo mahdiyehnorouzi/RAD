@@ -17,6 +17,8 @@ import {
   Commission,
   CommissionCommandReceipt,
   CommissionPaymentEvidence,
+  CommissionPaymentAttempt,
+  CommissionFinancialEvent,
   CommissionAttachment,
   User,
 } from "../database/entities";
@@ -46,6 +48,11 @@ import type { LocaleCopy, MakingCommission } from "./commission.types";
 import type { CommissionDecideDto, CreateCommissionDto } from "./dto";
 import type { CommissionNegotiationDto } from "./dto";
 import { classifyLegacyCommission } from "./commission-lifecycle";
+import {
+  acceptedCommissionAgreement,
+  calculateCommissionFinancialSummary,
+} from "./commission-financials";
+import { parseCommissionTransferDate } from "./commission-payment-date";
 import {
   COMMISSION_MEDIA_TYPES,
   CommissionAttachmentStorageService,
@@ -202,6 +209,45 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     private readonly attachmentStorage?: CommissionAttachmentStorageService,
   ) {}
 
+  private async notifyFinancialEvent(
+    id: string,
+    kind: import("../notices/notice-kinds").CommissionNoticeKind,
+    targets: { customer?: boolean; artist?: boolean; finance?: boolean } = {},
+  ) {
+    try {
+      const commission = await this.commissions.findOne({ where: { id } });
+      if (!commission) return;
+      const recipients = new Set<string>();
+      if (targets.customer) recipients.add(commission.ownerKey);
+      if (targets.artist && commission.lifecycle?.assignedArtistId)
+        recipients.add(`user:${commission.lifecycle.assignedArtistId}`);
+      if (targets.finance) {
+        const users = await this.commissions.manager.getRepository(User).find({
+          where: { role: "admin", status: "active" },
+          select: { id: true, adminRole: true },
+        });
+        for (const user of users) {
+          const role = user.adminRole ?? undefined;
+          if (
+            canAdmin(role, "commission.finance.review") ||
+            canAdmin(role, "commission.finance.refund") ||
+            canAdmin(role, "commission.finance.reconcile")
+          )
+            recipients.add(`user:${user.id}`);
+        }
+      }
+      await Promise.all(
+        [...recipients].map((ownerKey) =>
+          this.notices.createForOwner(ownerKey, kind, id),
+        ),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Commission financial notice failed: ${id} (${error instanceof Error ? error.name : "unknown"})`,
+      );
+    }
+  }
+
   onModuleInit() {
     this.attachmentCleanupTimer = setInterval(() => {
       void this.cleanupExpiredConversationAttachments();
@@ -257,10 +303,16 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
   async signConversationAttachment(
     actor: Actor,
     commissionId: string,
-    input: { fileName: string; mimeType: string; sizeBytes: number },
+    input: {
+      fileName: string;
+      mimeType: string;
+      sizeBytes: number;
+      purpose?: "conversation" | "payment_receipt" | "refund_evidence";
+    },
   ) {
     const row = await this.requireRow(commissionId);
-    this.assertConversationActor(actor, row, true);
+    const purpose = input.purpose ?? "conversation";
+    this.assertAttachmentPurposeActor(actor, row, purpose, true);
     if (!this.attachmentRows || !this.attachmentStorage)
       throw new ConflictException("بارگذاری فایل سفارش در دسترس نیست.");
     // Expired unlinked objects are safe orphans. Retire only intent rows that
@@ -292,6 +344,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
       id,
       commissionId,
       ownerKey: this.identity.key(actor),
+      purpose,
       objectKey,
       fileName: safeName,
       mimeType: input.mimeType,
@@ -299,6 +352,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
       mediaKind: kind,
       status: "pending",
       messageId: null,
+      contentHash: null,
       expiresAt: new Date(Date.now() + 15 * 60_000),
     });
     try {
@@ -320,7 +374,6 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     attachmentId: string,
   ) {
     const row = await this.requireRow(commissionId);
-    this.assertConversationActor(actor, row, true);
     const repo = this.requireAttachmentRows();
     const attachment = await repo.findOne({
       where: {
@@ -333,6 +386,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException(
         "نشست بارگذاری فایل پیدا نشد یا منقضی شده است.",
       );
+    this.assertAttachmentPurposeActor(actor, row, attachment.purpose, true);
     const result = () => ({
       id: attachment.id,
       fileName: attachment.fileName,
@@ -351,7 +405,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
       throw new NotFoundException(
         "نشست بارگذاری فایل پیدا نشد یا منقضی شده است.",
       );
-    await this.requireAttachmentStorage().verify(
+    const proof = await this.requireAttachmentStorage().verify(
       attachment.objectKey,
       attachment.mimeType,
       attachment.sizeBytes,
@@ -366,7 +420,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
         ownerKey: attachment.ownerKey,
         status: "pending",
       },
-      { status: "ready" },
+      { status: "ready", contentHash: proof.sha256 },
     );
     if (!markedReady.affected) {
       const current = await repo.findOne({
@@ -437,6 +491,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
         rows.some(
           (item) =>
             item.ownerKey !== this.identity.key(actor) ||
+            item.purpose !== "conversation" ||
             item.status !== "ready" ||
             item.expiresAt.getTime() <= Date.now(),
         )
@@ -503,7 +558,70 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     const attachment = await this.requireAttachmentRows().findOne({
       where: { id: attachmentId, commissionId, status: "linked" },
     });
-    if (!attachment) throw new NotFoundException("فایل پیوست پیدا نشد.");
+    if (!attachment || attachment.purpose !== "conversation")
+      throw new NotFoundException("فایل پیوست پیدا نشد.");
+    const object = await this.requireAttachmentStorage().open(
+      attachment.objectKey,
+    );
+    return {
+      body: object.Body!,
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      mediaKind: attachment.mediaKind,
+    };
+  }
+
+  async getPaymentAttachment(
+    actor: Actor,
+    commissionId: string,
+    attachmentId: string,
+  ) {
+    const row = await this.requireRow(commissionId);
+    const isOwner = Boolean(
+      actor.user && row.ownerKey === this.identity.key(actor),
+    );
+    const isFinance =
+      actor.user?.role === "admin" &&
+      canAdmin(actor.user.adminRole ?? undefined, "commission.finance.review");
+    const canRefund =
+      actor.user?.role === "admin" &&
+      canAdmin(actor.user.adminRole ?? undefined, "commission.finance.refund");
+    if (!isOwner && !isFinance && !canRefund)
+      throw new NotFoundException("فایل پرداخت پیدا نشد.");
+    const refundEvidence = canRefund
+      ? await this.requireAttachmentRows().findOne({
+          where: {
+            id: attachmentId,
+            commissionId,
+            purpose: "refund_evidence",
+            status: "ready",
+          },
+        })
+      : null;
+    if (refundEvidence) {
+      const object = await this.requireAttachmentStorage().open(
+        refundEvidence.objectKey,
+      );
+      return {
+        body: object.Body!,
+        fileName: refundEvidence.fileName,
+        mimeType: refundEvidence.mimeType,
+        mediaKind: refundEvidence.mediaKind,
+      };
+    }
+    const evidence = await this.commissions.manager
+      .getRepository(CommissionPaymentEvidence)
+      .findOne({ where: { commissionId, receiptAttachmentId: attachmentId } });
+    if (!evidence) throw new NotFoundException("فایل پرداخت پیدا نشد.");
+    const attachment = await this.requireAttachmentRows().findOne({
+      where: {
+        id: attachmentId,
+        commissionId,
+        purpose: "payment_receipt",
+        status: "linked",
+      },
+    });
+    if (!attachment) throw new NotFoundException("فایل پرداخت پیدا نشد.");
     const object = await this.requireAttachmentStorage().open(
       attachment.objectKey,
     );
@@ -526,7 +644,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<MakingCommission> {
     if (!this.attachmentRows) return input;
     const linked = await this.attachmentRows.find({
-      where: { commissionId, status: "linked" },
+      where: { commissionId, status: "linked", purpose: "conversation" },
       order: { createdAt: "ASC" },
     });
     if (!linked.length) return input;
@@ -586,6 +704,32 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     throw new ForbiddenException(
       "برای دسترسی به گفت‌وگوی این سفارش مجاز نیستید.",
     );
+  }
+
+  private assertAttachmentPurposeActor(
+    actor: Actor,
+    row: Commission,
+    purpose: "conversation" | "payment_receipt" | "refund_evidence",
+    write: boolean,
+  ) {
+    if (purpose === "conversation")
+      return this.assertConversationActor(actor, row, write);
+    if (purpose === "payment_receipt") {
+      if (
+        actor.user?.role !== "customer" ||
+        row.ownerKey !== this.identity.key(actor)
+      )
+        throw new ForbiddenException("ثبت رسید فقط برای مالک سفارش مجاز است.");
+      return;
+    }
+    if (
+      !actor.user ||
+      actor.user.role !== "admin" ||
+      !canAdmin(actor.user.adminRole ?? undefined, "commission.finance.refund")
+    )
+      throw new ForbiddenException(
+        "مدرک بازپرداخت فقط برای مسئول مالی مجاز است.",
+      );
   }
 
   async listMine(actor: Actor) {
@@ -1104,130 +1248,284 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     input: SubmitCommissionPaymentEvidenceDto,
   ) {
     this.requireSignedIn(actor);
-    assertReceiptImage(input.receiptImage);
-    const hash = receiptHash(input.receiptImage);
+    if (Boolean(input.receiptImage) === Boolean(input.receiptAttachmentId))
+      throw new BadRequestException("یک تصویر رسید خصوصی لازم است.");
+    if (input.receiptImage) assertReceiptImage(input.receiptImage);
+    const requestReceiptKey = input.receiptImage
+      ? receiptHash(input.receiptImage)
+      : `attachment:${input.receiptAttachmentId}`;
     const actorKey = this.identity.key(actor);
     const requestHash = createHash("sha256")
       .update(
         stableJson({
           kind: input.kind,
-          receiptHash: hash,
+          receiptHash: requestReceiptKey,
+          submittedAmountToman: input.submittedAmountToman ?? null,
+          bankReference:
+            input.bankReference?.replace(/[^a-z\d]/gi, "").toLowerCase() ??
+            null,
+          transferDate: input.transferDate ?? null,
+          paymentAttemptId: input.paymentAttemptId ?? null,
           expectedRevision: input.expectedRevision,
         }),
       )
       .digest("hex");
 
-    return this.commissions.manager.transaction(async (manager) => {
-      await this.markLifecycleWriter(manager);
-      const commissions = manager.getRepository(Commission);
-      const row = await commissions.findOne({
-        where: { id },
-        lock: { mode: "pessimistic_write" },
-      });
-      if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
-      this.requireOwnedActor(actor, row);
+    const outcome = await this.commissions.manager.transaction(
+      async (manager) => {
+        await this.markLifecycleWriter(manager);
+        const commissions = manager.getRepository(Commission);
+        const row = await commissions.findOne({
+          where: { id },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+        this.requireOwnedActor(actor, row);
 
-      const evidenceRepository = manager.getRepository(
-        CommissionPaymentEvidence,
-      );
-      const prior = await evidenceRepository.findOne({
-        where: { commissionId: id, operationId: input.operationId },
-      });
-      if (prior) {
-        if (
-          prior.submittedBy !== actorKey ||
-          prior.requestHash !== requestHash
-        ) {
+        const evidenceRepository = manager.getRepository(
+          CommissionPaymentEvidence,
+        );
+        const prior = await evidenceRepository.findOne({
+          where: { commissionId: id, operationId: input.operationId },
+        });
+        if (prior) {
+          if (
+            prior.submittedBy !== actorKey ||
+            prior.requestHash !== requestHash
+          ) {
+            throw new ConflictException(
+              "شناسه عملیات قبلاً برای رسید دیگری استفاده شده است.",
+            );
+          }
+          return { result: this.toEvidenceSummary(prior), duplicate: true };
+        }
+
+        const lifecycle = this.lifecycle(row);
+        if (input.expectedRevision !== lifecycle.revision) {
           throw new ConflictException(
-            "شناسه عملیات قبلاً برای رسید دیگری استفاده شده است.",
+            "این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.",
           );
         }
-        return this.toEvidenceSummary(prior);
-      }
-
-      const lifecycle = this.lifecycle(row);
-      if (input.expectedRevision !== lifecycle.revision) {
-        throw new ConflictException(
-          "این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.",
+        const expectedPhase = input.kind === "deposit" ? "deposit" : "balance";
+        const currentStatus =
+          input.kind === "deposit"
+            ? lifecycle.depositStatus
+            : lifecycle.balanceStatus;
+        if (lifecycle.phase !== expectedPhase || lifecycle.blocked) {
+          throw new ConflictException(
+            "این سفارش هنوز برای ثبت رسید این مرحله آماده نیست.",
+          );
+        }
+        if (currentStatus !== "pending" && currentStatus !== "rejected") {
+          throw new ConflictException(
+            "برای این مرحله رسید در حال بررسی یا تأییدشده است.",
+          );
+        }
+        const payment = quoteForPayment(
+          this.toCommission(row.payload),
+          lifecycle,
+          input.kind,
         );
-      }
-      const expectedPhase = input.kind === "deposit" ? "deposit" : "balance";
-      const currentStatus =
-        input.kind === "deposit"
-          ? lifecycle.depositStatus
-          : lifecycle.balanceStatus;
-      if (lifecycle.phase !== expectedPhase || lifecycle.blocked) {
-        throw new ConflictException(
-          "این سفارش هنوز برای ثبت رسید این مرحله آماده نیست.",
+        let actualReceiptHash = requestReceiptKey;
+        let receiptAttachment: CommissionAttachment | null = null;
+        if (input.receiptAttachmentId) {
+          receiptAttachment = await manager
+            .getRepository(CommissionAttachment)
+            .findOne({
+              where: {
+                id: input.receiptAttachmentId,
+                commissionId: id,
+                ownerKey: actorKey,
+                purpose: "payment_receipt",
+                status: "ready",
+              },
+              lock: { mode: "pessimistic_write" },
+            });
+          if (
+            !receiptAttachment ||
+            receiptAttachment.expiresAt.getTime() <= Date.now() ||
+            !receiptAttachment.contentHash
+          )
+            throw new BadRequestException(
+              "فایل رسید خصوصی پیدا نشد یا قابل تأیید نیست.",
+            );
+          actualReceiptHash = receiptAttachment.contentHash;
+        }
+        if (
+          input.submittedAmountToman !== undefined &&
+          input.submittedAmountToman !== payment.amount
+        ) {
+          throw new ConflictException(
+            "مبلغ ثبت‌شده با مبلغ دقیق بدهی سفارش یکسان نیست.",
+          );
+        }
+        const bankReference = input.bankReference
+          ?.replace(/[^a-z\d]/gi, "")
+          .toLowerCase();
+        if (input.bankReference && (!bankReference || bankReference.length < 4))
+          throw new BadRequestException("شناسه پیگیری انتقال معتبر نیست.");
+        if (bankReference) {
+          const duplicateReference = await evidenceRepository
+            .createQueryBuilder("e")
+            .where(
+              `lower(regexp_replace(e."bankReference", '[^[:alnum:]]', '', 'g')) = :reference`,
+              { reference: bankReference },
+            )
+            .getOne();
+          if (duplicateReference)
+            throw new ConflictException(
+              "این شناسه پیگیری قبلاً برای رسید دیگری ثبت شده است.",
+            );
+        }
+        const attemptRepository = manager.getRepository(
+          CommissionPaymentAttempt,
         );
-      }
-      if (currentStatus !== "pending" && currentStatus !== "rejected") {
-        throw new ConflictException(
-          "برای این مرحله رسید در حال بررسی یا تأییدشده است.",
-        );
-      }
-      const payment = quoteForPayment(
-        this.toCommission(row.payload),
-        lifecycle,
-        input.kind,
-      );
-      const reused = await evidenceRepository.findOne({
-        where: { receiptHash: hash },
-      });
-      if (reused) {
-        throw new ConflictException(
-          "این تصویر رسید قبلاً برای سفارش دیگری ثبت شده است.",
-        );
-      }
-
-      const now = new Date();
-      const evidence = evidenceRepository.create({
-        commissionId: id,
-        operationId: input.operationId,
-        submittedBy: actorKey,
-        requestHash,
-        kind: input.kind,
-        amountToman: payment.amount,
-        quoteRevision: payment.quoteRevision,
-        receiptImage: input.receiptImage,
-        receiptHash: hash,
-        status: "pending_review",
-        audit: [
-          {
-            action: "receipt_submitted",
-            actorKey,
-            at: now.toISOString(),
+        const activeAttempts = await attemptRepository.find({
+          where: {
+            commissionId: id,
+            kind: input.kind,
+            status: In([
+              "created",
+              "awaiting_gateway",
+              "verification_pending",
+              "under_review",
+              "requires_reconciliation",
+            ]),
+          },
+          lock: { mode: "pessimistic_write" },
+        });
+        let paymentAttempt: CommissionPaymentAttempt | null = null;
+        if (input.paymentAttemptId) {
+          paymentAttempt =
+            activeAttempts.find((item) => item.id === input.paymentAttemptId) ??
+            null;
+          if (activeAttempts.some((item) => item.id !== input.paymentAttemptId))
+            throw new ConflictException(
+              "پرداخت دیگری برای این مرحله در حال انجام یا بررسی است.",
+            );
+          if (
+            !paymentAttempt ||
+            paymentAttempt.method !== "card_to_card" ||
+            paymentAttempt.customerKey !== actorKey ||
+            paymentAttempt.amountToman !== payment.amount ||
+            paymentAttempt.quoteRevision !== payment.quoteRevision
+          )
+            throw new ConflictException(
+              "درخواست کارت به کارت با این سفارش یا مبلغ سازگار نیست.",
+            );
+        } else {
+          if (activeAttempts.length)
+            throw new ConflictException(
+              "برای این مرحله پرداخت دیگری در حال انجام یا بررسی است.",
+            );
+          paymentAttempt = attemptRepository.create({
+            commissionId: id,
+            customerKey: actorKey,
+            operationId: input.operationId,
+            requestHash,
+            kind: input.kind,
+            method: "card_to_card",
             amountToman: payment.amount,
             quoteRevision: payment.quoteRevision,
-            receiptHash: hash,
-          },
-        ],
-        reviewedBy: null,
-        reviewedAt: null,
-        rejectionReason: null,
-      });
-      try {
-        await evidenceRepository.save(evidence);
-      } catch (error) {
-        const code = (error as { driverError?: { code?: string } })?.driverError
-          ?.code;
-        if (code === "23505") {
+            status: "under_review",
+            authority: null,
+            providerReference: null,
+            providerEvidence: {},
+            failureCode: null,
+          });
+          await attemptRepository.save(paymentAttempt);
+        }
+        if (paymentAttempt.status === "created") {
+          paymentAttempt.status = "under_review";
+          await attemptRepository.save(paymentAttempt);
+        }
+        const reused = await evidenceRepository.findOne({
+          where: { receiptHash: actualReceiptHash },
+        });
+        if (reused) {
           throw new ConflictException(
             "این تصویر رسید قبلاً برای سفارش دیگری ثبت شده است.",
           );
         }
-        throw error;
-      }
 
-      const nextLifecycle: CommissionLifecycle = {
-        ...lifecycle,
-        [input.kind === "deposit" ? "depositStatus" : "balanceStatus"]:
-          "under_review",
-        revision: lifecycle.revision + 1,
-      };
-      await commissions.update({ id }, { lifecycle: nextLifecycle });
-      return this.toEvidenceSummary(evidence);
-    });
+        const now = new Date();
+        const evidence = evidenceRepository.create({
+          commissionId: id,
+          operationId: input.operationId,
+          submittedBy: actorKey,
+          requestHash,
+          kind: input.kind,
+          amountToman: payment.amount,
+          quoteRevision: payment.quoteRevision,
+          receiptImage: input.receiptImage ?? "",
+          receiptHash: actualReceiptHash,
+          receiptAttachmentId: receiptAttachment?.id ?? null,
+          submittedAmountToman: input.submittedAmountToman ?? null,
+          bankReference: bankReference ?? null,
+          transferDate: parseCommissionTransferDate(input.transferDate),
+          paymentAttemptId: paymentAttempt.id,
+          status: "pending_review",
+          audit: [
+            {
+              action: "receipt_submitted",
+              actorKey,
+              at: now.toISOString(),
+              amountToman: payment.amount,
+              quoteRevision: payment.quoteRevision,
+              receiptHash: actualReceiptHash,
+            },
+          ],
+          reviewedBy: null,
+          reviewedAt: null,
+          rejectionReason: null,
+        });
+        try {
+          await evidenceRepository.save(evidence);
+        } catch (error) {
+          const code = (error as { driverError?: { code?: string } })
+            ?.driverError?.code;
+          if (code === "23505") {
+            throw new ConflictException(
+              "این تصویر رسید قبلاً برای سفارش دیگری ثبت شده است.",
+            );
+          }
+          throw error;
+        }
+        if (receiptAttachment) {
+          const linked = await manager
+            .getRepository(CommissionAttachment)
+            .update(
+              {
+                id: receiptAttachment.id,
+                commissionId: id,
+                ownerKey: actorKey,
+                status: "ready",
+              },
+              { status: "linked", messageId: `payment:${evidence.id}` },
+            );
+          if (!linked.affected)
+            throw new ConflictException(
+              "ثبت پیوست رسید هم‌زمان تغییر کرده است.",
+            );
+        }
+
+        const nextLifecycle: CommissionLifecycle = {
+          ...lifecycle,
+          [input.kind === "deposit" ? "depositStatus" : "balanceStatus"]:
+            "under_review",
+          revision: lifecycle.revision + 1,
+        };
+        await commissions.update({ id }, { lifecycle: nextLifecycle });
+        return { result: this.toEvidenceSummary(evidence), duplicate: false };
+      },
+    );
+    if (!outcome.duplicate)
+      await this.notifyFinancialEvent(id, "commission_receipt_submitted", {
+        customer: true,
+        artist: true,
+        finance: true,
+      });
+    return outcome.result;
   }
 
   /** Finance-only receipt access; commission.write and commission.assign do not grant it. */
@@ -1237,7 +1535,53 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     const rows = await this.commissions.manager
       .getRepository(CommissionPaymentEvidence)
       .find({ where: { commissionId: id }, order: { submittedAt: "DESC" } });
-    return rows;
+    return rows.map(({ receiptImage, receiptAttachmentId, ...row }) => ({
+      ...row,
+      receiptImage: receiptAttachmentId ? "" : receiptImage,
+      receiptPath: receiptAttachmentId
+        ? `/backend/commissions/${encodeURIComponent(id)}/payment-attachments/${encodeURIComponent(receiptAttachmentId)}`
+        : null,
+    }));
+  }
+
+  async listFinanceReceipts(
+    actor: Actor,
+    filters: {
+      status?: "pending_review" | "verified" | "rejected";
+      kind?: "deposit" | "balance";
+      commissionId?: string;
+    } = {},
+  ) {
+    this.requireAdminPermission(actor, "commission.finance.review");
+    if (
+      filters.status &&
+      !["pending_review", "verified", "rejected"].includes(filters.status)
+    )
+      throw new BadRequestException("وضعیت رسید برای فیلتر معتبر نیست.");
+    if (filters.kind && !["deposit", "balance"].includes(filters.kind))
+      throw new BadRequestException("نوع پرداخت برای فیلتر معتبر نیست.");
+    const repository = this.commissions.manager.getRepository(
+      CommissionPaymentEvidence,
+    );
+    const query = repository
+      .createQueryBuilder("e")
+      .orderBy("e.submittedAt", "DESC")
+      .take(200);
+    if (filters.status)
+      query.andWhere("e.status = :status", { status: filters.status });
+    if (filters.kind) query.andWhere("e.kind = :kind", { kind: filters.kind });
+    if (filters.commissionId)
+      query.andWhere('e."commissionId" = :commissionId', {
+        commissionId: filters.commissionId,
+      });
+    const rows = await query.getMany();
+    return rows.map(({ receiptImage, receiptAttachmentId, ...row }) => ({
+      ...row,
+      receiptImage: receiptAttachmentId ? "" : receiptImage,
+      receiptPath: receiptAttachmentId
+        ? `/backend/commissions/${encodeURIComponent(row.commissionId)}/payment-attachments/${encodeURIComponent(receiptAttachmentId)}`
+        : null,
+    }));
   }
 
   async reviewPaymentEvidence(
@@ -1264,114 +1608,220 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
       .update(stableJson(command))
       .digest("hex");
 
-    return this.commissions.manager.transaction(async (manager) => {
-      await this.markLifecycleWriter(manager);
-      const commissions = manager.getRepository(Commission);
-      const row = await commissions.findOne({
-        where: { id },
-        lock: { mode: "pessimistic_write" },
-      });
-      if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
-      const lifecycle = this.lifecycle(row);
-      const receipts = manager.getRepository(CommissionCommandReceipt);
-      const prior = await receipts.findOne({
-        where: { commissionId: id, operationId: input.operationId },
-      });
-      if (prior) {
-        if (prior.actorKey !== actorKey || prior.requestHash !== requestHash) {
+    const outcome = await this.commissions.manager.transaction(
+      async (manager) => {
+        await this.markLifecycleWriter(manager);
+        const commissions = manager.getRepository(Commission);
+        const row = await commissions.findOne({
+          where: { id },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+        const lifecycle = this.lifecycle(row);
+        const receipts = manager.getRepository(CommissionCommandReceipt);
+        const prior = await receipts.findOne({
+          where: { commissionId: id, operationId: input.operationId },
+        });
+        if (prior) {
+          if (
+            prior.actorKey !== actorKey ||
+            prior.requestHash !== requestHash
+          ) {
+            throw new ConflictException(
+              "شناسه عملیات قبلاً برای درخواست دیگری استفاده شده است.",
+            );
+          }
+          return {
+            result: prior.result as CommissionReceiptReviewResult,
+            duplicate: true,
+          };
+        }
+        if (input.expectedRevision !== lifecycle.revision) {
           throw new ConflictException(
-            "شناسه عملیات قبلاً برای درخواست دیگری استفاده شده است.",
+            "این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.",
           );
         }
-        return prior.result as CommissionReceiptReviewResult;
-      }
-      if (input.expectedRevision !== lifecycle.revision) {
-        throw new ConflictException(
-          "این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.",
+
+        const evidenceRepository = manager.getRepository(
+          CommissionPaymentEvidence,
         );
-      }
-
-      const evidenceRepository = manager.getRepository(
-        CommissionPaymentEvidence,
-      );
-      const evidence = await evidenceRepository.findOne({
-        where: { id: evidenceId, commissionId: id },
-        lock: { mode: "pessimistic_write" },
-      });
-      if (!evidence) throw new NotFoundException("رسید این سفارش پیدا نشد.");
-      if (evidence.status !== "pending_review") {
-        throw new ConflictException("این رسید قبلاً بررسی شده است.");
-      }
-      assertReceiptImage(evidence.receiptImage);
-      if (receiptHash(evidence.receiptImage) !== evidence.receiptHash) {
-        throw new ConflictException("اعتبار تصویر رسید قابل تأیید نیست.");
-      }
-      const payment = quoteForPayment(
-        this.toCommission(row.payload),
-        lifecycle,
-        evidence.kind,
-      );
-      const lifecycleStatus =
-        evidence.kind === "deposit"
-          ? lifecycle.depositStatus
-          : lifecycle.balanceStatus;
-      if (
-        payment.amount !== evidence.amountToman ||
-        payment.quoteRevision !== evidence.quoteRevision ||
-        lifecycleStatus !== "under_review"
-      ) {
-        throw new ConflictException(
-          "رسید با مبلغ یا پیشنهاد فعال سفارش مطابقت ندارد.",
+        const evidence = await evidenceRepository.findOne({
+          where: { id: evidenceId, commissionId: id },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!evidence) throw new NotFoundException("رسید این سفارش پیدا نشد.");
+        if (evidence.status !== "pending_review") {
+          throw new ConflictException("این رسید قبلاً بررسی شده است.");
+        }
+        if (evidence.receiptAttachmentId) {
+          const attachment = await manager
+            .getRepository(CommissionAttachment)
+            .findOne({
+              where: {
+                id: evidence.receiptAttachmentId,
+                commissionId: id,
+                purpose: "payment_receipt",
+                status: "linked",
+              },
+              lock: { mode: "pessimistic_write" },
+            });
+          if (
+            !attachment ||
+            !attachment.contentHash ||
+            attachment.contentHash !== evidence.receiptHash
+          )
+            throw new ConflictException(
+              "فایل رسید خصوصی با سابقه سفارش سازگار نیست.",
+            );
+        } else {
+          assertReceiptImage(evidence.receiptImage);
+          if (receiptHash(evidence.receiptImage) !== evidence.receiptHash)
+            throw new ConflictException("اعتبار تصویر رسید قابل تأیید نیست.");
+        }
+        const payment = quoteForPayment(
+          this.toCommission(row.payload),
+          lifecycle,
+          evidence.kind,
         );
-      }
+        const lifecycleStatus =
+          evidence.kind === "deposit"
+            ? lifecycle.depositStatus
+            : lifecycle.balanceStatus;
+        if (
+          payment.amount !== evidence.amountToman ||
+          (evidence.submittedAmountToman !== null &&
+            evidence.submittedAmountToman !== payment.amount) ||
+          payment.quoteRevision !== evidence.quoteRevision ||
+          lifecycleStatus !== "under_review"
+        ) {
+          throw new ConflictException(
+            "رسید با مبلغ یا پیشنهاد فعال سفارش مطابقت ندارد.",
+          );
+        }
 
-      const now = new Date();
-      const status = input.decision === "approve" ? "verified" : "rejected";
-      evidence.status = status;
-      evidence.reviewedBy = actorKey;
-      evidence.reviewedAt = now;
-      evidence.rejectionReason =
-        input.decision === "reject" ? input.reason! : null;
-      evidence.audit = [
-        ...evidence.audit,
-        {
-          action:
-            input.decision === "approve"
-              ? "receipt_verified"
-              : "receipt_rejected",
-          actorKey,
-          at: now.toISOString(),
-          operationId: input.operationId,
-          reason: input.decision === "reject" ? input.reason : undefined,
-        },
-      ];
-      await evidenceRepository.save(evidence);
+        const now = new Date();
+        const status = input.decision === "approve" ? "verified" : "rejected";
+        evidence.status = status;
+        evidence.reviewedBy = actorKey;
+        evidence.reviewedAt = now;
+        evidence.rejectionReason =
+          input.decision === "reject" ? input.reason! : null;
+        evidence.audit = [
+          ...evidence.audit,
+          {
+            action:
+              input.decision === "approve"
+                ? "receipt_verified"
+                : "receipt_rejected",
+            actorKey,
+            at: now.toISOString(),
+            operationId: input.operationId,
+            reason: input.decision === "reject" ? input.reason : undefined,
+          },
+        ];
+        await evidenceRepository.save(evidence);
 
-      const nextLifecycle: CommissionLifecycle = {
-        ...lifecycle,
-        [evidence.kind === "deposit" ? "depositStatus" : "balanceStatus"]:
+        if (input.decision === "approve") {
+          const eventRepository = manager.getRepository(
+            CommissionFinancialEvent,
+          );
+          const priorEvent = await eventRepository.findOne({
+            where: { evidenceId: evidence.id },
+          });
+          if (priorEvent)
+            throw new ConflictException(
+              "این رسید قبلاً در دفتر مالی ثبت شده است.",
+            );
+          try {
+            await eventRepository.save(
+              eventRepository.create({
+                commissionId: id,
+                eventType: "payment_verified",
+                kind: evidence.kind,
+                amountToman: payment.amount,
+                idempotencyKey: `receipt:${evidence.id}`,
+                providerReference: evidence.bankReference
+                  ? `bank:${evidence.bankReference}`
+                  : null,
+                attemptId: evidence.paymentAttemptId,
+                evidenceId: evidence.id,
+                refundId: null,
+                actorKey,
+                reason: null,
+                details: {
+                  quoteRevision: evidence.quoteRevision,
+                  bankReference: evidence.bankReference,
+                  transferDate: evidence.transferDate?.toISOString() ?? null,
+                  reviewedAt: now.toISOString(),
+                },
+              }),
+            );
+          } catch (error) {
+            const code = (error as { driverError?: { code?: string } })
+              ?.driverError?.code;
+            if (code === "23505")
+              throw new ConflictException(
+                "شناسه بانکی یا رسید قبلاً در دفتر مالی ثبت شده است.",
+              );
+            throw error;
+          }
+          if (evidence.paymentAttemptId) {
+            await manager.getRepository(CommissionPaymentAttempt).update(
+              { id: evidence.paymentAttemptId, commissionId: id },
+              {
+                status: "verified",
+                providerReference: evidence.bankReference
+                  ? `bank:${evidence.bankReference}`
+                  : null,
+              },
+            );
+          }
+        } else if (evidence.paymentAttemptId) {
+          await manager.getRepository(CommissionPaymentAttempt).update(
+            {
+              id: evidence.paymentAttemptId,
+              commissionId: id,
+              status: "under_review",
+            },
+            { status: "failed", failureCode: "receipt_rejected" },
+          );
+        }
+
+        const nextLifecycle: CommissionLifecycle = {
+          ...lifecycle,
+          [evidence.kind === "deposit" ? "depositStatus" : "balanceStatus"]:
+            status,
+          revision: lifecycle.revision + 1,
+        };
+        await commissions.update({ id }, { lifecycle: nextLifecycle });
+        const result: CommissionReceiptReviewResult = {
+          evidenceId,
           status,
-        revision: lifecycle.revision + 1,
-      };
-      await commissions.update({ id }, { lifecycle: nextLifecycle });
-      const result: CommissionReceiptReviewResult = {
-        evidenceId,
-        status,
-        lifecycle: nextLifecycle,
-        revision: nextLifecycle.revision,
-      };
-      await receipts.save(
-        receipts.create({
-          commissionId: id,
-          operationId: input.operationId,
-          actorKey,
-          requestHash,
-          command,
-          result,
-        }),
+          lifecycle: nextLifecycle,
+          revision: nextLifecycle.revision,
+        };
+        await receipts.save(
+          receipts.create({
+            commissionId: id,
+            operationId: input.operationId,
+            actorKey,
+            requestHash,
+            command,
+            result,
+          }),
+        );
+        return { result, duplicate: false };
+      },
+    );
+    if (!outcome.duplicate)
+      await this.notifyFinancialEvent(
+        id,
+        input.decision === "approve"
+          ? "commission_receipt_approved"
+          : "commission_receipt_rejected",
+        { customer: true, artist: true, finance: true },
       );
-      return result;
-    });
+    return outcome.result;
   }
 
   async beginReview(actor: Actor, id: string) {

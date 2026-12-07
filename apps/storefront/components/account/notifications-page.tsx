@@ -70,6 +70,22 @@ export function NotificationsPage({
       return t("noticeCommissionShipped");
     if (notice.kind === "commission_assigned")
       return "یک سفارش اختصاصی به شما واگذار شد.";
+    if (notice.kind === "commission_deposit_verified")
+      return t("noticeCommissionDepositVerified");
+    if (notice.kind === "commission_receipt_submitted")
+      return t("noticeCommissionReceiptSubmitted");
+    if (notice.kind === "commission_receipt_approved")
+      return t("noticeCommissionReceiptApproved");
+    if (notice.kind === "commission_receipt_rejected")
+      return t("noticeCommissionReceiptRejected");
+    if (notice.kind === "commission_payment_reconciliation")
+      return t("noticeCommissionPaymentReconciliation");
+    if (notice.kind === "commission_settlement_requested")
+      return t("noticeCommissionSettlementRequested");
+    if (notice.kind === "commission_settlement_verified")
+      return t("noticeCommissionSettlementVerified");
+    if (notice.kind === "commission_refund_updated")
+      return t("noticeCommissionRefundUpdated");
     return t("noticeWelcome");
   };
 

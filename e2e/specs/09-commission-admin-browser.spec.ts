@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { Client } from "pg";
@@ -214,7 +214,23 @@ async function prepareReceiptQuote(databaseUrl: string, id: string) {
       nextActor: "customer",
       approvedSnapshot: {
         approvedAt: Date.now(),
-        quote: { priceToman: 10000, depositToman: 4000 },
+        brief: current.payload.brief ?? {},
+        quote: {
+          specification: {
+            fa: "سفارش آزمایشی تکمیل‌شده",
+            en: "Complete test commission specification",
+          },
+          artistName: "هنرمند آزمایشی",
+          priceToman: 10000,
+          priceUsd: 1,
+          depositToman: 4000,
+          depositUsd: 0.4,
+          completionWindow: { fa: "چهار هفته", en: "Four weeks" },
+          includedRevisions: 1,
+          cancellationRules: { fa: "طبق توافق", en: "As agreed" },
+          createdAt: Date.now(),
+          quoteRevision: 1,
+        },
       },
     };
     await client.query("BEGIN");
@@ -224,6 +240,32 @@ async function prepareReceiptQuote(databaseUrl: string, id: string) {
       [id, JSON.stringify(lifecycle), JSON.stringify(payload)],
     );
     await client.query("COMMIT");
+  } finally {
+    await client.end();
+  }
+}
+
+async function seedUncertainGatewayAttempt(
+  databaseUrl: string,
+  commissionId: string,
+) {
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const attemptId = randomUUID();
+    await client.query(
+      `INSERT INTO "CommissionPaymentAttempt"
+        ("id", "commissionId", "customerKey", "operationId", "requestHash", "kind", "method", "amountToman", "quoteRevision", "status", "authority", "providerReference", "providerEvidence", "failureCode")
+       VALUES ($1,$2,'user:e2e-customer',$3,'e2e-uncertain','deposit','zarinpal',4000,1,'verification_pending',$4,NULL,$5::jsonb,'provider_verification_uncertain')`,
+      [
+        attemptId,
+        commissionId,
+        randomUUID(),
+        `AUTH-${attemptId}`,
+        JSON.stringify({ verificationUncertain: true }),
+      ],
+    );
+    return attemptId;
   } finally {
     await client.end();
   }
@@ -1195,8 +1237,18 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       state.apiUrl,
       "رسید قابل رد E2E",
     );
+    const reconciliation = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "پرداخت نامطمئن قابل تطبیق E2E",
+    );
     await prepareReceiptQuote(state.databaseUrl, approved.id);
     await prepareReceiptQuote(state.databaseUrl, rejected.id);
+    await prepareReceiptQuote(state.databaseUrl, reconciliation.id);
+    const uncertainAttemptId = await seedUncertainGatewayAttempt(
+      state.databaseUrl,
+      reconciliation.id,
+    );
 
     const forged = await customer.context.request.post(
       `${state.apiUrl}/commissions/${approved.id}/payment-evidence`,
@@ -1235,6 +1287,23 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       );
       expect(list.status()).toBe(403);
     }
+    const managerQueue = await manager.context.request.get(
+      `${state.apiUrl}/commissions/finance/receipts?status=pending_review&kind=deposit&commissionId=${approved.id}`,
+    );
+    expect(managerQueue.status()).toBe(403);
+    const managerResolve = await manager.context.request.post(
+      `${state.apiUrl}/commissions/finance/attempts/${uncertainAttemptId}/resolve`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: 1,
+          decision: "confirm_payment",
+          providerReference: "UNAUTHORIZED-REF",
+          reason: "Manager cannot reconcile this transaction.",
+        },
+      },
+    );
+    expect(managerResolve.status()).toBe(403);
     const managerReview = await manager.context.request.post(
       `${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence/${evidenceA.id}/review`,
       {
@@ -1252,6 +1321,22 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     expect([401, 403]).toContain(customerReview.status());
 
     const finance = await openAs(browser, "finance");
+    const financeQueue = await finance.context.request.get(
+      `${state.apiUrl}/commissions/finance/receipts?status=pending_review&kind=deposit&commissionId=${approved.id}`,
+    );
+    expect(financeQueue.status()).toBe(200);
+    expect(
+      (await financeQueue.json()).map((item: { id: string }) => item.id),
+    ).toContain(evidenceA.id);
+    const reconciliationQueue = await finance.context.request.get(
+      `${state.apiUrl}/commissions/finance/reconciliation`,
+    );
+    expect(reconciliationQueue.status()).toBe(200);
+    expect(
+      (await reconciliationQueue.json()).attempts.map(
+        (item: { id: string }) => item.id,
+      ),
+    ).toContain(uncertainAttemptId);
     const financeAssign = await finance.context.request.post(
       `${state.apiUrl}/admin/commissions/${approved.id}/commands`,
       {
@@ -1292,11 +1377,62 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
 
     await openAdminCommission(finance.page, state.adminUrl, approved.id);
     await expect(
+      finance.page.getByRole("heading", { name: "صف رسیدهای پرداخت" }),
+    ).toBeVisible();
+    await expect(
+      finance.page
+        .getByRole("region", { name: "صف رسیدهای پرداخت" })
+        .getByText(approved.id, { exact: true }),
+    ).toBeVisible();
+    const reconciliationCard = finance.page
+      .getByRole("region", { name: "صف تطبیق مالی" })
+      .locator("article")
+      .filter({ hasText: reconciliation.id });
+    await expect(reconciliationCard).toBeVisible();
+    await reconciliationCard
+      .getByLabel("شناسه مرجع درگاه")
+      .fill("E2E-FINANCE-REF-204");
+    await reconciliationCard
+      .getByLabel("توضیح تطبیق")
+      .fill("Verified against isolated gateway records.");
+    finance.page.once("dialog", (dialog) => dialog.accept());
+    await reconciliationCard
+      .getByRole("button", { name: "تأیید تراکنش دریافت‌شده" })
+      .click();
+    await expect(reconciliationCard).toHaveCount(0);
+    const reconciliationDb = new Client({
+      connectionString: state.databaseUrl,
+    });
+    await reconciliationDb.connect();
+    try {
+      const attempt = await reconciliationDb.query<{
+        status: string;
+        providerEvidence: { reconciliation?: Array<{ actorKey?: string }> };
+      }>(
+        'SELECT status, "providerEvidence" FROM "CommissionPaymentAttempt" WHERE id=$1',
+        [uncertainAttemptId],
+      );
+      expect(attempt.rows[0]?.status).toBe("verified");
+      expect(
+        attempt.rows[0]?.providerEvidence.reconciliation?.[0]?.actorKey,
+      ).toBe("user:e2e-finance");
+      const events = await reconciliationDb.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM "CommissionFinancialEvent" WHERE "attemptId"=$1',
+        [uncertainAttemptId],
+      );
+      expect(events.rows[0]?.count).toBe("1");
+    } finally {
+      await reconciliationDb.end();
+    }
+    await expect(
       finance.page.getByRole("tab", { name: "مسئول سفارش" }),
     ).toHaveCount(0);
     await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
-    await expect(finance.page.getByText("در انتظار بررسی")).toBeVisible();
-    await expect(finance.page.getByText("۴٬۰۰۰ تومان")).toBeVisible();
+    const receiptReview = finance.page.getByRole("region", {
+      name: "بررسی رسید پرداخت",
+    });
+    await expect(receiptReview.getByText("در انتظار بررسی")).toBeVisible();
+    await expect(receiptReview.getByText("۴٬۰۰۰ تومان")).toBeVisible();
     for (const width of widths)
       await shot(finance.page, testInfo, "admin-finance-receipt-review", width);
 
@@ -1317,7 +1453,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await finance.page.getByRole("button", { name: "تأیید رسید" }).click();
     await finance.page.getByRole("button", { name: "تأیید پرداخت" }).click();
     await expect(finance.page.getByText("رسید تأیید شد.")).toBeVisible();
-    await expect(finance.page.getByText("تأییدشده")).toBeVisible();
+    await expect(
+      receiptReview.getByText("تأییدشده", { exact: true }),
+    ).toBeVisible();
     const verifiedRows = await customer.context.request
       .get(`${state.apiUrl}/admin/commissions/${approved.id}/payment-evidence`)
       .catch(() => null);
@@ -1363,7 +1501,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await expect(
       finance.page.getByText("رسید با ثبت دلیل رد شد."),
     ).toBeVisible();
-    await expect(finance.page.getByText("ردشده")).toBeVisible();
+    await expect(
+      receiptReview.getByText("ردشده", { exact: true }),
+    ).toBeVisible();
     await expect(
       finance.page.getByText("دلیل رد: تصویر رسید خوانا نیست."),
     ).toBeVisible();
@@ -1431,5 +1571,264 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       manager.context.close(),
       finance.context.close(),
     ]);
+  });
+
+  test("commission online deposit is verified by the isolated gateway, persists once, and renders responsively", async ({
+    browser,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const state = readRuntimeState();
+    const customer = await openAs(browser, "customer", 375);
+    const commission = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "پرداخت آنلاین سفارش آزمایشی",
+    );
+    await prepareReceiptQuote(state.databaseUrl, commission.id);
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const panel = customer.page.locator(".commission-payment-panel");
+    await expect(panel).toBeVisible();
+    for (const width of widths)
+      await shot(
+        customer.page,
+        testInfo,
+        "customer-commission-deposit-payment",
+        width,
+      );
+
+    await customer.page.getByRole("button", { name: "پرداخت امن" }).click();
+    await customer.page.waitForURL(
+      new RegExp(state.gatewayUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    );
+    await expect(customer.page.locator("#mock-pay")).toBeVisible();
+    await customer.page.locator("#mock-pay").click();
+    await customer.page.waitForURL(
+      new RegExp(`/making/${commission.id}.*payment=verified`),
+    );
+    await expect(
+      customer.page.getByText("پرداخت پس از تأیید سرور ثبت شد."),
+    ).toBeVisible();
+
+    const summaryResponse = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    expect(summaryResponse.status()).toBe(200);
+    const summary = await summaryResponse.json();
+    expect(summary.financial.verifiedDepositToman).toBe(4000);
+    expect(summary.financial.productionAllowed).toBe(true);
+    const noticeResponse = await customer.context.request.get(
+      `${state.apiUrl}/notices`,
+    );
+    expect(noticeResponse.status()).toBe(200);
+    const notices = await noticeResponse.json();
+    expect(
+      notices.notices.some(
+        (notice: { kind: string; productSlug?: string }) =>
+          notice.kind === "commission_deposit_verified" &&
+          notice.productSlug === commission.id,
+      ),
+    ).toBe(true);
+    expect(
+      summary.events.filter(
+        (item: { eventType: string }) => item.eventType === "payment_verified",
+      ),
+    ).toHaveLength(0);
+
+    const client = new Client({ connectionString: state.databaseUrl });
+    await client.connect();
+    try {
+      const attempt = await client.query<{ id: string; authority: string }>(
+        'SELECT id, "authority" FROM "CommissionPaymentAttempt" WHERE "commissionId" = $1 AND "kind" = \'deposit\'',
+        [commission.id],
+      );
+      expect(attempt.rows).toHaveLength(1);
+      const duplicate = await customer.context.request.get(
+        `${state.apiUrl}/commissions/${commission.id}/payments/callback?attempt=${attempt.rows[0].id}&Authority=${attempt.rows[0].authority}&Status=OK`,
+        { maxRedirects: 0 },
+      );
+      expect(duplicate.status()).toBe(303);
+      const count = await client.query<{ count: number }>(
+        'SELECT count(*)::int AS count FROM "CommissionFinancialEvent" WHERE "attemptId" = $1 AND "eventType" = \'payment_verified\'',
+        [attempt.rows[0].id],
+      );
+      expect(count.rows[0].count).toBe(1);
+    } finally {
+      await client.end();
+    }
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    const refreshedBreakdown = customer.page.locator(
+      ".commission-payment-breakdown",
+    );
+    await expect(refreshedBreakdown).toBeVisible();
+    await expect(refreshedBreakdown).toContainText("۴٬۰۰۰");
+    await customer.context.close();
+  });
+
+  test("customer submits private card-transfer receipt, sees rejection, resubmits, and receives verified credit", async ({
+    browser,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const state = readRuntimeState();
+    const customer = await openAs(browser, "customer", 375);
+    const commission = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "رسید کارت به کارت آزمایشی",
+    );
+    await prepareReceiptQuote(state.databaseUrl, commission.id);
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const panel = customer.page.locator(".commission-payment-panel");
+    await expect(panel).toBeVisible();
+    await expect(panel.getByText("مانده قابل پرداخت")).toBeVisible();
+    for (const width of widths)
+      await shot(customer.page, testInfo, "customer-payment-methods", width);
+
+    const chooseTransfer = async () => {
+      await panel
+        .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
+        .check();
+      await panel.getByRole("button", { name: "نمایش اطلاعات کارت" }).click();
+      await expect(panel.getByText("6037-9912-3456-7890")).toBeVisible();
+      await expect(panel.getByText("RAD QA Account")).toBeVisible();
+      await expect(
+        panel
+          .locator(".commission-payment-instructions")
+          .getByText("۴٬۰۰۰ تومان"),
+      ).toBeVisible();
+      for (const width of widths)
+        await shot(
+          customer.page,
+          testInfo,
+          "customer-card-transfer-instructions",
+          width,
+        );
+    };
+    const submitReceipt = async (suffix: string) => {
+      const png = await sharp({
+        create: {
+          width: 3,
+          height: 2,
+          channels: 3,
+          background: {
+            r: suffix === "ONE" ? 178 : 130,
+            g: 130,
+            b: suffix === "ONE" ? 99 : 178,
+          },
+        },
+      })
+        .png()
+        .toBuffer();
+      await panel.getByLabel("مبلغ انتقال‌یافته (تومان)").fill("4000");
+      await panel.getByLabel("شناسه پیگیری بانکی").fill(`E2E-CARD-${suffix}`);
+      await panel.getByLabel("تاریخ انتقال").fill("2026-12-07");
+      await panel.getByLabel("تصویر یا PDF رسید").setInputFiles({
+        name: `qa-receipt-${suffix}.png`,
+        mimeType: "image/png",
+        buffer: png,
+      });
+      await expect(
+        panel.getByRole("img", { name: "پیش‌نمایش رسید" }),
+      ).toBeVisible();
+      for (const width of widths)
+        await shot(
+          customer.page,
+          testInfo,
+          `customer-receipt-${suffix}`,
+          width,
+        );
+      await panel
+        .getByRole("button", { name: "ارسال برای بررسی مالی" })
+        .click();
+      await expect(
+        panel.getByText("رسید ارسال شد؛ تا تأیید مالی، پرداخت قطعی نیست."),
+      ).toBeVisible();
+      await expect(panel.getByText("در انتظار بررسی").first()).toBeVisible();
+      const summaryResponse = await customer.context.request.get(
+        `${state.apiUrl}/commissions/${commission.id}/payments`,
+      );
+      expect(summaryResponse.status()).toBe(200);
+      const summary = await summaryResponse.json();
+      expect(summary.financial.verifiedDepositToman).toBe(0);
+      expect(summary.financial.productionAllowed).toBe(false);
+      expect(summary.receipts[0].status).toBe("pending_review");
+      return summary.receipts[0].id as string;
+    };
+
+    await chooseTransfer();
+    const firstEvidenceId = await submitReceipt("ONE");
+    const finance = await openAs(browser, "finance", 390);
+    await openAdminCommission(finance.page, state.adminUrl, commission.id);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    const reviewRegion = finance.page.getByRole("region", {
+      name: "بررسی رسید پرداخت",
+    });
+    await expect(
+      reviewRegion.getByText("شناسه پیگیری: e2ecardone"),
+    ).toBeVisible();
+    await expect(
+      reviewRegion.getByRole("link", { name: /مشاهده تصویر رسید/ }),
+    ).toBeVisible();
+    await expect(
+      reviewRegion.getByText(/تاریخ انتقال: ۱۶ آذر ۱۴۰۵/),
+    ).toBeVisible();
+    await reviewRegion
+      .locator(`#receipt-reason-${firstEvidenceId}`)
+      .fill("رسید آزمایشی نیاز به تصویر خواناتر دارد.");
+    await reviewRegion.getByRole("button", { name: "رد رسید" }).click();
+    await finance.page.getByRole("button", { name: "ثبت رد رسید" }).click();
+    await expect(
+      finance.page.getByText("رسید با ثبت دلیل رد شد."),
+    ).toBeVisible();
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      panel.getByText("رسید آزمایشی نیاز به تصویر خواناتر دارد."),
+    ).toBeVisible();
+    await expect(
+      panel.getByText("ردشده", { exact: true }).first(),
+    ).toBeVisible();
+
+    await chooseTransfer();
+    const secondEvidenceId = await submitReceipt("TWO");
+    await finance.page.reload({ waitUntil: "domcontentloaded" });
+    await openAdminCommission(finance.page, state.adminUrl, commission.id);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    await expect(
+      reviewRegion.getByText("ردشده", { exact: true }),
+    ).toBeVisible();
+    await expect(
+      reviewRegion.getByText("شناسه پیگیری: e2ecardtwo"),
+    ).toBeVisible();
+    await finance.page.getByRole("button", { name: "تأیید رسید" }).click();
+    await finance.page.getByRole("button", { name: "تأیید پرداخت" }).click();
+    await expect(finance.page.getByText("رسید تأیید شد.")).toBeVisible();
+
+    const verified = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    expect(verified.status()).toBe(200);
+    const verifiedSummary = await verified.json();
+    expect(verifiedSummary.financial.verifiedDepositToman).toBe(4000);
+    expect(verifiedSummary.financial.productionAllowed).toBe(true);
+    expect(
+      verifiedSummary.receipts.map((receipt: { id: string }) => receipt.id),
+    ).toEqual([secondEvidenceId, firstEvidenceId]);
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      panel.getByText("پرداخت تأییدشده", { exact: true }).first(),
+    ).toBeVisible();
+    for (const width of widths)
+      await shot(
+        customer.page,
+        testInfo,
+        "customer-verified-card-transfer",
+        width,
+      );
+    await Promise.all([customer.context.close(), finance.context.close()]);
   });
 });

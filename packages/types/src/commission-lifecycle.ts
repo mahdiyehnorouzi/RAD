@@ -37,6 +37,18 @@ export type CommissionPaymentStatus =
   | "failed"
   | "refunded";
 export type CommissionPaymentKind = "deposit" | "balance";
+export type CommissionPaymentMethod = "zarinpal" | "card_to_card";
+export type CommissionPaymentAttemptStatus =
+  | "created"
+  | "awaiting_gateway"
+  | "verification_pending"
+  | "under_review"
+  | "verified"
+  | "failed"
+  | "canceled"
+  | "expired"
+  | "rejected"
+  | "requires_reconciliation";
 export type CommissionPaymentEvidenceStatus =
   "pending_review" | "verified" | "rejected";
 
@@ -48,6 +60,22 @@ export type CommissionPaymentEvidenceSummary = {
   quoteRevision: number;
   status: CommissionPaymentEvidenceStatus;
   submittedAt: number;
+};
+
+/** Server-computed projection. Amounts use integer toman at the customer/API boundary. */
+export type CommissionFinancialSummary = {
+  currency: "TOMAN";
+  totalToman: number;
+  requiredDepositToman: number;
+  verifiedDepositToman: number;
+  verifiedBalanceToman: number;
+  refundedToman: number;
+  outstandingToman: number;
+  depositSettled: boolean;
+  fullySettled: boolean;
+  productionAllowed: boolean;
+  shippingAllowed: boolean;
+  requiresReconciliation: boolean;
 };
 
 /** Immutable version submitted for customer review. `fields` is domain-flexible,

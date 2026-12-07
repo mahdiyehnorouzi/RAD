@@ -48,6 +48,21 @@ export class CommissionPaymentEvidence {
   @Column("text", { unique: true })
   receiptHash!: string;
 
+  @Column("integer", { nullable: true })
+  submittedAmountToman!: number | null;
+
+  @Column("text", { nullable: true })
+  bankReference!: string | null;
+
+  @Column("timestamptz", { nullable: true })
+  transferDate!: Date | null;
+
+  @Column("uuid", { nullable: true })
+  paymentAttemptId!: string | null;
+
+  @Column("uuid", { nullable: true })
+  receiptAttachmentId!: string | null;
+
   @Column("text", { default: "pending_review" })
   status!: CommissionPaymentEvidenceStatus;
 
