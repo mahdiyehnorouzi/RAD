@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { MockZarinpalGateway } from "./support/mock-zarinpal";
+import { MockCommissionMediaStore } from "./support/mock-commission-media-store";
 import { writeRuntimeState, STATE_PATH } from "./support/state";
 
 // Anchored at process.cwd() rather than __dirname/import.meta.url: this
@@ -41,6 +42,7 @@ const ADMIN_DIR = path.join(REPO_ROOT, "apps", "admin");
 let pg: EmbeddedPostgres | undefined;
 let pgDataDir = "";
 let gateway: MockZarinpalGateway | undefined;
+let commissionMediaStore: MockCommissionMediaStore | undefined;
 let apiProcess: ChildProcess | undefined;
 let storefrontProcess: ChildProcess | undefined;
 let adminProcess: ChildProcess | undefined;
@@ -175,6 +177,8 @@ export default async function globalSetup() {
   // 3. Local mock ZarinPal gateway.
   gateway = new MockZarinpalGateway();
   await gateway.start();
+  commissionMediaStore = new MockCommissionMediaStore();
+  await commissionMediaStore.start();
 
   // 4. The real API, pointed at the disposable DB and the mock gateway.
   //    The storefront's port is allocated here (before either process
@@ -204,6 +208,13 @@ export default async function globalSetup() {
       PORT: String(apiPort),
       HOST: "127.0.0.1",
       DATABASE_URL: databaseUrl,
+      SEAWEEDFS_ENDPOINT: commissionMediaStore.baseUrl,
+      SEAWEEDFS_BUCKET: "rad-e2e-public",
+      COMMISSION_MEDIA_BUCKET: "rad-e2e-private",
+      COMMISSION_MEDIA_UPLOAD_URL: commissionMediaStore.baseUrl,
+      SEAWEEDFS_ACCESS_KEY: "e2e-access-key",
+      SEAWEEDFS_SECRET_KEY: "e2e-secret-key",
+      SEAWEEDFS_REGION: "us-east-1",
       JWT_SECRET: jwtSecret,
       TYPEORM_SYNCHRONIZE: "false",
       PAYMENT_MODE: "gateway",
@@ -218,7 +229,15 @@ export default async function globalSetup() {
   // 5. The real storefront, pointed at that API.
   storefrontProcess = spawnLogged(
     "npx",
-    ["next", "dev", "-H", "127.0.0.1", "-p", String(storefrontPort)],
+    [
+      "next",
+      "dev",
+      "--webpack",
+      "-H",
+      "127.0.0.1",
+      "-p",
+      String(storefrontPort),
+    ],
     {
       cwd: STOREFRONT_DIR,
       label: "storefront",
@@ -236,7 +255,7 @@ export default async function globalSetup() {
   const adminUrl = `http://127.0.0.1:${adminPort}`;
   adminProcess = spawnLogged(
     "npx",
-    ["next", "dev", "-H", "127.0.0.1", "-p", String(adminPort)],
+    ["next", "dev", "--webpack", "-H", "127.0.0.1", "-p", String(adminPort)],
     {
       cwd: ADMIN_DIR,
       label: "admin",
@@ -274,6 +293,7 @@ export default async function globalSetup() {
     storefrontProcess?.kill("SIGTERM");
     apiProcess?.kill("SIGTERM");
     await gateway?.stop();
+    await commissionMediaStore?.stop();
     try {
       await pg?.stop();
     } catch {

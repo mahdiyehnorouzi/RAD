@@ -5,15 +5,19 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
+  Optional,
   UnauthorizedException,
 } from "@nestjs/common";
 import { createHash, randomUUID } from "node:crypto";
 import { InjectRepository } from "@nestjs/typeorm";
-import { EntityManager, Repository } from "typeorm";
+import { EntityManager, In, LessThan, Repository } from "typeorm";
 import {
   Commission,
   CommissionCommandReceipt,
   CommissionPaymentEvidence,
+  CommissionAttachment,
   User,
 } from "../database/entities";
 import { IdentityService } from "../common/identity.service";
@@ -29,6 +33,8 @@ import type {
   CommissionCommandResult,
   CommissionLifecycle,
   CommissionPaymentEvidenceSummary,
+  CommissionNegotiationCommand,
+  CommissionQuoteVersion,
 } from "@rad/types";
 import { createSubmittedCommission } from "./commission.factory";
 import {
@@ -38,7 +44,13 @@ import {
 } from "./commission.mutate";
 import type { LocaleCopy, MakingCommission } from "./commission.types";
 import type { CommissionDecideDto, CreateCommissionDto } from "./dto";
+import type { CommissionNegotiationDto } from "./dto";
 import { classifyLegacyCommission } from "./commission-lifecycle";
+import {
+  COMMISSION_MEDIA_TYPES,
+  CommissionAttachmentStorageService,
+  type CommissionMediaKind,
+} from "./commission-attachment-storage.service";
 import {
   assertImageData,
   receiptImageError,
@@ -174,15 +186,407 @@ function stableJson(value: unknown): string {
 }
 
 @Injectable()
-export class CommissionsService {
+export class CommissionsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(CommissionsService.name);
+  private attachmentCleanupTimer?: NodeJS.Timeout;
 
   constructor(
     @InjectRepository(Commission)
     private readonly commissions: Repository<Commission>,
     private readonly identity: IdentityService,
     private readonly notices: NoticesService,
+    @Optional()
+    @InjectRepository(CommissionAttachment)
+    private readonly attachmentRows?: Repository<CommissionAttachment>,
+    @Optional()
+    private readonly attachmentStorage?: CommissionAttachmentStorageService,
   ) {}
+
+  onModuleInit() {
+    this.attachmentCleanupTimer = setInterval(() => {
+      void this.cleanupExpiredConversationAttachments();
+    }, 60 * 60_000);
+    this.attachmentCleanupTimer.unref();
+    void this.cleanupExpiredConversationAttachments();
+  }
+  onModuleDestroy() {
+    if (this.attachmentCleanupTimer) clearInterval(this.attachmentCleanupTimer);
+  }
+
+  private async cleanupExpiredConversationAttachments() {
+    if (!this.attachmentRows || !this.attachmentStorage) return;
+    const expired = await this.attachmentRows
+      .find({
+        where: {
+          status: In(["pending", "ready", "deleting"]),
+          expiresAt: LessThan(new Date()),
+        },
+      })
+      .catch(() => []);
+    for (const item of expired) {
+      try {
+        const claimed = await this.attachmentRows.manager.transaction(
+          async (manager) => {
+            const current = await manager
+              .getRepository(CommissionAttachment)
+              .findOne({
+                where: { id: item.id },
+                lock: { mode: "pessimistic_write" },
+              });
+            if (
+              !current ||
+              !["pending", "ready", "deleting"].includes(current.status) ||
+              current.expiresAt.getTime() > Date.now()
+            )
+              return null;
+            current.status = "deleting";
+            return manager.getRepository(CommissionAttachment).save(current);
+          },
+        );
+        if (!claimed) continue;
+        await this.attachmentStorage.delete(item.objectKey);
+        await this.attachmentRows.delete({ id: item.id, status: "deleting" });
+      } catch (error) {
+        this.logger.warn(
+          `Expired commission upload cleanup deferred: ${item.id}`,
+        );
+      }
+    }
+  }
+
+  async signConversationAttachment(
+    actor: Actor,
+    commissionId: string,
+    input: { fileName: string; mimeType: string; sizeBytes: number },
+  ) {
+    const row = await this.requireRow(commissionId);
+    this.assertConversationActor(actor, row, true);
+    if (!this.attachmentRows || !this.attachmentStorage)
+      throw new ConflictException("بارگذاری فایل سفارش در دسترس نیست.");
+    // Expired unlinked objects are safe orphans. Retire only intent rows that
+    // were never linked to a persisted message; linked history is immutable.
+    await this.cleanupExpiredConversationAttachments();
+    const safeName = input.fileName
+      .replace(/[\\/\u0000-\u001f]/g, "_")
+      .trim()
+      .slice(0, 180);
+    if (!safeName) throw new BadRequestException("نام فایل معتبر نیست.");
+    const kind = Object.entries(COMMISSION_MEDIA_TYPES).find(
+      ([, types]) => input.mimeType in types,
+    )?.[0] as CommissionMediaKind | undefined;
+    if (
+      !kind ||
+      !Number.isSafeInteger(input.sizeBytes) ||
+      input.sizeBytes < 1 ||
+      input.sizeBytes > COMMISSION_MEDIA_TYPES[kind][input.mimeType]!
+    )
+      throw new BadRequestException("نوع یا اندازه فایل مجاز نیست.");
+    const id = randomUUID();
+    const signed = await this.attachmentStorage.signUpload(
+      id,
+      input.mimeType,
+      input.sizeBytes,
+    );
+    const { objectKey, ...upload } = signed;
+    const attachment = this.attachmentRows.create({
+      id,
+      commissionId,
+      ownerKey: this.identity.key(actor),
+      objectKey,
+      fileName: safeName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      mediaKind: kind,
+      status: "pending",
+      messageId: null,
+      expiresAt: new Date(Date.now() + 15 * 60_000),
+    });
+    try {
+      await this.attachmentRows.save(attachment);
+    } catch (error) {
+      await this.attachmentStorage.delete(objectKey);
+      throw error;
+    }
+    return {
+      attachmentId: id,
+      ...upload,
+      expiresAt: attachment.expiresAt.getTime(),
+    };
+  }
+
+  async verifyConversationAttachment(
+    actor: Actor,
+    commissionId: string,
+    attachmentId: string,
+  ) {
+    const row = await this.requireRow(commissionId);
+    this.assertConversationActor(actor, row, true);
+    const repo = this.requireAttachmentRows();
+    const attachment = await repo.findOne({
+      where: {
+        id: attachmentId,
+        commissionId,
+        ownerKey: this.identity.key(actor),
+      },
+    });
+    if (!attachment)
+      throw new NotFoundException(
+        "نشست بارگذاری فایل پیدا نشد یا منقضی شده است.",
+      );
+    const result = () => ({
+      id: attachment.id,
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      sizeBytes: attachment.sizeBytes,
+      mediaKind: attachment.mediaKind,
+    });
+    // A client may retry after the server committed READY but its response
+    // was lost. Keep verification idempotent while refusing expired intents.
+    if (attachment.status === "ready" || attachment.status === "linked")
+      return result();
+    if (
+      attachment.status !== "pending" ||
+      attachment.expiresAt.getTime() <= Date.now()
+    )
+      throw new NotFoundException(
+        "نشست بارگذاری فایل پیدا نشد یا منقضی شده است.",
+      );
+    await this.requireAttachmentStorage().verify(
+      attachment.objectKey,
+      attachment.mimeType,
+      attachment.sizeBytes,
+    );
+    // Cleanup claims expired rows with a status transition to DELETING. A
+    // compare-and-swap prevents a verification that raced cleanup from
+    // resurrecting metadata for an object that has already been removed.
+    const markedReady = await repo.update(
+      {
+        id: attachment.id,
+        commissionId,
+        ownerKey: attachment.ownerKey,
+        status: "pending",
+      },
+      { status: "ready" },
+    );
+    if (!markedReady.affected) {
+      const current = await repo.findOne({
+        where: {
+          id: attachment.id,
+          commissionId,
+          ownerKey: attachment.ownerKey,
+        },
+      });
+      if (current?.status === "ready" || current?.status === "linked")
+        return result();
+      throw new ConflictException("نشست بارگذاری هم‌زمان منقضی شده است.");
+    }
+    return result();
+  }
+
+  async linkConversationAttachments(
+    actor: Actor,
+    commissionId: string,
+    messageId: string,
+    attachmentIds: string[],
+  ) {
+    if (!attachmentIds.length || attachmentIds.length > 8)
+      throw new BadRequestException("تعداد فایل‌های پیام مجاز نیست.");
+    this.requireAttachmentRows();
+    return this.commissions.manager.transaction(async (manager) => {
+      await this.markLifecycleWriter(manager);
+      const commission = await manager.getRepository(Commission).findOne({
+        where: { id: commissionId },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!commission) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+      this.assertConversationActor(actor, commission, true);
+      const payload = this.toCommission(commission.payload);
+      const message = payload.messages.find((item) => item.id === messageId);
+      if (
+        !message ||
+        message.internal ||
+        (actor.user?.role === "customer" && message.author !== "customer") ||
+        (actor.user?.role === "artist" && message.author !== "artist")
+      )
+        throw new ForbiddenException(
+          "دسترسی به پیام برای پیوست فایل مجاز نیست.",
+        );
+      const rows = await manager.getRepository(CommissionAttachment).find({
+        where: { id: In(attachmentIds), commissionId },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (message.attachments?.length) {
+        const existingIds = message.attachments.map(({ id }) => id).sort();
+        const requestedIds = [...attachmentIds].sort();
+        if (
+          existingIds.length === requestedIds.length &&
+          rows.length === requestedIds.length &&
+          existingIds.every((id, index) => id === requestedIds[index]) &&
+          rows.every(
+            (item) =>
+              item.ownerKey === this.identity.key(actor) &&
+              item.status === "linked" &&
+              item.messageId === messageId,
+          )
+        )
+          return message.attachments;
+        throw new ConflictException("این پیام قبلاً فایل پیوست دیگری دارد.");
+      }
+      if (
+        rows.length !== attachmentIds.length ||
+        rows.some(
+          (item) =>
+            item.ownerKey !== this.identity.key(actor) ||
+            item.status !== "ready" ||
+            item.expiresAt.getTime() <= Date.now(),
+        )
+      )
+        throw new ForbiddenException(
+          "فایل پیوست‌شده متعلق به این سفارش یا فرستنده نیست.",
+        );
+      message.attachments = rows.map((item) => ({
+        id: item.id,
+        fileName: item.fileName,
+        mimeType: item.mimeType,
+        sizeBytes: item.sizeBytes,
+        mediaKind: item.mediaKind,
+        downloadPath: `/backend/commissions/${commissionId}/attachments/${item.id}`,
+      }));
+      for (const item of rows) {
+        item.status = "linked";
+        item.messageId = messageId;
+        item.messageSnapshot = message;
+      }
+      const attachmentUpdate = await manager.query(
+        `UPDATE "CommissionAttachment" SET "status"='linked', "messageId"=$2, "messageSnapshot"=$3::jsonb WHERE "id"=ANY($1::uuid[]) AND "commissionId"=$4 RETURNING "id","messageSnapshot"`,
+        [attachmentIds, messageId, JSON.stringify(message), commissionId],
+      );
+      // TypeORM's postgres query runner returns [rows, rowCount] for DML
+      // statements with RETURNING, unlike a SELECT which returns rows alone.
+      const savedAttachments = (
+        Array.isArray(attachmentUpdate[0])
+          ? attachmentUpdate[0]
+          : attachmentUpdate
+      ) as Array<{ id: string; messageSnapshot: unknown }>;
+      if (
+        savedAttachments.length !== attachmentIds.length ||
+        savedAttachments.some((item) => !item.messageSnapshot)
+      )
+        throw new ConflictException("ثبت نسخه پیام پیوست‌شده ناموفق بود.");
+      const lifecycle = commission.lifecycle ?? this.lifecycle(commission);
+      // Build a fresh immutable JSON object so TypeORM sees nested message
+      // attachment changes as a payload update.
+      const nextPayload = { ...payload, messages: [...payload.messages] };
+      await manager
+        .getRepository(Commission)
+        .update({ id: commissionId }, { payload: nextPayload, lifecycle });
+      const persisted = await manager.getRepository(Commission).findOne({
+        where: { id: commissionId },
+      });
+      const savedPayload = this.toCommission(persisted?.payload);
+      const savedMessage = savedPayload.messages.find(
+        (item) => item.id === messageId,
+      );
+      if (!savedMessage?.attachments?.length)
+        throw new ConflictException("ثبت فایل‌های پیام ناموفق بود.");
+      return savedMessage.attachments;
+    });
+  }
+
+  async getConversationAttachment(
+    actor: Actor,
+    commissionId: string,
+    attachmentId: string,
+  ) {
+    const row = await this.requireRow(commissionId);
+    this.assertConversationActor(actor, row, false);
+    const attachment = await this.requireAttachmentRows().findOne({
+      where: { id: attachmentId, commissionId, status: "linked" },
+    });
+    if (!attachment) throw new NotFoundException("فایل پیوست پیدا نشد.");
+    const object = await this.requireAttachmentStorage().open(
+      attachment.objectKey,
+    );
+    return {
+      body: object.Body!,
+      fileName: attachment.fileName,
+      mimeType: attachment.mimeType,
+      mediaKind: attachment.mediaKind,
+    };
+  }
+
+  private requireAttachmentRows() {
+    if (!this.attachmentRows)
+      throw new ConflictException("بارگذاری فایل سفارش در دسترس نیست.");
+    return this.attachmentRows;
+  }
+  private async restoreAttachmentMessages(
+    commissionId: string,
+    input: MakingCommission,
+  ): Promise<MakingCommission> {
+    if (!this.attachmentRows) return input;
+    const linked = await this.attachmentRows.find({
+      where: { commissionId, status: "linked" },
+      order: { createdAt: "ASC" },
+    });
+    if (!linked.length) return input;
+    const messages = [...input.messages];
+    for (const attachment of linked) {
+      if (!attachment.messageId) continue;
+      let message = messages.find(
+        (candidate) => candidate.id === attachment.messageId,
+      );
+      if (!message && attachment.messageSnapshot) {
+        message = attachment.messageSnapshot as (typeof messages)[number];
+        messages.push(message);
+      }
+      if (!message) continue;
+      const current = message.attachments ?? [];
+      if (!current.some((item) => item.id === attachment.id)) {
+        message.attachments = [
+          ...current,
+          {
+            id: attachment.id,
+            fileName: attachment.fileName,
+            mimeType: attachment.mimeType,
+            sizeBytes: attachment.sizeBytes,
+            mediaKind: attachment.mediaKind,
+            downloadPath: `/backend/commissions/${commissionId}/attachments/${attachment.id}`,
+          },
+        ];
+      }
+    }
+    messages.sort((left, right) => left.createdAt - right.createdAt);
+    return { ...input, messages };
+  }
+  private requireAttachmentStorage() {
+    if (!this.attachmentStorage)
+      throw new ConflictException("فضای خصوصی فایل‌های سفارش آماده نیست.");
+    return this.attachmentStorage;
+  }
+  private assertConversationActor(
+    actor: Actor,
+    row: Commission,
+    write: boolean,
+  ) {
+    if (this.identity.key(actor) === row.ownerKey) return;
+    if (
+      actor.user?.role === "artist" &&
+      this.lifecycle(row).assignedArtistId === actor.user.id
+    )
+      return;
+    if (
+      actor.user?.role === "admin" &&
+      canAdmin(
+        actor.user.adminRole ?? undefined,
+        write ? "commission.write" : "commission.read",
+      )
+    )
+      return;
+    throw new ForbiddenException(
+      "برای دسترسی به گفت‌وگوی این سفارش مجاز نیستید.",
+    );
+  }
 
   async listMine(actor: Actor) {
     if (!actor.user) return [];
@@ -190,7 +594,17 @@ export class CommissionsService {
       where: { ownerKey: this.identity.key(actor) },
       order: { updatedAt: "DESC" },
     });
-    return rows.map((row) => this.toCustomer(row.payload, this.lifecycle(row)));
+    return Promise.all(
+      rows.map(async (row) =>
+        this.toCustomer(
+          await this.restoreAttachmentMessages(
+            row.id,
+            this.toCommission(row.payload),
+          ),
+          this.lifecycle(row),
+        ),
+      ),
+    );
   }
 
   async listWorkshop(actor: Actor) {
@@ -202,16 +616,39 @@ export class CommissionsService {
             (row) => this.lifecycle(row).assignedArtistId === actor.user!.id,
           )
         : rows;
-    return visible.map((row) => ({
-      ...this.toCommission(row.payload),
-      lifecycle: this.lifecycle(row),
-    }));
+    return Promise.all(
+      visible.map(async (row) =>
+        this.toWorkshop(
+          await this.restoreAttachmentMessages(
+            row.id,
+            this.toCommission(row.payload),
+          ),
+          this.lifecycle(row),
+        ),
+      ),
+    );
+  }
+
+  async getWorkshopCommission(actor: Actor, id: string) {
+    this.requireMaker(actor);
+    const row = await this.commissions.findOne({ where: { id } });
+    if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+    if (actor.user?.role === "artist") this.assertAssignedArtist(actor, row);
+    else this.requireAdminPermission(actor, "commission.write");
+    return this.toWorkshop(
+      await this.restoreAttachmentMessages(id, this.toCommission(row.payload)),
+      this.lifecycle(row),
+    );
   }
 
   async getMine(actor: Actor, id: string) {
     this.requireSignedIn(actor);
     const row = await this.requireOwned(actor, id);
-    return this.toCustomer(row.payload, this.lifecycle(row));
+    const restored = await this.restoreAttachmentMessages(
+      id,
+      this.toCommission(row.payload),
+    );
+    return this.toCustomer(restored, this.lifecycle(row));
   }
 
   async create(actor: Actor, input: CreateCommissionDto) {
@@ -415,7 +852,7 @@ export class CommissionsService {
       },
       (currentRow) => this.assertAssignedArtist(actor, currentRow),
     );
-    return { ...next, lifecycle: this.lifecycle(row) };
+    return this.toWorkshop(next, this.lifecycle(row));
   }
 
   async addMineMessage(
@@ -425,7 +862,7 @@ export class CommissionsService {
     operationId?: string,
   ) {
     this.requireSignedIn(actor);
-    const { next, row } = await this.mutateCommission(
+    const { previous, next, row } = await this.mutateCommission(
       id,
       (current) =>
         addCommissionMessage(current, {
@@ -435,13 +872,36 @@ export class CommissionsService {
         }),
       (currentRow) => this.requireOwnedActor(actor, currentRow),
     );
+    const assignedArtistId = this.lifecycle(row).assignedArtistId;
+    if (previous !== next && assignedArtistId) {
+      try {
+        await this.notices.createForOwner(
+          `user:${assignedArtistId}`,
+          "commission_message",
+          id,
+          next.messages.at(-1)?.id,
+        );
+      } catch {
+        this.logger.warn(`Customer commission message notice failed: ${id}`);
+      }
+    }
     return this.toCustomer(next, this.lifecycle(row));
   }
 
   async listAll(actor: Actor) {
     this.requireAdminPermission(actor, "commission.read");
     const rows = await this.commissions.find({ order: { updatedAt: "DESC" } });
-    return rows.map((row) => this.toAdmin(row));
+    return Promise.all(
+      rows.map(async (row) =>
+        this.toAdmin({
+          ...row,
+          payload: await this.restoreAttachmentMessages(
+            row.id,
+            this.toCommission(row.payload),
+          ),
+        }),
+      ),
+    );
   }
 
   async listAssignableArtists(actor: Actor, commissionId?: string) {
@@ -624,7 +1084,13 @@ export class CommissionsService {
     this.requireAdminPermission(actor, "commission.read");
     const row = await this.commissions.findOne({ where: { id } });
     if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
-    return this.toAdmin(row);
+    return this.toAdmin({
+      ...row,
+      payload: await this.restoreAttachmentMessages(
+        id,
+        this.toCommission(row.payload),
+      ),
+    });
   }
 
   /**
@@ -988,6 +1454,11 @@ export class CommissionsService {
     operationId?: string,
   ): Promise<MakingCommission> {
     this.requireSignedIn(actor);
+    if (internal) {
+      throw new ForbiddenException(
+        "یادداشت داخلی فقط از مسیر مجاز مدیریت ثبت می‌شود.",
+      );
+    }
     const { row, previous, next } = await this.mutateCommission(
       id,
       (current) =>
@@ -1011,7 +1482,7 @@ export class CommissionsService {
         this.logger.warn(`Commission message notice failed: ${id}`);
       }
     }
-    return { ...next, lifecycle: this.lifecycle(row) };
+    return this.toWorkshop(next, this.lifecycle(row));
   }
 
   async saveAdmin(actor: Actor, id: string, payload: MakingCommission) {
@@ -1312,6 +1783,406 @@ export class CommissionsService {
   }
 
   /**
+   * Versioned specification and quote commands. The commission row is the
+   * serialization point: versions, decisions, lifecycle revisions and the
+   * accepted immutable snapshot commit together under one lock.
+   */
+  async executeNegotiation(
+    actor: Actor,
+    id: string,
+    request: CommissionNegotiationDto,
+  ) {
+    this.requireSignedIn(actor);
+    const command = this.validateNegotiationCommand(request.command);
+    const actorKey = this.identity.key(actor);
+    const requestHash = createHash("sha256")
+      .update(stableJson(command))
+      .digest("hex");
+    let notificationOwner: string | null = null;
+    let expiredQuote = false;
+    const saved = await this.commissions.manager.transaction(
+      async (manager) => {
+        await this.markLifecycleWriter(manager);
+        const repo = manager.getRepository(Commission);
+        const row = await repo.findOne({
+          where: { id },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+        const lifecycle = this.lifecycle(row);
+        const receipts = manager.getRepository(CommissionCommandReceipt);
+        const prior = await receipts.findOne({
+          where: { commissionId: id, operationId: request.operationId },
+        });
+        if (prior) {
+          if (prior.actorKey !== actorKey || prior.requestHash !== requestHash)
+            throw new ConflictException(
+              "شناسه عملیات قبلاً برای درخواست دیگری استفاده شده است.",
+            );
+          expiredQuote =
+            (prior.result as { expired?: boolean }).expired === true;
+          return prior.result;
+        }
+        if (request.expectedRevision !== lifecycle.revision)
+          throw new ConflictException(
+            "این سفارش تغییر کرده است. صفحه را تازه‌سازی و دوباره تلاش کنید.",
+          );
+
+        const payload = this.toCommission(row.payload);
+        const specifications = [...(payload.specifications ?? [])];
+        const quotes = [...(payload.quotes ?? [])];
+        const customerDecision =
+          command.type === "decide_specification" ||
+          command.type === "decide_quote";
+        if (customerDecision) this.requireOwnedActor(actor, row);
+        else this.requireOperationalActor(actor, row);
+
+        const now = Date.now();
+        const nextLifecycle: CommissionLifecycle = {
+          ...lifecycle,
+          revision: lifecycle.revision + 1,
+        };
+        let result: Record<string, unknown> = {};
+        if (command.type === "submit_specification") {
+          if (lifecycle.phase !== "review")
+            throw new ConflictException(
+              "مشخصات در مرحله فعلی قابل ارسال نیست.",
+            );
+          const previousSpecification = specifications.at(-1);
+          if (
+            previousSpecification &&
+            previousSpecification.status !== "changes_requested"
+          )
+            throw new ConflictException(
+              "پیش از ارسال نسخه تازه، مشتری باید اصلاح نسخه فعلی را درخواست کند.",
+            );
+          const revision = lifecycle.specificationRevision + 1;
+          specifications.push({
+            revision,
+            fields: command.fields,
+            status: "submitted",
+            authorId: actor.user!.id,
+            submittedAt: now,
+            decisions: [],
+          });
+          nextLifecycle.specificationRevision = revision;
+          payload.stage = "feasibility";
+          payload.nextActor = "customer";
+          result = {
+            specification: specifications.at(-1),
+            lifecycle: nextLifecycle,
+          };
+        } else if (command.type === "decide_specification") {
+          const latest = specifications.at(-1);
+          if (
+            !latest ||
+            latest.revision !== command.revision ||
+            latest.status !== "submitted" ||
+            lifecycle.specificationRevision !== command.revision
+          )
+            throw new ConflictException("نسخه مشخصات دیگر قابل بررسی نیست.");
+          const decision =
+            command.decision === "accept" ? "accepted" : "changes_requested";
+          latest.status = decision;
+          latest.decisions.push({
+            actorId: actor.user!.id,
+            decision,
+            reason: command.reason,
+            at: now,
+          });
+          if (command.decision === "accept")
+            nextLifecycle.acceptedSpecificationRevision = latest.revision;
+          payload.stage = "feasibility";
+          payload.nextActor =
+            command.decision === "accept" ? "artist" : "artist";
+          result = { specification: latest, lifecycle: nextLifecycle };
+        } else if (command.type === "submit_quote") {
+          if (lifecycle.phase !== "review" && lifecycle.phase !== "quote")
+            throw new ConflictException(
+              "در این مرحله ارسال پیشنهاد تازه مجاز نیست.",
+            );
+          if (
+            !Number.isSafeInteger(command.artworkAmount) ||
+            command.artworkAmount <= 0 ||
+            !Number.isSafeInteger(command.depositAmount) ||
+            command.depositAmount <= 0 ||
+            (command.shippingAmount !== null &&
+              (!Number.isSafeInteger(command.shippingAmount) ||
+                command.shippingAmount < 0)) ||
+            !Number.isSafeInteger(command.productionDays) ||
+            command.productionDays < 1 ||
+            !Number.isSafeInteger(command.validUntil) ||
+            command.validUntil <= now ||
+            !command.deliveryWindow.trim()
+          )
+            throw new BadRequestException(
+              "مبلغ، زمان یا اعتبار پیشنهاد معتبر نیست.",
+            );
+          if (command.shippingAmount === null && !command.shippingTerms?.trim())
+            throw new BadRequestException(
+              "هزینه ارسال یا شرایط توافق‌شده آن را مشخص کنید.",
+            );
+          const totalAmount =
+            command.artworkAmount + (command.shippingAmount ?? 0);
+          if (
+            !Number.isSafeInteger(totalAmount) ||
+            command.depositAmount > totalAmount
+          )
+            throw new BadRequestException(
+              "جمع مبلغ یا بیعانه پیشنهاد معتبر نیست.",
+            );
+          const specificationRevision = command.specificationRevision;
+          if (command.specificationFields) {
+            if (
+              !Number.isSafeInteger(specificationRevision) ||
+              specificationRevision !== lifecycle.specificationRevision + 1
+            )
+              throw new ConflictException(
+                "نسخه مشخصات پیشنهاد با وضعیت سفارش هماهنگ نیست.",
+              );
+            specifications.push({
+              revision: specificationRevision,
+              fields: command.specificationFields,
+              status: "submitted",
+              authorId: actor.user!.id,
+              submittedAt: now,
+              decisions: [],
+            });
+            nextLifecycle.specificationRevision = specificationRevision;
+          } else if (
+            specificationRevision !== lifecycle.acceptedSpecificationRevision
+          ) {
+            throw new ConflictException(
+              "ابتدا نسخه مشخصات را تأیید کنید یا همراه پیشنهاد ارسال کنید.",
+            );
+          }
+          const previous = quotes.at(-1);
+          if (previous && previous.status === "pending")
+            throw new ConflictException(
+              "پیش از ارسال پیشنهاد تازه، مشتری باید بازنگری پیشنهاد فعلی را درخواست کند.",
+            );
+          if (previous && previous.status !== "accepted")
+            previous.status = "superseded";
+          const revision = lifecycle.quoteRevision + 1;
+          const quote: CommissionQuoteVersion = {
+            revision,
+            specificationRevision,
+            artworkAmount: command.artworkAmount,
+            depositAmount: command.depositAmount,
+            balanceAmount: totalAmount - command.depositAmount,
+            shippingAmount: command.shippingAmount,
+            shippingTerms: command.shippingTerms,
+            totalAmount,
+            currency: "IRR",
+            unit: "rial",
+            productionDays: command.productionDays,
+            deliveryWindow: command.deliveryWindow.trim(),
+            validUntil: command.validUntil,
+            explanation: command.explanation,
+            status: "pending",
+            authorId: actor.user!.id,
+            submittedAt: now,
+            decisions: [],
+          };
+          quotes.push(quote);
+          nextLifecycle.quoteRevision = revision;
+          nextLifecycle.phase = "quote";
+          payload.stage = "quote";
+          payload.nextActor = "customer";
+          result = { quote, lifecycle: nextLifecycle };
+        } else {
+          const latest = quotes.at(-1);
+          if (
+            !latest ||
+            latest.revision !== command.revision ||
+            latest.status !== "pending" ||
+            lifecycle.quoteRevision !== command.revision
+          )
+            throw new ConflictException(
+              "این پیشنهاد دیگر نسخه قابل اقدام نیست.",
+            );
+          if (latest.validUntil <= now) {
+            latest.status = "expired";
+            expiredQuote = true;
+            nextLifecycle.revision += 1;
+            result = { quote: latest, lifecycle: nextLifecycle, expired: true };
+          } else if (command.decision === "accept") {
+            if (
+              latest.specificationRevision !==
+              lifecycle.acceptedSpecificationRevision
+            ) {
+              const spec = specifications.find(
+                (item) => item.revision === latest.specificationRevision,
+              );
+              if (
+                !spec ||
+                spec.status !== "submitted" ||
+                command.type !== "decide_quote"
+              )
+                throw new ConflictException(
+                  "نسخه مشخصات پیشنهاد قابل تأیید نیست.",
+                );
+              spec.status = "accepted";
+              spec.decisions.push({
+                actorId: actor.user!.id,
+                decision: "accepted",
+                at: now,
+              });
+              nextLifecycle.acceptedSpecificationRevision = spec.revision;
+            }
+            if (latest.totalAmount % 10 || latest.depositAmount % 10)
+              throw new ConflictException(
+                "برای اتصال به پرداخت فعلی، مبلغ باید مضربی از ۱۰ ریال باشد.",
+              );
+            latest.status = "accepted";
+            nextLifecycle.acceptedQuoteRevision = latest.revision;
+            nextLifecycle.phase = "deposit";
+            payload.stage = "approval_deposit";
+            payload.nextActor = "customer";
+            const specification = specifications.find(
+              (item) => item.revision === latest.specificationRevision,
+            )!;
+            payload.approvedSnapshot = {
+              approvedAt: now,
+              specification: structuredClone(specification.fields),
+              quote: {
+                specification: {
+                  fa: JSON.stringify(specification.fields),
+                  en: JSON.stringify(specification.fields),
+                },
+                artistName: payload.artistName,
+                priceToman: latest.totalAmount / 10,
+                depositToman: latest.depositAmount / 10,
+                completionWindow: {
+                  fa: latest.deliveryWindow,
+                  en: latest.deliveryWindow,
+                },
+                currency: "IRR",
+                totalRial: latest.totalAmount,
+                depositRial: latest.depositAmount,
+                shippingRial: latest.shippingAmount,
+                shippingTerms: latest.shippingTerms,
+                productionDays: latest.productionDays,
+                deliveryWindow: latest.deliveryWindow,
+                quoteRevision: latest.revision,
+                specificationRevision: latest.specificationRevision,
+              },
+            };
+          } else {
+            latest.status = "changes_requested";
+            payload.nextActor = "artist";
+          }
+          if (!expiredQuote) {
+            latest.decisions.push({
+              actorId: actor.user!.id,
+              decision:
+                command.decision === "accept"
+                  ? "accepted"
+                  : "changes_requested",
+              reason: command.reason,
+              at: now,
+            });
+            result = { quote: latest, lifecycle: nextLifecycle };
+          }
+        }
+        payload.specifications = specifications;
+        payload.quotes = quotes;
+        payload.updatedAt = Math.max(now, payload.updatedAt + 1);
+        await repo.update({ id }, { lifecycle: nextLifecycle, payload });
+        result.lifecycle = nextLifecycle;
+        await receipts.save(
+          receipts.create({
+            commissionId: id,
+            operationId: request.operationId,
+            actorKey,
+            requestHash,
+            command,
+            result,
+          }),
+        );
+        notificationOwner = customerDecision
+          ? lifecycle.assignedArtistId
+            ? `user:${lifecycle.assignedArtistId}`
+            : null
+          : row.ownerKey;
+        return result;
+      },
+    );
+    if (notificationOwner) {
+      try {
+        await this.notices.createForOwner(
+          notificationOwner,
+          "commission_quote",
+          id,
+        );
+      } catch {
+        this.logger.warn(`Commission negotiation notice failed: ${id}`);
+      }
+    }
+    if (expiredQuote)
+      throw new ConflictException("اعتبار این پیشنهاد پایان یافته است.");
+    return saved;
+  }
+
+  private validateNegotiationCommand(
+    input: CommissionNegotiationCommand,
+  ): CommissionNegotiationCommand {
+    if (!input || typeof input !== "object")
+      throw new BadRequestException("دستور مذاکره معتبر نیست.");
+    if (input.type === "submit_specification") {
+      if (
+        !input.fields ||
+        typeof input.fields !== "object" ||
+        Array.isArray(input.fields) ||
+        stableJson(input.fields).length > 20_000
+      )
+        throw new BadRequestException("مشخصات سفارش معتبر نیست.");
+      return input;
+    }
+    if (
+      input.type === "decide_specification" ||
+      input.type === "decide_quote"
+    ) {
+      if (
+        !Number.isSafeInteger(input.revision) ||
+        input.revision < 1 ||
+        !["accept", "request_changes"].includes(input.decision)
+      )
+        throw new BadRequestException("تصمیم نسخه معتبر نیست.");
+      if (
+        input.decision === "request_changes" &&
+        (typeof input.reason !== "string" ||
+          !input.reason.trim() ||
+          input.reason.length > 2000)
+      )
+        throw new BadRequestException("برای درخواست اصلاح، دلیل الزامی است.");
+      return input;
+    }
+    if (input.type === "submit_quote") {
+      if (
+        !Number.isSafeInteger(input.specificationRevision) ||
+        input.specificationRevision < 1 ||
+        (input.explanation !== undefined &&
+          (typeof input.explanation !== "string" ||
+            input.explanation.length > 2000)) ||
+        (input.shippingTerms !== null &&
+          input.shippingTerms !== undefined &&
+          (typeof input.shippingTerms !== "string" ||
+            input.shippingTerms.length > 500))
+      )
+        throw new BadRequestException("توضیحات پیشنهاد بیش از حد طولانی است.");
+      if (
+        typeof input.deliveryWindow !== "string" ||
+        !input.deliveryWindow.trim() ||
+        input.deliveryWindow.length > 300
+      )
+        throw new BadRequestException("بازه تحویل معتبر نیست.");
+      return input;
+    }
+    throw new BadRequestException("دستور مذاکره پشتیبانی نمی‌شود.");
+  }
+
+  /**
    * Every write here was read -> compute `next` in JS -> blind update(),
    * with no lock of any kind — two concurrent writers (two admins, or an
    * admin and the customer messaging at once) could both read the same
@@ -1546,6 +2417,8 @@ export class CommissionsService {
       "kilnLocked",
       "quote",
       "approvedSnapshot",
+      "specifications",
+      "quotes",
       "messages",
       "changeRequests",
       "updates",
@@ -1604,6 +2477,20 @@ export class CommissionsService {
 
   private toCommission(payload: unknown): MakingCommission {
     return payload as MakingCommission;
+  }
+
+  /** Artist-facing commission data never includes staff-only notes. */
+  private toWorkshop(
+    payload: unknown,
+    lifecycle: CommissionLifecycle,
+  ): MakingCommission {
+    const commission = this.toCommission(payload);
+    return {
+      ...commission,
+      messages: commission.messages.filter((message) => !message.internal),
+      internalNotes: [],
+      lifecycle,
+    };
   }
 
   /** Customer-facing payload never includes private internal notes. */

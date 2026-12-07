@@ -87,6 +87,7 @@ CATEGORIES_MIGRATION = "1794500000000-AddCategories.ts"
 # reverts first below.
 COMMISSION_LIFECYCLE_MIGRATION = "1794600000000-AddCommissionLifecycle.ts"
 ARTIST_ASSIGNMENT_MIGRATION = "1794700000000-AddArtistAssignment.ts"
+COMMISSION_ATTACHMENTS_MIGRATION = "1794800000000-AddCommissionAttachments.ts"
 CLI_DATA_SOURCE = API_DIR / "src" / "database" / "cli-data-source.ts"
 
 DOCKER = shutil.which("docker")
@@ -398,8 +399,9 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertIn(CATEGORIES_MIGRATION, names)
         self.assertIn(COMMISSION_LIFECYCLE_MIGRATION, names)
         self.assertIn(ARTIST_ASSIGNMENT_MIGRATION, names)
+        self.assertIn(COMMISSION_ATTACHMENTS_MIGRATION, names)
         self.assertEqual(
-            names[-6:],
+            names[-7:],
             [
                 ORDER_GIFT_DELIVERY_MIGRATION,
                 BACKFILL_CONTACT_PHONE_MIGRATION,
@@ -407,6 +409,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
                 ARTIST_ASSIGNMENT_MIGRATION,
+                COMMISSION_ATTACHMENTS_MIGRATION,
             ],
         )
         return self.manifest_for(*files)
@@ -760,7 +763,21 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(broker.reconcile_migrations(manifest, shown_after), [])
 
-        # Revert the Phase 2 artist allocation schema first. The isolated
+        # Revert private commission attachment metadata first. This is additive;
+        # no existing commission JSON or object data is rewritten.
+        broker.run(
+            NPM, "run", "migration:revert",
+            env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                 "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+            cwd=self.api_dir, timeout=1800)
+        self.assertNotIn("CommissionAttachment", self.table_names())
+        shown_after_attachment_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
+        self.assertEqual(
+            [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_attachment_revert)],
+            [COMMISSION_ATTACHMENTS_MIGRATION],
+        )
+
+        # Revert the Phase 2 artist allocation schema next. The isolated
         # fixture has no configured profiles or assignment history.
         broker.run(
             NPM, "run", "migration:revert",
@@ -771,7 +788,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after_artist_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_artist_revert)],
-            [ARTIST_ASSIGNMENT_MIGRATION],
+            [ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION],
         )
 
         # 4a. Reverting the commission lifecycle migration drops only the
@@ -835,7 +852,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_lifecycle_revert)],
-            [COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
+            [COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION],
         )
 
         # 4b. Reverting categories drops only the Category table and
@@ -857,7 +874,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_categories_revert)],
-            [CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
+            [CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION],
         )
 
         # 4c. Reverting Notice.messageId (now the newest remaining
@@ -875,7 +892,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_notice_revert)],
-            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
+            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION],
         )
 
         # 4d. Reverting the contact-phone backfill changes nothing for
@@ -893,7 +910,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_backfill_revert)],
-            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
+            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION],
         )
 
         def gift_delivery_columns():
@@ -927,7 +944,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_gift_revert)],
-            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION],
+            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION],
         )
 
         # 5. Reverting order shipping drops only those
@@ -961,6 +978,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
                 ARTIST_ASSIGNMENT_MIGRATION,
+                COMMISSION_ATTACHMENTS_MIGRATION,
             ],
         )
 
@@ -994,6 +1012,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
                 ARTIST_ASSIGNMENT_MIGRATION,
+                COMMISSION_ATTACHMENTS_MIGRATION,
             ],
         )
 
@@ -1024,6 +1043,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
                 ARTIST_ASSIGNMENT_MIGRATION,
+                COMMISSION_ATTACHMENTS_MIGRATION,
             ],
         )
 
@@ -1057,6 +1077,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
                 ARTIST_ASSIGNMENT_MIGRATION,
+                COMMISSION_ATTACHMENTS_MIGRATION,
             ],
         )
 
@@ -1091,6 +1112,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 CATEGORIES_MIGRATION,
                 COMMISSION_LIFECYCLE_MIGRATION,
                 ARTIST_ASSIGNMENT_MIGRATION,
+                COMMISSION_ATTACHMENTS_MIGRATION,
             ],
         )
 

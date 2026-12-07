@@ -193,3 +193,88 @@ test("an internal note never creates a customer-visible notice", async () => {
 
   assert.equal(calls.length, 0, "internal notes must not notify the customer");
 });
+
+test("customer messages notify the currently assigned artist once with the persisted message id", async () => {
+  const calls: Array<{
+    ownerKey: string;
+    kind: string;
+    commissionId?: string;
+    messageId?: string;
+  }> = [];
+  const notices = {
+    createForOwner: async (
+      ownerKey: string,
+      kind: string,
+      commissionId?: string,
+      messageId?: string,
+    ) => calls.push({ ownerKey, kind, commissionId, messageId }),
+  } as unknown as NoticesService;
+  const identity = {
+    key: (actor: Actor) => `user:${actor.user!.id}`,
+  } as unknown as IdentityService;
+  const commissions = new CommissionsService(
+    dataSource.getRepository(Commission),
+    identity,
+    notices,
+  );
+  const id = `notice-customer-${Date.now()}`;
+  await dataSource.getRepository(Commission).save({
+    id,
+    ownerKey: "user:customer-2",
+    payload: seedCommission(id),
+    lifecycle: {
+      version: 1,
+      phase: "review",
+      assignedArtistId: "artist-1",
+      specificationRevision: 0,
+      acceptedSpecificationRevision: null,
+      quoteRevision: 0,
+      acceptedQuoteRevision: null,
+      depositStatus: "pending",
+      balanceStatus: "pending",
+      shipmentStatus: "not_ready",
+      blocked: false,
+      reconciliation: [],
+      revision: 0,
+    },
+  });
+  const customer: Actor = {
+    user: {
+      id: "customer-2",
+      name: "Customer",
+      email: null,
+      phone: null,
+      role: "customer",
+    },
+    guestId: "customer-guest-2",
+  };
+  await commissions.addMineMessage(
+    customer,
+    id,
+    {
+      fa: "یک پرسش درباره سفارش",
+      en: "A question about the commission",
+    },
+    "a182d4d8-6f02-4fee-93ba-f47b13d890a0",
+  );
+  await commissions.addMineMessage(
+    customer,
+    id,
+    {
+      fa: "یک پرسش درباره سفارش",
+      en: "A question about the commission",
+    },
+    "a182d4d8-6f02-4fee-93ba-f47b13d890a0",
+  );
+
+  const row = await dataSource
+    .getRepository(Commission)
+    .findOneOrFail({ where: { id } });
+  const payload = row.payload as MakingCommission;
+  assert.equal(payload.messages.length, 1);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].ownerKey, "user:artist-1");
+  assert.equal(calls[0].kind, "commission_message");
+  assert.equal(calls[0].commissionId, id);
+  assert.equal(calls[0].messageId, payload.messages[0].id);
+});

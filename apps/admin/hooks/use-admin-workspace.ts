@@ -5,6 +5,7 @@ import type {
   AdminCategory,
   AuthUser,
   CommissionCommandResult,
+  CommissionNegotiationCommand,
 } from "@rad/types";
 import { api } from "../lib/api";
 import {
@@ -905,6 +906,26 @@ export function useAdminWorkspace() {
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
       },
+      async negotiateCommission(
+        id: string,
+        command: CommissionNegotiationCommand,
+        operationId = crypto.randomUUID(),
+      ) {
+        const commission = commissions.find((item) => item.id === id);
+        if (!commission) throw new Error("سفارش برای مذاکره در دسترس نیست.");
+        await api(`/admin/commissions/${id}/negotiation`, {
+          method: "POST",
+          body: JSON.stringify({
+            operationId,
+            expectedRevision: commission.lifecycle?.revision ?? 0,
+            command,
+          }),
+        });
+        const saved = await api<AdminCommission>(`/admin/commissions/${id}`);
+        bumpWrite("commissions");
+        setCommissions((items) => mergeFreshCommission(items, saved));
+        return saved;
+      },
       async listCommissionArtists(commissionId?: string) {
         return api<AdminCommissionArtist[]>(
           `/admin/commission-artists${commissionId ? `?commissionId=${encodeURIComponent(commissionId)}` : ""}`,
@@ -1014,15 +1035,32 @@ export function useAdminWorkspace() {
         body: { fa: string; en: string },
         internal?: boolean,
         operationId?: string,
+        attachmentIds?: string[],
       ) {
         const epoch = sessionEpochRef.current;
-        const saved = await api<AdminCommission>(
+        let saved = await api<AdminCommission>(
           `/admin/commissions/${id}/messages`,
           {
             method: "POST",
             body: JSON.stringify({ body, internal, operationId }),
           },
         );
+        if (attachmentIds?.length) {
+          if (internal) throw new Error("فایل به یادداشت داخلی پیوست نمی‌شود.");
+          const message =
+            saved.messages.find((item) =>
+              item.id.includes(operationId ?? ""),
+            ) ?? saved.messages.at(-1);
+          if (!message) throw new Error("شناسه پیام برای پیوست پیدا نشد.");
+          await api(
+            `/commissions/${id}/messages/${encodeURIComponent(message.id)}/attachments`,
+            {
+              method: "POST",
+              body: JSON.stringify({ messageId: message.id, attachmentIds }),
+            },
+          );
+          saved = await api<AdminCommission>(`/admin/commissions/${id}`);
+        }
         if (epoch === sessionEpochRef.current) {
           bumpWrite("commissions");
           setCommissions((items) => mergeFreshCommission(items, saved));

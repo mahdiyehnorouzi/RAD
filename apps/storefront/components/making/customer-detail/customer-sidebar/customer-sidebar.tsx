@@ -19,7 +19,7 @@ export function CustomerMakingSidebar({
   commission: MakingCommission;
   readOnly?: boolean;
 }) {
-  const { addMessage } = useMaking();
+  const { addMessage, refreshCommission } = useMaking();
   const { locale } = useLocale();
   const { notices, markCommissionMessageRead } = useCommerce();
   // BUG-03: a message is marked read only once the customer actually
@@ -63,6 +63,8 @@ export function CustomerMakingSidebar({
           {canCompose ? (
             <MessageComposer
               key={commission.id}
+              commissionId={commission.id}
+              onRefresh={refreshCommission}
               onSend={(body, operationId) =>
                 addMessage(commission.id, {
                   author: "customer",

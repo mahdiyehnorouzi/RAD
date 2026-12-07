@@ -295,6 +295,14 @@ export interface AdminCommissionMessage {
   createdAt: number;
   internal?: boolean;
   stageId: string;
+  attachments?: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    mediaKind: "image" | "audio" | "document";
+    downloadPath: string;
+  }>;
 }
 
 export interface AdminCommission {

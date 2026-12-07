@@ -28,6 +28,7 @@ import {
 import { CommissionsService } from "../commissions/commissions.service";
 import {
   CommissionCommandDto,
+  CommissionNegotiationDto,
   CommissionDecideDto,
   CommissionMessageDto,
   SaveCommissionDto,
@@ -448,6 +449,19 @@ export class AdminController {
           ...(body.data ?? {}),
         } as CommissionCommandInput,
       },
+    );
+  }
+
+  @Post("commissions/:id/negotiation")
+  async negotiateCommission(
+    @Param("id") id: string,
+    @Body() body: CommissionNegotiationDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.executeNegotiation(
+      await this.identity.fromRequest(request),
+      id,
+      body,
     );
   }
 

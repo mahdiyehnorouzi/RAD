@@ -13,8 +13,10 @@ import {
   IsArray,
   ArrayUnique,
   IsDateString,
+  MaxLength,
 } from "class-validator";
 import { COMMISSION_COMMANDS, type CommissionCommandInput } from "@rad/types";
+import type { CommissionNegotiationCommand } from "@rad/types";
 import type {
   LocaleCopy,
   MakingBrief,
@@ -140,6 +142,30 @@ export class CommissionMessageDto {
   @IsOptional()
   @IsUUID("4")
   operationId?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID("4", { each: true })
+  attachmentIds?: string[];
+}
+
+export class CommissionAttachmentSignDto {
+  @IsString() @MinLength(1) @MaxLength(180) fileName!: string;
+  @IsString() @MinLength(1) @MaxLength(120) mimeType!: string;
+  @IsInt() @Min(1) sizeBytes!: number;
+}
+
+export class CommissionAttachmentVerifyDto {
+  @IsUUID("4") attachmentId!: string;
+}
+
+export class CommissionAttachmentLinkDto {
+  @IsString() @MinLength(3) @MaxLength(100) messageId!: string;
+  @IsArray()
+  @ArrayUnique()
+  @IsUUID("4", { each: true })
+  attachmentIds!: string[];
 }
 
 export class CommissionDecideDto {
@@ -198,6 +224,18 @@ export class CommissionCommandDto {
   @IsOptional()
   @IsObject()
   data?: Record<string, unknown>;
+}
+
+export class CommissionNegotiationDto {
+  @IsUUID("4")
+  operationId!: string;
+
+  @IsInt()
+  @Min(0)
+  expectedRevision!: number;
+
+  @IsObject()
+  command!: CommissionNegotiationCommand;
 }
 
 export class SubmitCommissionPaymentEvidenceDto {

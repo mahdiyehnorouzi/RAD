@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   Boxes,
   Calendar,
@@ -49,6 +49,8 @@ import {
   type CommissionHashFocus,
 } from "../lib/commission-notice-link";
 import { StageMeter } from "@rad/ui";
+import { uploadCommissionConversationFile } from "../lib/commission-attachments";
+import type { CommissionNegotiationCommand } from "@rad/types";
 import {
   ConfirmDialog,
   DialogShell,
@@ -109,6 +111,23 @@ interface CommissionPayloadShape {
   deadlineAt?: number;
   estimatedCompletion?: number;
   audit?: CommissionAuditEntry[];
+  specifications?: Array<{
+    revision: number;
+    fields: Record<string, unknown>;
+    status: string;
+    submittedAt: number;
+  }>;
+  quotes?: Array<{
+    revision: number;
+    specificationRevision: number;
+    artworkAmount: number;
+    depositAmount: number;
+    totalAmount: number;
+    currency: string;
+    status: string;
+    deliveryWindow: string;
+    validUntil: number;
+  }>;
 }
 function readPayload(payload: unknown): CommissionPayloadShape {
   if (payload && typeof payload === "object")
@@ -144,6 +163,7 @@ export function AdminCommissions({
   onAssignArtist,
   onLoadPaymentEvidence,
   onReviewPaymentEvidence,
+  onNegotiation,
 }: {
   commissions: AdminCommission[];
   loading: boolean;
@@ -169,6 +189,7 @@ export function AdminCommissions({
     body: { fa: string; en: string },
     internal?: boolean,
     operationId?: string,
+    attachmentIds?: string[],
   ) => Promise<unknown>;
   onBeginReview: (id: string) => Promise<unknown>;
   onLoadArtists: (commissionId?: string) => Promise<AdminCommissionArtist[]>;
@@ -186,6 +207,11 @@ export function AdminCommissions({
     decision: "approve" | "reject";
     reason?: { fa: string; en: string };
   }) => Promise<unknown>;
+  onNegotiation: (
+    id: string,
+    command: CommissionNegotiationCommand,
+    operationId: string,
+  ) => Promise<unknown>;
 }) {
   // Opening Custom Orders always shows the list first; a selection only
   // comes from the admin tapping a card, or from a hash deep-link/refresh
@@ -428,6 +454,7 @@ export function AdminCommissions({
               onAssignArtist={onAssignArtist}
               onLoadPaymentEvidence={onLoadPaymentEvidence}
               onReviewPaymentEvidence={onReviewPaymentEvidence}
+              onNegotiation={onNegotiation}
             />
           ) : !isMobile ? (
             // On mobile the list is the whole screen when nothing is
@@ -476,6 +503,7 @@ function CommissionDetail({
   onAssignArtist,
   onLoadPaymentEvidence,
   onReviewPaymentEvidence,
+  onNegotiation,
 }: {
   commission: AdminCommission;
   mobile: boolean;
@@ -494,6 +522,7 @@ function CommissionDetail({
   onReviewPaymentEvidence: Parameters<
     typeof AdminCommissions
   >[0]["onReviewPaymentEvidence"];
+  onNegotiation: Parameters<typeof AdminCommissions>[0]["onNegotiation"];
 }) {
   const open =
     commission.stage === "design_submitted" ||
@@ -557,6 +586,7 @@ function CommissionDetail({
     ...commission,
     canAssign,
     canReviewFinance,
+    canWrite,
   });
 
   return (
@@ -690,6 +720,16 @@ function CommissionDetail({
         />
       ) : null}
 
+      {tab === "agreement" && canWrite ? (
+        <CommissionAgreementPanel
+          commission={commission}
+          payload={payload}
+          onSubmit={(command, operationId) =>
+            onNegotiation(commission.id, command, operationId)
+          }
+        />
+      ) : null}
+
       {tab === "files" &&
         (images.length ? (
           <div className="commission-files">
@@ -758,6 +798,239 @@ function CommissionDetail({
         </p>
       )}
     </div>
+  );
+}
+
+function CommissionAgreementPanel({
+  commission,
+  payload,
+  onSubmit,
+}: {
+  commission: AdminCommission;
+  payload: CommissionPayloadShape;
+  onSubmit: (
+    command: CommissionNegotiationCommand,
+    operationId: string,
+  ) => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const latestSpecification = payload.specifications?.at(-1);
+  const latestQuote = payload.quotes?.at(-1);
+  const submit = async (
+    event: FormEvent<HTMLFormElement>,
+    kind: "specification" | "quote",
+  ) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    const form = new FormData(event.currentTarget);
+    try {
+      let command: CommissionNegotiationCommand;
+      if (kind === "specification") {
+        let fields: Record<string, unknown>;
+        try {
+          fields = JSON.parse(String(form.get("fields") ?? "{}")) as Record<
+            string,
+            unknown
+          >;
+        } catch {
+          throw new Error("مشخصات باید JSON معتبر باشد.");
+        }
+        command = { type: "submit_specification", fields };
+      } else {
+        const validUntil = Date.parse(String(form.get("validUntil") ?? ""));
+        command = {
+          type: "submit_quote",
+          specificationRevision: Number(form.get("specificationRevision")),
+          artworkAmount: Number(form.get("artworkAmount")),
+          depositAmount: Number(form.get("depositAmount")),
+          shippingAmount:
+            String(form.get("shippingAmount") ?? "").trim() === ""
+              ? null
+              : Number(form.get("shippingAmount")),
+          shippingTerms: String(form.get("shippingTerms") ?? "").trim() || null,
+          productionDays: Number(form.get("productionDays")),
+          deliveryWindow: String(form.get("deliveryWindow") ?? ""),
+          validUntil,
+          explanation:
+            String(form.get("explanation") ?? "").trim() || undefined,
+        };
+      }
+      await onSubmit(command, crypto.randomUUID());
+      setSuccess("نسخه جدید با موفقیت ثبت شد.");
+    } catch (reason) {
+      setError(
+        (reason as Error).message || "ثبت نسخه ناموفق بود. دوباره تلاش کنید.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const canSubmitSpec = commission.lifecycle?.phase === "review";
+  const canSubmitQuote =
+    ["review", "quote"].includes(commission.lifecycle?.phase ?? "") &&
+    Boolean(commission.lifecycle?.acceptedSpecificationRevision);
+  return (
+    <section
+      className="commission-agreement"
+      aria-labelledby="commission-agreement-title"
+    >
+      <h3 id="commission-agreement-title">نسخه مشخصات و پیشنهاد مالی</h3>
+      <p>
+        نسخه‌ها پس از ارسال تغییر نمی‌کنند؛ اصلاحات را در نسخه‌ی تازه ثبت کنید.
+      </p>
+      {latestSpecification ? (
+        <article className="commission-agreement-card">
+          <h4>
+            مشخصات نسخه {latestSpecification.revision} ·{" "}
+            {latestSpecification.status}
+          </h4>
+          <pre dir="auto">
+            {JSON.stringify(latestSpecification.fields, null, 2)}
+          </pre>
+        </article>
+      ) : (
+        <p className="commission-empty-detail inline">
+          هنوز مشخصاتی ارسال نشده است.
+        </p>
+      )}
+      {payload.specifications?.slice(0, -1).map((item) => (
+        <p key={`spec-${item.revision}`}>
+          مشخصات نسخه {item.revision} · {item.status}
+        </p>
+      ))}
+      {canSubmitSpec ? (
+        <form
+          className="commission-agreement-form"
+          onSubmit={(event) => void submit(event, "specification")}
+        >
+          <label htmlFor="agreement-fields">مشخصات ساخت (JSON)</label>
+          <textarea
+            id="agreement-fields"
+            name="fields"
+            defaultValue={JSON.stringify(
+              {
+                category: "",
+                concept: commission.concept,
+                dimensions: "",
+                material: commission.material,
+                colors: [],
+                finish: "",
+                intendedUse: commission.intendedUse,
+                quantity: 1,
+                specialRequirements: "",
+                limitations: "",
+              },
+              null,
+              2,
+            )}
+            required
+          />
+          <Button type="submit" disabled={busy}>
+            {busy ? "در حال ثبت…" : "ارسال مشخصات برای مشتری"}
+          </Button>
+        </form>
+      ) : null}
+      {latestQuote ? (
+        <article className="commission-agreement-card">
+          <h4>
+            پیشنهاد نسخه {latestQuote.revision} · {latestQuote.status}
+          </h4>
+          <p>
+            مبلغ کل: {toman.format(latestQuote.totalAmount)} ریال · بیعانه:{" "}
+            {toman.format(latestQuote.depositAmount)} ریال
+          </p>
+          <p>
+            تحویل: {latestQuote.deliveryWindow} · اعتبار:{" "}
+            {shortDate(latestQuote.validUntil)}
+          </p>
+        </article>
+      ) : (
+        <p className="commission-empty-detail inline">
+          هنوز پیشنهاد مالی ثبت نشده است.
+        </p>
+      )}
+      {payload.quotes?.slice(0, -1).map((item) => (
+        <p key={`quote-${item.revision}`}>
+          پیشنهاد نسخه {item.revision} · {item.status}
+        </p>
+      ))}
+      {canSubmitQuote ? (
+        <form
+          className="commission-agreement-form"
+          onSubmit={(event) => void submit(event, "quote")}
+        >
+          <input
+            type="hidden"
+            name="specificationRevision"
+            value={commission.lifecycle?.acceptedSpecificationRevision ?? 0}
+          />
+          <label htmlFor="quote-artwork">قیمت اثر (ریال)</label>
+          <input
+            id="quote-artwork"
+            name="artworkAmount"
+            type="number"
+            min="1"
+            step="1"
+            required
+          />
+          <label htmlFor="quote-deposit">بیعانه (ریال)</label>
+          <input
+            id="quote-deposit"
+            name="depositAmount"
+            type="number"
+            min="1"
+            step="1"
+            required
+          />
+          <label htmlFor="quote-shipping">
+            هزینه ارسال (ریال؛ خالی برای شرایط توافق‌شده)
+          </label>
+          <input
+            id="quote-shipping"
+            name="shippingAmount"
+            type="number"
+            min="0"
+            step="1"
+          />
+          <label htmlFor="quote-shipping-terms">شرایط ارسال</label>
+          <input id="quote-shipping-terms" name="shippingTerms" />
+          <label htmlFor="quote-days">مدت ساخت (روز)</label>
+          <input
+            id="quote-days"
+            name="productionDays"
+            type="number"
+            min="1"
+            step="1"
+            required
+          />
+          <label htmlFor="quote-window">بازه تحویل</label>
+          <input id="quote-window" name="deliveryWindow" required />
+          <label htmlFor="quote-expiry">اعتبار تا</label>
+          <input
+            id="quote-expiry"
+            name="validUntil"
+            type="datetime-local"
+            required
+          />
+          <label htmlFor="quote-explanation">توضیحات و شرایط</label>
+          <textarea id="quote-explanation" name="explanation" />
+          <Button type="submit" disabled={busy}>
+            {busy ? "در حال ثبت…" : "ارسال پیشنهاد"}
+          </Button>
+        </form>
+      ) : null}
+      {error ? (
+        <p role="alert" className="commission-error">
+          {error}
+        </p>
+      ) : null}
+      {success ? <p role="status">{success}</p> : null}
+    </section>
   );
 }
 
@@ -1454,6 +1727,39 @@ function CommissionMessageItem({
       {unread ? <span className="sr-only">پیام خوانده‌نشده</span> : null}
       <span>{date(item.createdAt)}</span>
       <p>{copy(item.body)}</p>
+      {item.attachments?.length ? (
+        <ul className="commission-message-attachments">
+          {item.attachments.map((file) => (
+            <li key={file.id}>
+              {file.mediaKind === "image" ? (
+                <a
+                  href={file.downloadPath}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`نمایش تصویر ${file.fileName}`}
+                >
+                  <span
+                    role="img"
+                    aria-label={file.fileName}
+                    style={{ backgroundImage: `url("${file.downloadPath}")` }}
+                  />
+                </a>
+              ) : null}
+              {file.mediaKind === "audio" ? (
+                <audio
+                  controls
+                  preload="none"
+                  src={file.downloadPath}
+                  aria-label={file.fileName}
+                />
+              ) : null}
+              <a href={file.downloadPath} download={file.fileName}>
+                {file.fileName} · {Math.ceil(file.sizeBytes / 1024)} KB
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -1472,26 +1778,76 @@ export function CommissionMessages({
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingError, setRecordingError] = useState("");
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const mediaRecorder = useRef<MediaRecorder | null>(null);
+  const mediaStream = useRef<MediaStream | null>(null);
+  const abortUpload = useRef<AbortController | null>(null);
+  const uploadedAttachmentIds = useRef<string[]>([]);
+  useEffect(() => {
+    const urls = files.map((file) => URL.createObjectURL(file));
+    setPreviewUrls(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [files]);
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(
+      () => setRecordingSeconds((seconds) => seconds + 1),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [recording]);
 
   const send = () => {
     const body = message.trim();
-    if (!body || !canWrite || inFlight.current) return;
+    if ((!body && !files.length) || !canWrite || inFlight.current) return;
     const operationId = pending.current ?? crypto.randomUUID();
     pending.current = operationId;
     inFlight.current = true;
     setSending(true);
     setError("");
+    abortUpload.current = new AbortController();
     void Promise.resolve()
-      .then(() => onMessage(commission.id, asCopy(body), false, operationId))
+      .then(async () => {
+        const ids = [...uploadedAttachmentIds.current];
+        for (let index = 0; index < files.length; index += 1) {
+          if (ids[index]) continue;
+          ids[index] = await uploadCommissionConversationFile(
+            commission.id,
+            files[index]!,
+            (value) =>
+              setUploadProgress(
+                Math.round(((index + value / 100) / files.length) * 100),
+              ),
+            abortUpload.current?.signal,
+          );
+          uploadedAttachmentIds.current = ids;
+        }
+        await onMessage(
+          commission.id,
+          asCopy(body || "فایل پیوست"),
+          false,
+          operationId,
+          ids,
+        );
+      })
       .then(() => {
         pending.current = null;
+        uploadedAttachmentIds.current = [];
         setMessage("");
+        setFiles([]);
       })
       .catch((err) =>
         setError((err as Error).message || "ارسال پیام ناموفق بود."),
       )
       .finally(() => {
         inFlight.current = false;
+        abortUpload.current = null;
+        setUploadProgress(null);
         setSending(false);
       });
   };
@@ -1523,6 +1879,7 @@ export function CommissionMessages({
           id="studio-message"
           placeholder="پیام کارگاه را بنویسید"
           value={message}
+          canSendWhenEmpty={files.length > 0}
           onChange={(next) => {
             pending.current = null;
             setMessage(next);
@@ -1536,6 +1893,144 @@ export function CommissionMessages({
             error ? { label: "تلاش دوباره", onClick: send } : undefined
           }
         />
+        <div className="commission-message-media">
+          {files.map((file, index) => (
+            <span key={`${file.name}-${index}`}>
+              {file.type.startsWith("image/") ? (
+                <span
+                  role="img"
+                  aria-label={file.name}
+                  style={{
+                    backgroundImage: `url("${previewUrls[index] ?? ""}")`,
+                    display: "inline-block",
+                    width: 48,
+                    height: 48,
+                    backgroundSize: "cover",
+                  }}
+                />
+              ) : null}
+              {file.type.startsWith("audio/") ? (
+                <audio controls src={previewUrls[index]} />
+              ) : null}
+              {file.name} · {Math.ceil(file.size / 1024)} KB{" "}
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  uploadedAttachmentIds.current = [];
+                  setFiles((items) =>
+                    items.filter((_, current) => current !== index),
+                  );
+                }}
+              >
+                حذف
+              </button>
+            </span>
+          ))}
+          <label>
+            افزودن تصویر، صدا یا فایل
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,audio/webm,audio/wav,audio/mpeg,audio/mp4,audio/ogg,application/pdf,text/plain"
+              multiple
+              disabled={sending || !canWrite}
+              onChange={(event) => {
+                const selected = Array.from(event.currentTarget.files ?? []);
+                uploadedAttachmentIds.current = [];
+                setFiles((items) => [...items, ...selected].slice(0, 8));
+                event.currentTarget.value = "";
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={sending || recording || !canWrite}
+            onClick={async () => {
+              setRecordingError("");
+              if (
+                !navigator.mediaDevices?.getUserMedia ||
+                typeof MediaRecorder === "undefined"
+              ) {
+                setRecordingError(
+                  "ضبط صدا پشتیبانی نمی‌شود؛ فایل صوتی انتخاب کنید.",
+                );
+                return;
+              }
+              try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                  audio: true,
+                });
+                mediaStream.current = stream;
+                const mime = ["audio/webm", "audio/mp4", "audio/ogg"].find(
+                  (type) => MediaRecorder.isTypeSupported(type),
+                );
+                const recorder = new MediaRecorder(
+                  stream,
+                  mime ? { mimeType: mime } : undefined,
+                );
+                const chunks: BlobPart[] = [];
+                recorder.ondataavailable = (event) => {
+                  if (event.data.size) chunks.push(event.data);
+                };
+                recorder.onstop = () => {
+                  const type = (recorder.mimeType || "audio/webm").split(
+                    ";",
+                  )[0]!;
+                  setFiles((items) => [
+                    ...items,
+                    new File(
+                      [new Blob(chunks, { type })],
+                      `voice-${Date.now()}.${type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm"}`,
+                      { type },
+                    ),
+                  ]);
+                  stream.getTracks().forEach((track) => track.stop());
+                  mediaStream.current = null;
+                  mediaRecorder.current = null;
+                };
+                recorder.start();
+                mediaRecorder.current = recorder;
+                setRecordingSeconds(0);
+                setRecording(true);
+              } catch {
+                setRecordingError(
+                  "دسترسی میکروفون داده نشد. مجوز مرورگر را بررسی کنید.",
+                );
+              }
+            }}
+          >
+            {recording ? "در حال ضبط" : "ضبط پیام صوتی"}
+          </button>
+          {recording ? (
+            <>
+              <span role="timer">
+                {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:
+                {String(recordingSeconds % 60).padStart(2, "0")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  mediaRecorder.current?.stop();
+                  setRecording(false);
+                }}
+              >
+                پایان ضبط
+              </button>
+            </>
+          ) : null}
+          {uploadProgress !== null ? (
+            <span role="status">
+              بارگذاری {uploadProgress}%{" "}
+              <button
+                type="button"
+                onClick={() => abortUpload.current?.abort()}
+              >
+                لغو
+              </button>
+            </span>
+          ) : null}
+          {recordingError ? <p role="alert">{recordingError}</p> : null}
+        </div>
       </div>
     </div>
   );

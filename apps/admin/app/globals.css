@@ -3218,6 +3218,48 @@ button.commission-card {
   direction: ltr;
   text-align: start;
 }
+.commission-agreement {
+  display: grid;
+  gap: 1rem;
+}
+.commission-agreement-card,
+.commission-agreement-form {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--line, #dedbd4);
+  border-radius: var(--radius-md, 12px);
+}
+.commission-agreement-card pre {
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  direction: ltr;
+  text-align: left;
+}
+.commission-agreement-form label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.commission-agreement-form input,
+.commission-agreement-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem;
+  border: 1px solid var(--line, #dedbd4);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--paper, #fff);
+  color: inherit;
+}
+.commission-agreement-form textarea {
+  min-height: 10rem;
+  resize: vertical;
+}
+.commission-error {
+  color: var(--danger, #a3312c);
+}
+
 .commission-assignment-status {
   border-radius: 999px;
   display: inline-flex;
@@ -4442,4 +4484,39 @@ th {
 
 .member-row small {
   overflow-wrap: anywhere;
+}
+
+.commission-message-media {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+.commission-message-media label {
+  display: grid;
+  gap: 0.35rem;
+}
+.commission-message-media input[type="file"] {
+  max-width: 100%;
+}
+.commission-message-attachments {
+  display: grid;
+  gap: 0.5rem;
+  padding-inline-start: 1.25rem;
+}
+.commission-message-attachments li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.commission-message-attachments [role="img"] {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.5rem;
+  background-size: cover;
+  background-position: center;
+}
+.commission-message-attachments audio {
+  max-width: min(100%, 24rem);
 }

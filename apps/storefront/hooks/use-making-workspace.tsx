@@ -20,6 +20,8 @@ import {
   COMMISSION_UPLOAD_IMAGES,
   createCommission,
   executeCommissionCommand,
+  fetchCommission,
+  fetchWorkshopCommission,
   fetchMyCommissions,
   fetchWorkshopCommissions,
   saveCommission,
@@ -41,6 +43,7 @@ type MakingContextValue = Omit<MakingActions, "submitDesign"> & {
   submitDesign: (
     input: Parameters<MakingActions["submitDesign"]>[0],
   ) => Promise<MakingCommission>;
+  refreshCommission: (id: string) => Promise<void>;
 };
 
 const MakingContext = createContext<MakingContextValue | null>(null);
@@ -225,6 +228,7 @@ function MakingSession({
             operationId: input.operationId,
           });
       setCommissions((current) => mergeCommissions(current, [saved]));
+      return saved;
     },
     [actions, maker],
   );
@@ -245,6 +249,22 @@ function MakingSession({
     [],
   );
 
+  const refreshCommission = useCallback(
+    async (id: string) => {
+      const saved = maker
+        ? await fetchWorkshopCommission(id)
+        : await fetchCommission(id);
+      // This call is an explicit refresh after a second write (attachment
+      // linking) that may share the same millisecond timestamp as the
+      // preceding message write. Replace the cached row unconditionally so
+      // the linked media is visible as soon as the server confirms it.
+      setCommissions((items) =>
+        items.map((item) => (item.id === id ? saved : item)),
+      );
+    },
+    [maker],
+  );
+
   const value = useMemo<MakingContextValue>(
     () => ({
       ready,
@@ -259,6 +279,7 @@ function MakingSession({
       },
       addMessage: sendMessage,
       submitDesign,
+      refreshCommission,
     }),
     [
       actions,
@@ -266,6 +287,7 @@ function MakingSession({
       decideArtistCommission,
       maker,
       ready,
+      refreshCommission,
       sendMessage,
       submitDesign,
     ],

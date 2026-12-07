@@ -15,7 +15,8 @@ export type CommissionDetailTab =
   | "history"
   | "decision"
   | "assignment"
-  | "payments";
+  | "payments"
+  | "agreement";
 
 /** Last public message, if the customer wrote it. Order notices have none. */
 export function latestCustomerMessage(commission: {
