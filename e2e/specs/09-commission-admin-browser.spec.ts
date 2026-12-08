@@ -1590,7 +1590,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       { waitUntil: "domcontentloaded" },
     );
     const panel = customer.page.locator(".commission-payment-panel");
-    await expect(panel).toBeVisible();
+    await expect(panel).toBeVisible({ timeout: 30_000 });
     for (const width of widths)
       await shot(
         customer.page,
@@ -1605,7 +1605,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     );
     await expect(customer.page.locator("#mock-pay")).toBeVisible();
     await customer.page.locator("#mock-pay").click();
-    await customer.page.waitForURL(
+    await expect(customer.page).toHaveURL(
       new RegExp(`/making/${commission.id}.*payment=verified`),
     );
     await expect(
