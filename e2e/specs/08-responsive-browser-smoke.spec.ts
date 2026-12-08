@@ -8,6 +8,9 @@ const viewports = [375, 390, 768, 1024, 1280, 1440];
 test("storefront navigation renders and refreshes at mobile, tablet, and desktop widths", async ({
   page,
 }, testInfo) => {
+  // Six widths, three routes, and a reload plus full-page capture at each
+  // stop. CI has already spent most of the default minute before checkout.
+  test.setTimeout(180_000);
   const { storefrontUrl } = readRuntimeState();
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));

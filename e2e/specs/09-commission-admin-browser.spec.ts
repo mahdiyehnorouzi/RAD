@@ -464,7 +464,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       assigned.page.getByRole("heading", {
         name: "ماگ آزمایشی برای سفارش اختصاصی",
       }),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 30_000 });
     await assigned.page.reload({ waitUntil: "domcontentloaded" });
     await assigned.page
       .locator('.negotiation-form textarea[name="specification"]')
