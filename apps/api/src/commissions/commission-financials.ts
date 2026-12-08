@@ -115,3 +115,17 @@ export function calculateCommissionFinancialSummary(
     requiresReconciliation,
   };
 }
+
+/** Amount still collectible for this stage from the current ledger, never the raw quote. */
+export function payableCommissionAmount(
+  agreement: AcceptedCommissionAgreement,
+  summary: CommissionFinancialSummary,
+  kind: "deposit" | "balance",
+): number {
+  const amount =
+    kind === "deposit"
+      ? agreement.depositToman - summary.verifiedDepositToman
+      : summary.outstandingToman;
+  if (!Number.isSafeInteger(amount) || amount <= 0) return 0;
+  return amount;
+}

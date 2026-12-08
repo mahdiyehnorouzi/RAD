@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calculateCommissionFinancialSummary } from "./commission-financials";
+import {
+  calculateCommissionFinancialSummary,
+  payableCommissionAmount,
+} from "./commission-financials";
 
 const agreement = {
   quoteRevision: 4,
@@ -36,4 +39,17 @@ test("excess collection remains visible and requires reconciliation", () => {
   assert.equal(summary.requiresReconciliation, true);
   assert.equal(summary.fullySettled, false);
   assert.equal(summary.shippingAllowed, false);
+});
+
+test("card settlement amount follows the ledger after a deposit refund", () => {
+  const summary = calculateCommissionFinancialSummary(agreement, [
+    { eventType: "payment_verified", kind: "deposit", amountToman: 3_000_000 },
+    { eventType: "refund_completed", kind: "deposit", amountToman: 500_000 },
+  ]);
+  assert.equal(payableCommissionAmount(agreement, summary, "deposit"), 500_000);
+  assert.equal(
+    payableCommissionAmount(agreement, summary, "balance"),
+    7_500_000,
+  );
+  assert.equal(summary.productionAllowed, false);
 });

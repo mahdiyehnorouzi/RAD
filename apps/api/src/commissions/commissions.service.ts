@@ -51,6 +51,7 @@ import { classifyLegacyCommission } from "./commission-lifecycle";
 import {
   acceptedCommissionAgreement,
   calculateCommissionFinancialSummary,
+  payableCommissionAmount,
 } from "./commission-financials";
 import { parseCommissionTransferDate } from "./commission-payment-date";
 import {
@@ -75,48 +76,6 @@ type CommissionReceiptReviewResult = {
   lifecycle: CommissionLifecycle;
   revision: number;
 };
-
-function quoteForPayment(
-  payload: MakingCommission,
-  lifecycle: CommissionLifecycle,
-  kind: "deposit" | "balance",
-) {
-  if (
-    lifecycle.blocked ||
-    lifecycle.acceptedSpecificationRevision === null ||
-    lifecycle.acceptedSpecificationRevision !==
-      lifecycle.specificationRevision ||
-    lifecycle.acceptedQuoteRevision === null ||
-    lifecycle.acceptedQuoteRevision !== lifecycle.quoteRevision ||
-    lifecycle.quoteRevision < 1
-  ) {
-    throw new ConflictException("پیشنهاد نهایی سفارش هنوز تأیید نشده است.");
-  }
-  const snapshot = payload.approvedSnapshot as
-    { approvedAt?: unknown; quote?: Record<string, unknown> } | undefined;
-  const quote = snapshot?.quote;
-  const total = quote?.priceToman;
-  const deposit = quote?.depositToman;
-  if (
-    typeof snapshot?.approvedAt !== "number" ||
-    typeof total !== "number" ||
-    !Number.isSafeInteger(total) ||
-    typeof deposit !== "number" ||
-    !Number.isSafeInteger(deposit) ||
-    total <= 0 ||
-    deposit <= 0 ||
-    deposit > total
-  ) {
-    throw new ConflictException(
-      "مبلغ سفارش از پیشنهاد تأییدشده قابل محاسبه نیست.",
-    );
-  }
-  const amount = kind === "deposit" ? deposit : total - deposit;
-  if (amount <= 0) {
-    throw new ConflictException("برای این بخش مبلغ قابل پرداختی ثبت نشده است.");
-  }
-  return { amount, quoteRevision: lifecycle.acceptedQuoteRevision };
-}
 
 function assertReceiptImage(value: unknown): asserts value is string {
   if (typeof value !== "string")
@@ -1321,11 +1280,11 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
             "برای این مرحله رسید در حال بررسی یا تأییدشده است.",
           );
         }
-        const payment = quoteForPayment(
-          this.toCommission(row.payload),
-          lifecycle,
-          input.kind,
-        );
+        const payment = await this.paymentDue(manager, row, input.kind);
+        if (payment.amount <= 0)
+          throw new ConflictException(
+            "برای این بخش مبلغ قابل پرداختی ثبت نشده است.",
+          );
         let actualReceiptHash = requestReceiptKey;
         let receiptAttachment: CommissionAttachment | null = null;
         if (input.receiptAttachmentId) {
@@ -1584,6 +1543,43 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     }));
   }
 
+  private async paymentDue(
+    manager: EntityManager,
+    row: Commission,
+    kind: "deposit" | "balance",
+  ) {
+    const lifecycle = this.lifecycle(row);
+    if (
+      lifecycle.blocked ||
+      lifecycle.acceptedSpecificationRevision === null ||
+      lifecycle.acceptedSpecificationRevision !==
+        lifecycle.specificationRevision ||
+      lifecycle.acceptedQuoteRevision === null ||
+      lifecycle.acceptedQuoteRevision !== lifecycle.quoteRevision ||
+      lifecycle.quoteRevision < 1
+    ) {
+      throw new ConflictException("پیشنهاد نهایی سفارش هنوز تأیید نشده است.");
+    }
+    const agreement = acceptedCommissionAgreement(
+      row.payload,
+      lifecycle.acceptedQuoteRevision,
+    );
+    if (agreement.quoteRevision !== lifecycle.acceptedQuoteRevision)
+      throw new ConflictException("نسخه توافق مالی با سفارش سازگار نیست.");
+    const events = await manager.getRepository(CommissionFinancialEvent).find({
+      where: { commissionId: row.id },
+    });
+    const summary = calculateCommissionFinancialSummary(
+      agreement,
+      events,
+      lifecycle.blocked,
+    );
+    return {
+      amount: payableCommissionAmount(agreement, summary, kind),
+      quoteRevision: agreement.quoteRevision,
+    };
+  }
+
   async reviewPaymentEvidence(
     actor: Actor,
     id: string,
@@ -1678,21 +1674,19 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
           if (receiptHash(evidence.receiptImage) !== evidence.receiptHash)
             throw new ConflictException("اعتبار تصویر رسید قابل تأیید نیست.");
         }
-        const payment = quoteForPayment(
-          this.toCommission(row.payload),
-          lifecycle,
-          evidence.kind,
-        );
+        const payment = await this.paymentDue(manager, row, evidence.kind);
         const lifecycleStatus =
           evidence.kind === "deposit"
             ? lifecycle.depositStatus
             : lifecycle.balanceStatus;
+        const amountMatches =
+          payment.amount === evidence.amountToman &&
+          (evidence.submittedAmountToman === null ||
+            evidence.submittedAmountToman === payment.amount);
         if (
-          payment.amount !== evidence.amountToman ||
-          (evidence.submittedAmountToman !== null &&
-            evidence.submittedAmountToman !== payment.amount) ||
           payment.quoteRevision !== evidence.quoteRevision ||
-          lifecycleStatus !== "under_review"
+          lifecycleStatus !== "under_review" ||
+          (input.decision === "approve" && !amountMatches)
         ) {
           throw new ConflictException(
             "رسید با مبلغ یا پیشنهاد فعال سفارش مطابقت ندارد.",

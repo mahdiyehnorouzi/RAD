@@ -33,6 +33,7 @@ import {
 import {
   acceptedCommissionAgreement,
   calculateCommissionFinancialSummary,
+  payableCommissionAmount,
 } from "./commission-financials";
 import type {
   CreateCommissionRefundDto,
@@ -441,10 +442,11 @@ export class CommissionPaymentsService {
         events,
         lifecycle.blocked,
       );
-      const amountToman =
-        input.kind === "deposit"
-          ? Math.max(0, agreement.depositToman - summary.verifiedDepositToman)
-          : summary.outstandingToman;
+      const amountToman = payableCommissionAmount(
+        agreement,
+        summary,
+        input.kind,
+      );
       if (!Number.isSafeInteger(amountToman) || amountToman <= 0)
         throw new ConflictException(
           "برای این مرحله مبلغ قابل پرداختی باقی نمانده است.",
