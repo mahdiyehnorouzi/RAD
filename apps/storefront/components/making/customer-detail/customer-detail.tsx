@@ -137,7 +137,10 @@ export function CustomerMakingDetail({ id }: { id: string }) {
           ) : null}
           <PreKilnCard commission={commission} />
           {demo ? null : (
-            <CommissionProductionPanel commissionId={commission.id} role="customer" />
+            <CommissionProductionPanel
+              commissionId={commission.id}
+              role="customer"
+            />
           )}
           {demo ? null : <CustomerKilnAction commission={commission} />}
           {demo ? null : <CustomerFiringResolution commission={commission} />}

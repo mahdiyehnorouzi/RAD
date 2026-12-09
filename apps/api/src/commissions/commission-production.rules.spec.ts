@@ -68,7 +68,10 @@ test("milestone share is derived from configured stages", () => {
 test("tracking numbers are explicit and urls must be real http(s) links", () => {
   assert.equal(normalizeShipmentTracking("AB-12 3456"), "AB123456");
   assert.equal(normalizeShipmentTracking("12"), null);
-  assert.equal(supportedTrackingUrl("https://track.example/ABC"), "https://track.example/ABC");
+  assert.equal(
+    supportedTrackingUrl("https://track.example/ABC"),
+    "https://track.example/ABC",
+  );
   assert.equal(supportedTrackingUrl("notaurl"), null);
   assert.equal(supportedTrackingUrl("javascript:alert(1)"), null);
 });

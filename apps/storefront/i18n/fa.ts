@@ -77,10 +77,14 @@ export const fa = {
   noticeCommissionRefundUpdated:
     "وضعیت بازپرداخت سفارش اختصاصی به‌روزرسانی شد.",
   noticeCommissionProductionStarted: "ساخت سفارش اختصاصی شما شروع شد.",
-  noticeCommissionProductionProgress: "گزارش تازه‌ای از ساخت سفارش اختصاصی ثبت شد.",
-  noticeCommissionFeedbackRequested: "هنرمند برای ادامه ساخت به تصمیم شما نیاز دارد.",
-  noticeCommissionDelayReported: "زمان تحویل سفارش اختصاصی بازنگری شد. تاریخ قبلی حفظ شده است.",
-  noticeCommissionChangeProposed: "پیشنهاد تغییر توافق سفارش اختصاصی برای بررسی شما آماده است.",
+  noticeCommissionProductionProgress:
+    "گزارش تازه‌ای از ساخت سفارش اختصاصی ثبت شد.",
+  noticeCommissionFeedbackRequested:
+    "هنرمند برای ادامه ساخت به تصمیم شما نیاز دارد.",
+  noticeCommissionDelayReported:
+    "زمان تحویل سفارش اختصاصی بازنگری شد. تاریخ قبلی حفظ شده است.",
+  noticeCommissionChangeProposed:
+    "پیشنهاد تغییر توافق سفارش اختصاصی برای بررسی شما آماده است.",
   noticeCommissionChangeDecided: "تصمیم شما درباره تغییر توافق ثبت شد.",
   noticeCommissionProductionSuspended: "ساخت سفارش اختصاصی موقتاً متوقف شد.",
   noticeCommissionRemakeRequested: "ساخت دوباره سفارش اختصاصی ثبت شد.",
@@ -88,7 +92,8 @@ export const fa = {
   noticeCommissionArtworkReady: "کنترل کیفیت اثر انجام شد.",
   noticeCommissionArtworkRevealed: "تصویر اثر نهایی برای شما منتشر شد.",
   noticeCommissionPackagingCompleted: "بسته‌بندی سفارش اختصاصی انجام شد.",
-  noticeCommissionDispatched: "سفارش اختصاصی ارسال شد. جزئیات محموله در مسیر سفارش است.",
+  noticeCommissionDispatched:
+    "سفارش اختصاصی ارسال شد. جزئیات محموله در مسیر سفارش است.",
   noticeCommissionDeliveryConfirmed: "تحویل سفارش اختصاصی ثبت شد.",
   noticeCommissionDamageReported: "گزارش آسیب سفارش اختصاصی ثبت شد.",
   noticeCommissionCompleted: "سفارش اختصاصی تکمیل شد.",

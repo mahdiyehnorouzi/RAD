@@ -428,7 +428,9 @@ export function AdminCommissions({
             <option value="all">همه</option>
             <option value="awaiting_production_start">منتظر شروع تولید</option>
             <option value="in_production">در حال ساخت</option>
-            <option value="awaiting_customer_decision">منتظر تصمیم مشتری</option>
+            <option value="awaiting_customer_decision">
+              منتظر تصمیم مشتری
+            </option>
             <option value="delayed">تأخیر</option>
             <option value="paused">متوقف</option>
             <option value="requires_manager">نیاز به رسیدگی</option>

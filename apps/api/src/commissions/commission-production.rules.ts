@@ -9,7 +9,10 @@ import type {
 export const DEFAULT_PRODUCTION_STAGES: CommissionProductionStage[] = [
   { id: "preparing", label: { fa: "آماده‌سازی", en: "Preparing" } },
   { id: "making", label: { fa: "ساخت", en: "Making" } },
-  { id: "quality_control", label: { fa: "کنترل کیفیت", en: "Quality control" } },
+  {
+    id: "quality_control",
+    label: { fa: "کنترل کیفیت", en: "Quality control" },
+  },
   { id: "artwork_ready", label: { fa: "اثر آماده است", en: "Artwork ready" } },
 ];
 
@@ -106,12 +109,7 @@ export function productionQueueBucket(input: {
   phase: CommissionPhase;
   shipmentStatus: CommissionShipmentStatus;
   productionStatus:
-    | "not_started"
-    | "in_progress"
-    | "paused"
-    | "qc_passed"
-    | "revealed"
-    | null;
+    "not_started" | "in_progress" | "paused" | "qc_passed" | "revealed" | null;
   productionAllowed: boolean;
   fullySettled: boolean;
   addressConfirmed: boolean;
@@ -145,7 +143,8 @@ export function productionQueueBucket(input: {
     input.productionStatus === "revealed"
   )
     return "ready_for_packaging";
-  if (input.phase === "balance" && !input.fullySettled) return "awaiting_settlement";
+  if (input.phase === "balance" && !input.fullySettled)
+    return "awaiting_settlement";
   if (input.productionStatus === "qc_passed") return "ready_for_reveal";
   if (input.customerDecision) return "awaiting_customer_decision";
   if (input.productionStatus === "paused") return "paused";

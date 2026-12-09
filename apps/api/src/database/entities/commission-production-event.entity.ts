@@ -8,7 +8,10 @@ import {
 
 /** Append-only production, reveal, shipment, and feedback history. */
 @Entity("CommissionProductionEvent")
-@Index("IDX_CommissionProductionEvent_commission", ["commissionId", "createdAt"])
+@Index("IDX_CommissionProductionEvent_commission", [
+  "commissionId",
+  "createdAt",
+])
 export class CommissionProductionEvent {
   @PrimaryGeneratedColumn("uuid") id!: string;
   @Column("text") commissionId!: string;

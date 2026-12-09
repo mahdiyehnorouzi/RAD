@@ -346,8 +346,10 @@ async function submitReceipt(
 }
 
 async function openAdminCommission(page: Page, adminUrl: string, id: string) {
+  // A second visit to the identical hash does not reload the document, so the
+  // admin keeps the commission it loaded before later negotiation writes.
   await page.goto(
-    `${adminUrl}/commissions#commissions/${encodeURIComponent(id)}`,
+    `${adminUrl}/commissions?opened=${Date.now()}#commissions/${encodeURIComponent(id)}`,
     {
       waitUntil: "domcontentloaded",
     },

@@ -21,11 +21,7 @@ export class CommissionProductionState {
   @Column("text") templateKey!: string;
   @Column("text", { nullable: true }) categoryId!: string | null;
   @Column("jsonb") stages!: CommissionProductionStage[];
-  @Column("text") status!:
-    | "in_progress"
-    | "paused"
-    | "qc_passed"
-    | "revealed";
+  @Column("text") status!: "in_progress" | "paused" | "qc_passed" | "revealed";
   @Column("integer") stageIndex!: number;
   @Column("jsonb", { default: () => "'[]'::jsonb" })
   completedStageIds!: string[];
@@ -54,9 +50,8 @@ export class CommissionProductionState {
     attachmentIds: string[];
     at: number;
   } | null;
-  @Column("jsonb", { nullable: true }) addressSnapshot!:
-    | CommissionAddressSnapshot
-    | null;
+  @Column("jsonb", { nullable: true })
+  addressSnapshot!: CommissionAddressSnapshot | null;
   @Column("jsonb", { nullable: true }) shipment!: {
     methodId: "agreed_post" | "studio_handoff";
     carrierName: string | null;

@@ -78,7 +78,15 @@ test("assignment and receipt-review tabs follow their independent permissions", 
       canAssign: true,
       canReviewFinance: true,
     }).map((tab) => tab.id),
-    ["summary", "files", "messages", "history", "production", "assignment", "payments"],
+    [
+      "summary",
+      "files",
+      "messages",
+      "history",
+      "production",
+      "assignment",
+      "payments",
+    ],
   );
   assert.ok(
     commissionDetailTabs({ ...stage, canWrite: true }).some(

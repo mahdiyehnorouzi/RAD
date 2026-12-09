@@ -16,7 +16,9 @@ let dir: string;
 let source: DataSource;
 
 before(async () => {
-  dir = mkdtempSync(path.join(tmpdir(), "rad-commission-production-migration-"));
+  dir = mkdtempSync(
+    path.join(tmpdir(), "rad-commission-production-migration-"),
+  );
   const port = await new Promise<number>((resolve, reject) => {
     const server = createServer();
     server.once("error", reject);
@@ -40,7 +42,8 @@ before(async () => {
   await pg.start();
   await pg.createDatabase("rad_test");
   const url = `postgresql://rad:rad@127.0.0.1:${port}/rad_test`;
-  if (!isLocalDatabaseUrl(url)) throw new Error("Refusing non-local production migration target.");
+  if (!isLocalDatabaseUrl(url))
+    throw new Error("Refusing non-local production migration target.");
   source = createAppDataSource({ url, synchronize: false } as never);
   await source.initialize();
   await source.query(
@@ -64,18 +67,28 @@ test("production migration is additive, retry-safe, and refuses rollback after h
   try {
     await migration.up(runner);
     await migration.up(runner);
-    const legacy = await runner.query(`SELECT payload, lifecycle FROM "Commission" WHERE id = 'legacy'`);
+    const legacy = await runner.query(
+      `SELECT payload, lifecycle FROM "Commission" WHERE id = 'legacy'`,
+    );
     assert.equal(legacy[0].payload.stage, "complete");
     assert.equal(legacy[0].payload.payments[0].simulated, true);
     assert.equal(legacy[0].lifecycle.phase, "fulfillment");
     assert.equal(legacy[0].lifecycle.shipmentStatus, "not_ready");
     assert.equal(
-      (await runner.query(`SELECT count(*)::int AS count FROM "CommissionProductionState"`))[0].count,
+      (
+        await runner.query(
+          `SELECT count(*)::int AS count FROM "CommissionProductionState"`,
+        )
+      )[0].count,
       0,
     );
     await migration.down(runner);
     assert.equal(
-      (await runner.query(`SELECT to_regclass('"CommissionProductionState"') AS name`))[0].name,
+      (
+        await runner.query(
+          `SELECT to_regclass('"CommissionProductionState"') AS name`,
+        )
+      )[0].name,
       null,
     );
     await migration.up(runner);
@@ -87,7 +100,11 @@ test("production migration is additive, retry-safe, and refuses rollback after h
       /Refusing to remove commission production history/,
     );
     assert.equal(
-      (await runner.query(`SELECT count(*)::int AS count FROM "CommissionProductionState"`))[0].count,
+      (
+        await runner.query(
+          `SELECT count(*)::int AS count FROM "CommissionProductionState"`,
+        )
+      )[0].count,
       1,
     );
   } finally {
