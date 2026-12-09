@@ -11,9 +11,11 @@ import {
 import { InjectDataSource } from "@nestjs/typeorm";
 import { ConfigService } from "@nestjs/config";
 import { createHash } from "node:crypto";
-import { DataSource, In } from "typeorm";
+import { DataSource, In, Not } from "typeorm";
 import type { CommissionLifecycle } from "@rad/types";
 import { Commission } from "../database/entities/commission.entity";
+import { CommissionCase } from "../database/entities/commission-case.entity";
+import { CommissionProductionState } from "../database/entities/commission-production-state.entity";
 import { CommissionPaymentAttempt } from "../database/entities/commission-payment-attempt.entity";
 import { CommissionFinancialEvent } from "../database/entities/commission-financial-event.entity";
 import { CommissionRefund } from "../database/entities/commission-refund.entity";
@@ -111,6 +113,16 @@ export class CommissionPaymentsService {
       actor.user?.role === "admin" &&
       canAdmin(actor.user.adminRole ?? undefined, permission)
     );
+  }
+
+  private assertSettlementRequester(actor: Actor, row: Commission) {
+    const owner =
+      actor.user?.role === "customer" &&
+      row.ownerKey === this.identity.key(actor);
+    const artist =
+      actor.user?.role === "artist" &&
+      this.lifecycle(row).assignedArtistId === actor.user.id;
+    if (!owner && !artist) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
   }
 
   private assertCustomer(actor: Actor, row: Commission) {
@@ -769,7 +781,7 @@ export class CommissionPaymentsService {
         lock: { mode: "pessimistic_write" },
       });
       if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
-      this.assertCustomer(actor, row);
+      this.assertSettlementRequester(actor, row);
       const lifecycle = this.lifecycle(row);
       if (expectedRevision !== lifecycle.revision)
         throw new ConflictException(
@@ -779,6 +791,21 @@ export class CommissionPaymentsService {
         throw new ConflictException(
           "درخواست تسویه تا آماده‌شدن اثر فعال نمی‌شود.",
         );
+      // RAD-206 owns the ledger and this settlement command. RAD-210 adds a
+      // real reveal guard only after production has started, so Phase 4
+      // commissions with no production row keep the existing settlement path.
+      const production = await manager
+        .getRepository(CommissionProductionState)
+        .findOne({ where: { commissionId } });
+      if (production && production.status !== "revealed")
+        throw new ConflictException(
+          "درخواست تسویه تا رونمایی اثر آماده نمی‌شود.",
+        );
+      const blocking = await manager.getRepository(CommissionCase).count({
+        where: { commissionId, blocking: true, status: Not("resolved") },
+      });
+      if (blocking)
+        throw new ConflictException("اختلاف باز، تسویه را متوقف کرده است.");
       const priorSettlement = await manager
         .getRepository(CommissionCommandReceipt)
         .createQueryBuilder("r")

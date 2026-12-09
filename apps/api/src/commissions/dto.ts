@@ -155,8 +155,19 @@ export class CommissionAttachmentSignDto {
   @IsString() @MinLength(1) @MaxLength(120) mimeType!: string;
   @IsInt() @Min(1) sizeBytes!: number;
   @IsOptional()
-  @IsIn(["conversation", "payment_receipt", "refund_evidence"])
-  purpose?: "conversation" | "payment_receipt" | "refund_evidence";
+  @IsIn([
+    "conversation",
+    "payment_receipt",
+    "refund_evidence",
+    "production_media",
+    "dispute_evidence",
+  ])
+  purpose?:
+    | "conversation"
+    | "payment_receipt"
+    | "refund_evidence"
+    | "production_media"
+    | "dispute_evidence";
 }
 
 export class CommissionAttachmentVerifyDto {
@@ -345,6 +356,13 @@ export class ReviewCommissionRefundDto {
   @MaxLength(500)
   completionEvidence?: string;
   @IsOptional() @IsString() @MinLength(5) @MaxLength(500) reason?: string;
+}
+
+export class CommissionProductionCommandDto {
+  @IsUUID("4") operationId!: string;
+  @IsInt() @Min(0) expectedRevision!: number;
+  @IsString() @MinLength(3) @MaxLength(80) type!: string;
+  @IsOptional() @IsObject() data?: Record<string, unknown>;
 }
 
 export class ReviewCommissionPaymentEvidenceDto {

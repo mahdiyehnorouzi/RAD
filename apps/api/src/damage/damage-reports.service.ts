@@ -117,7 +117,7 @@ export class DamageReportsService {
     });
     const orders = await this.ordersFor(reports.map((report) => report.orderId));
     return reports.map((report) =>
-      toAdminDamageReport(report, orders.get(report.orderId)),
+      toAdminDamageReport(report, report.orderId ? orders.get(report.orderId) : undefined),
     );
   }
 
@@ -148,11 +148,14 @@ export class DamageReportsService {
     );
     const updated = await this.reports.findOneOrFail({ where: { id } });
     const orders = await this.ordersFor([updated.orderId]);
-    return toAdminDamageReport(updated, orders.get(updated.orderId));
+    return toAdminDamageReport(
+      updated,
+      updated.orderId ? orders.get(updated.orderId) : undefined,
+    );
   }
 
-  private async ordersFor(ids: string[]) {
-    const unique = [...new Set(ids)];
+  private async ordersFor(ids: Array<string | null>) {
+    const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
     if (!unique.length) return new Map<string, Order>();
     const rows = await this.orders.find({
       where: { id: In(unique) },

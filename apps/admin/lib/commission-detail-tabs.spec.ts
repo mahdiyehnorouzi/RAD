@@ -17,11 +17,11 @@ test("permitted Custom Order tabs always include summary, files, messages, and h
   });
   assert.deepEqual(
     tabs.map((tab) => tab.id),
-    ["summary", "files", "messages", "history"],
+    ["summary", "files", "messages", "history", "production"],
   );
   assert.deepEqual(
     tabs.map((tab) => tab.label),
-    ["خلاصه", "فایل‌ها", "پیام‌ها", "تاریخچه مراحل"],
+    ["خلاصه", "فایل‌ها", "پیام‌ها", "تاریخچه مراحل", "تولید و ارسال"],
   );
 });
 
@@ -64,13 +64,13 @@ test("assignment and receipt-review tabs follow their independent permissions", 
   const stage = { stage: "making", nextActor: "artist" };
   assert.deepEqual(
     commissionDetailTabs({ ...stage, canAssign: true }).map((tab) => tab.id),
-    ["summary", "files", "messages", "history", "assignment"],
+    ["summary", "files", "messages", "history", "production", "assignment"],
   );
   assert.deepEqual(
     commissionDetailTabs({ ...stage, canReviewFinance: true }).map(
       (tab) => tab.id,
     ),
-    ["summary", "files", "messages", "history", "payments"],
+    ["summary", "files", "messages", "history", "production", "payments"],
   );
   assert.deepEqual(
     commissionDetailTabs({
@@ -78,7 +78,7 @@ test("assignment and receipt-review tabs follow their independent permissions", 
       canAssign: true,
       canReviewFinance: true,
     }).map((tab) => tab.id),
-    ["summary", "files", "messages", "history", "assignment", "payments"],
+    ["summary", "files", "messages", "history", "production", "assignment", "payments"],
   );
   assert.ok(
     commissionDetailTabs({ ...stage, canWrite: true }).some(
@@ -96,7 +96,7 @@ test("assignment and receipt-review tabs follow their independent permissions", 
   );
   assert.deepEqual(
     commissionDetailTabs(stage).map((tab) => tab.id),
-    ["summary", "files", "messages", "history"],
+    ["summary", "files", "messages", "history", "production"],
   );
 });
 

@@ -1,0 +1,51 @@
+.production-panel {
+  display: grid;
+  gap: 0.75rem;
+  margin-block: 1.5rem;
+}
+
+.production-stages {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.production-stages li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  min-width: 0;
+}
+
+.production-stages li[data-state="upcoming"] {
+  opacity: 0.55;
+}
+
+.production-stages li[data-state="current"] {
+  font-weight: 650;
+}
+
+.production-updates img,
+.production-panel img {
+  max-width: 100%;
+  height: auto;
+}
+
+.production-actions,
+.production-actions form {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.production-actions input,
+.production-actions textarea,
+.production-actions select,
+.production-actions button {
+  max-width: 100%;
+}
+
+.production-error {
+  color: inherit;
+}

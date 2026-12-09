@@ -13,7 +13,11 @@ export async function uploadCommissionConversationFile(
   onProgress: (progress: number) => void,
   signal?: AbortSignal,
   purpose:
-    "conversation" | "payment_receipt" | "refund_evidence" = "conversation",
+    | "conversation"
+    | "payment_receipt"
+    | "refund_evidence"
+    | "production_media"
+    | "dispute_evidence" = "conversation",
 ) {
   const signed = await api<SignedAttachment>(
     `/commissions/${commissionId}/attachments/sign`,

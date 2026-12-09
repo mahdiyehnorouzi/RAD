@@ -86,6 +86,38 @@ export function NotificationsPage({
       return t("noticeCommissionSettlementVerified");
     if (notice.kind === "commission_refund_updated")
       return t("noticeCommissionRefundUpdated");
+    if (notice.kind === "commission_production_started")
+      return t("noticeCommissionProductionStarted");
+    if (notice.kind === "commission_production_progress")
+      return t("noticeCommissionProductionProgress");
+    if (notice.kind === "commission_feedback_requested")
+      return t("noticeCommissionFeedbackRequested");
+    if (notice.kind === "commission_delay_reported")
+      return t("noticeCommissionDelayReported");
+    if (notice.kind === "commission_change_proposed")
+      return t("noticeCommissionChangeProposed");
+    if (notice.kind === "commission_change_decided")
+      return t("noticeCommissionChangeDecided");
+    if (notice.kind === "commission_production_suspended")
+      return t("noticeCommissionProductionSuspended");
+    if (notice.kind === "commission_remake_requested")
+      return t("noticeCommissionRemakeRequested");
+    if (notice.kind === "commission_dispute_updated")
+      return t("noticeCommissionDisputeUpdated");
+    if (notice.kind === "commission_artwork_ready")
+      return t("noticeCommissionArtworkReady");
+    if (notice.kind === "commission_artwork_revealed")
+      return t("noticeCommissionArtworkRevealed");
+    if (notice.kind === "commission_packaging_completed")
+      return t("noticeCommissionPackagingCompleted");
+    if (notice.kind === "commission_dispatched")
+      return t("noticeCommissionDispatched");
+    if (notice.kind === "commission_delivery_confirmed")
+      return t("noticeCommissionDeliveryConfirmed");
+    if (notice.kind === "commission_damage_reported")
+      return t("noticeCommissionDamageReported");
+    if (notice.kind === "commission_completed")
+      return t("noticeCommissionCompleted");
     return t("noticeWelcome");
   };
 

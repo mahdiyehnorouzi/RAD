@@ -9,6 +9,7 @@ import { ButtonLink } from "@/components/ui/button-link";
 import { BiographyRail, SituationBanner } from "@/components/making";
 import { WorkshopAuditTab, WorkshopWorkTab } from "./workshop-tabs";
 import { CommissionNegotiationPanel } from "@/components/making/negotiation-panel";
+import { CommissionProductionPanel } from "@/components/making/customer-detail/commission-production-panel";
 import { useCommerce } from "@/components/commerce";
 import { CardListSkeleton } from "@/components/ui/skeleton";
 
@@ -81,6 +82,9 @@ export function ArtistWorkshopDetail({ id }: { id: string }) {
       )}
       {user?.role === "artist" ? (
         <CommissionNegotiationPanel commission={commission} />
+      ) : null}
+      {commission.lifecycle ? (
+        <CommissionProductionPanel commissionId={commission.id} role="artist" />
       ) : null}
     </section>
   );

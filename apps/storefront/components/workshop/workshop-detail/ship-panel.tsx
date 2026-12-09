@@ -7,7 +7,7 @@ import { useLocale } from "@/components/i18n";
 export function ShipPanel({ commission }: { commission: MakingCommission }) {
   const { artistShip } = useMaking();
   const { locale } = useLocale();
-  if (commission.stage !== "shipping") return null;
+  if (commission.lifecycle || commission.stage !== "shipping") return null;
   return (
     <form
       className="workshop-form"

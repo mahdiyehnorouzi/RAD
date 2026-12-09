@@ -13,6 +13,7 @@ import {
 import { CommissionsService } from "./commissions.service";
 import {
   CommissionCommandDto,
+  CommissionProductionCommandDto,
   CommissionNegotiationDto,
   CommissionMessageDto,
   CreateCommissionDto,
@@ -27,11 +28,15 @@ import {
   ReviewCommissionRefundDto,
   ResolveCommissionPaymentAttemptDto,
 } from "./dto";
-import type { CommissionCommandInput } from "@rad/types";
+import type {
+  CommissionCommandInput,
+  CommissionProductionCommand,
+} from "@rad/types";
 import { IdentityService } from "../common/identity.service";
 import type { AuthedRequest } from "../common/session.middleware";
 import type { Response } from "express";
 import { CommissionPaymentsService } from "./commission-payments.service";
+import { CommissionProductionService } from "./commission-production.service";
 
 @Controller("commissions")
 export class CommissionsController {
@@ -39,11 +44,23 @@ export class CommissionsController {
     private readonly commissions: CommissionsService,
     private readonly identity: IdentityService,
     private readonly payments: CommissionPaymentsService,
+    private readonly production: CommissionProductionService,
   ) {}
 
   @Get()
   async list(@Req() request: AuthedRequest) {
     return this.commissions.listMine(await this.identity.fromRequest(request));
+  }
+
+  @Get("production/queue")
+  async productionQueue(
+    @Query("bucket") bucket: string | undefined,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.production.queue(
+      await this.identity.fromRequest(request),
+      bucket,
+    );
   }
 
   @Get("workshop")
@@ -344,6 +361,57 @@ export class CommissionsController {
       status,
     );
     return response.redirect(303, target);
+  }
+
+  @Get(":id/production")
+  async productionView(@Param("id") id: string, @Req() request: AuthedRequest) {
+    return this.production.view(await this.identity.fromRequest(request), id);
+  }
+
+  @Post(":id/production")
+  async productionCommand(
+    @Param("id") id: string,
+    @Body() body: CommissionProductionCommandDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.production.execute(
+      await this.identity.fromRequest(request),
+      id,
+      {
+        operationId: body.operationId,
+        expectedRevision: body.expectedRevision,
+        command: {
+          type: body.type,
+          ...(body.data ?? {}),
+        } as CommissionProductionCommand,
+      },
+    );
+  }
+
+  @Get(":id/production-attachments/:attachmentId")
+  async productionAttachment(
+    @Param("id") id: string,
+    @Param("attachmentId") attachmentId: string,
+    @Req() request: AuthedRequest,
+    @Res() response: Response,
+  ) {
+    const file = await this.production.openAttachment(
+      await this.identity.fromRequest(request),
+      id,
+      attachmentId,
+    );
+    response.setHeader("Content-Type", file.mimeType);
+    response.setHeader(
+      "Content-Disposition",
+      `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+    );
+    response.setHeader("Cache-Control", "private, no-store");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    (
+      file.body as NodeJS.ReadableStream & {
+        pipe: (target: Response) => unknown;
+      }
+    ).pipe(response);
   }
 
   @Post(":id/settlement/request")

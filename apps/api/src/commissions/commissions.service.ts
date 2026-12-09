@@ -266,7 +266,12 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
       fileName: string;
       mimeType: string;
       sizeBytes: number;
-      purpose?: "conversation" | "payment_receipt" | "refund_evidence";
+      purpose?:
+        | "conversation"
+        | "payment_receipt"
+        | "refund_evidence"
+        | "production_media"
+        | "dispute_evidence";
     },
   ) {
     const row = await this.requireRow(commissionId);
@@ -668,11 +673,34 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
   private assertAttachmentPurposeActor(
     actor: Actor,
     row: Commission,
-    purpose: "conversation" | "payment_receipt" | "refund_evidence",
+    purpose:
+      | "conversation"
+      | "payment_receipt"
+      | "refund_evidence"
+      | "production_media"
+      | "dispute_evidence",
     write: boolean,
   ) {
     if (purpose === "conversation")
       return this.assertConversationActor(actor, row, write);
+    if (purpose === "production_media" || purpose === "dispute_evidence") {
+      const assigned =
+        actor.user?.role === "artist" &&
+        this.lifecycle(row).assignedArtistId === actor.user.id;
+      const staff =
+        actor.user?.role === "admin" &&
+        canAdmin(
+          actor.user.adminRole ?? undefined,
+          write ? "commission.write" : "commission.read",
+        );
+      const owner =
+        purpose === "dispute_evidence" &&
+        actor.user?.role === "customer" &&
+        row.ownerKey === this.identity.key(actor);
+      if (!assigned && !staff && !owner)
+        throw new ForbiddenException("بارگذاری این فایل برای شما مجاز نیست.");
+      return;
+    }
     if (purpose === "payment_receipt") {
       if (
         actor.user?.role !== "customer" ||

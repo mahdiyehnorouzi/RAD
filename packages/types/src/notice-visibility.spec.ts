@@ -29,6 +29,22 @@ test("commission financial updates are visible and deduplicated while unread", (
     "commission_settlement_requested",
     "commission_settlement_verified",
     "commission_refund_updated",
+    "commission_production_started",
+    "commission_production_progress",
+    "commission_feedback_requested",
+    "commission_delay_reported",
+    "commission_change_proposed",
+    "commission_change_decided",
+    "commission_production_suspended",
+    "commission_remake_requested",
+    "commission_dispute_updated",
+    "commission_artwork_ready",
+    "commission_artwork_revealed",
+    "commission_packaging_completed",
+    "commission_dispatched",
+    "commission_delivery_confirmed",
+    "commission_damage_reported",
+    "commission_completed",
   ]) {
     assert.equal(isArtistNotice(kind), true);
     assert.equal(shouldSkipDuplicateNotice(kind, true), true);

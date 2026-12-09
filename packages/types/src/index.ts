@@ -1,6 +1,7 @@
 import type { AdminRole } from "./admin-permissions";
 
 export * from "./commission-lifecycle";
+export * from "./commission-production";
 export * from "./admin-permissions";
 export * from "./artwork";
 export * from "./rad-identity";
@@ -416,7 +417,23 @@ export type NoticeKind =
   | "commission_payment_reconciliation"
   | "commission_settlement_requested"
   | "commission_settlement_verified"
-  | "commission_refund_updated";
+  | "commission_refund_updated"
+  | "commission_production_started"
+  | "commission_production_progress"
+  | "commission_feedback_requested"
+  | "commission_delay_reported"
+  | "commission_change_proposed"
+  | "commission_change_decided"
+  | "commission_production_suspended"
+  | "commission_remake_requested"
+  | "commission_dispute_updated"
+  | "commission_artwork_ready"
+  | "commission_artwork_revealed"
+  | "commission_packaging_completed"
+  | "commission_dispatched"
+  | "commission_delivery_confirmed"
+  | "commission_damage_reported"
+  | "commission_completed";
 export interface Notice {
   id: string;
   kind: NoticeKind;
@@ -453,6 +470,22 @@ export const ARTIST_NOTICE_KINDS = [
   "commission_settlement_requested",
   "commission_settlement_verified",
   "commission_refund_updated",
+  "commission_production_started",
+  "commission_production_progress",
+  "commission_feedback_requested",
+  "commission_delay_reported",
+  "commission_change_proposed",
+  "commission_change_decided",
+  "commission_production_suspended",
+  "commission_remake_requested",
+  "commission_dispute_updated",
+  "commission_artwork_ready",
+  "commission_artwork_revealed",
+  "commission_packaging_completed",
+  "commission_dispatched",
+  "commission_delivery_confirmed",
+  "commission_damage_reported",
+  "commission_completed",
 ] as const satisfies readonly NoticeKind[];
 
 export function isArtistNotice(
