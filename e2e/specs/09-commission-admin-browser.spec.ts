@@ -93,6 +93,7 @@ async function shot(
   testInfo: TestInfo,
   label: string,
   width: number,
+  direction: "rtl" | "ltr" = "rtl",
 ) {
   await page.setViewportSize({ width, height: 900 });
   await page.waitForTimeout(150);
@@ -141,7 +142,7 @@ async function shot(
       },
     ),
   }));
-  expect(metrics.direction).toBe("rtl");
+  expect(metrics.direction).toBe(direction);
   expect(
     metrics.document,
     JSON.stringify({ overflowing: metrics.overflowing, roots: metrics.roots }),
@@ -240,6 +241,55 @@ async function prepareReceiptQuote(databaseUrl: string, id: string) {
       [id, JSON.stringify(lifecycle), JSON.stringify(payload)],
     );
     await client.query("COMMIT");
+  } finally {
+    await client.end();
+  }
+}
+
+async function prepareSettlementReady(databaseUrl: string, id: string) {
+  await prepareReceiptQuote(databaseUrl, id);
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    const row = await client.query<{ lifecycle: Record<string, unknown> }>(
+      'SELECT lifecycle FROM "Commission" WHERE id = $1',
+      [id],
+    );
+    const lifecycle = {
+      ...row.rows[0]?.lifecycle,
+      phase: "balance",
+      depositStatus: "verified",
+      balanceStatus: "pending",
+      revision: 2,
+    };
+    await client.query("BEGIN");
+    await client.query("SET LOCAL rad.commission_lifecycle_writer = 'v2'");
+    await client.query(
+      `UPDATE "Commission" SET lifecycle = $2::jsonb, payload = jsonb_set(payload, '{stage}', '"reveal"') WHERE id = $1`,
+      [id, JSON.stringify(lifecycle)],
+    );
+    await client.query(
+      `INSERT INTO "CommissionFinancialEvent"
+        ("commissionId", "eventType", "kind", "amountToman", "idempotencyKey", "providerReference", "actorKey", "details")
+       VALUES ($1, 'payment_verified', 'deposit', 4000, $2, $3, 'user:e2e-customer', '{}'::jsonb)`,
+      [id, `e2e-settlement-deposit:${id}`, `e2e-settlement-ref:${id}`],
+    );
+    await client.query("COMMIT");
+  } finally {
+    await client.end();
+  }
+}
+
+async function seedVerifiedDeposit(databaseUrl: string, id: string) {
+  const client = new Client({ connectionString: databaseUrl });
+  await client.connect();
+  try {
+    await client.query(
+      `INSERT INTO "CommissionFinancialEvent"
+        ("commissionId", "eventType", "kind", "amountToman", "idempotencyKey", "providerReference", "actorKey", "details")
+       VALUES ($1, 'payment_verified', 'deposit', 4000, $2, $3, 'user:e2e-finance', '{}'::jsonb)`,
+      [id, `e2e-late-deposit:${id}`, `e2e-late-ref:${id}`],
+    );
   } finally {
     await client.end();
   }
@@ -1830,5 +1880,521 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
         width,
       );
     await Promise.all([customer.context.close(), finance.context.close()]);
+  });
+
+  test("artwork-ready settlement pays the ledger balance and unlocks shipping eligibility", async ({
+    browser,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const state = readRuntimeState();
+    const customer = await openAs(browser, "customer", 390);
+    const finance = await openAs(browser, "finance", 1280);
+    const commission = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "تسویه نهایی آزمایشی",
+    );
+    await prepareSettlementReady(state.databaseUrl, commission.id);
+    const before = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    expect(before.status()).toBe(200);
+    const beforeSummary = await before.json();
+    expect(beforeSummary.financial.outstandingToman).toBe(6000);
+    expect(beforeSummary.financial.verifiedDepositToman).toBe(4000);
+    expect(beforeSummary.financial.productionAllowed).toBe(true);
+    expect(beforeSummary.financial.shippingAllowed).toBe(false);
+    expect(beforeSummary.settlementRequested).toBe(false);
+
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const panel = customer.page.locator(".commission-payment-panel");
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    await expect(
+      panel.getByRole("heading", { name: "تسویه نهایی" }),
+    ).toBeVisible();
+    await expect(panel.getByText("۶٬۰۰۰")).toBeVisible();
+    for (const width of widths)
+      await shot(customer.page, testInfo, "customer-final-settlement", width);
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=en`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(
+      panel.getByRole("heading", { name: "Final settlement" }),
+    ).toBeVisible();
+    await expect(panel.getByText("Remaining balance")).toBeVisible();
+    await shot(
+      customer.page,
+      testInfo,
+      "customer-final-settlement-en",
+      1280,
+      "ltr",
+    );
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+
+    await openAdminCommission(finance.page, state.adminUrl, commission.id);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    const review = finance.page.getByRole("region", {
+      name: "بررسی رسید پرداخت",
+    });
+    await expect(review.getByText("در انتظار تسویه")).toBeVisible();
+    await expect(review.getByText("بیعانه تأیید شده")).toBeVisible();
+    for (const width of widths)
+      await shot(finance.page, testInfo, "admin-settlement-outstanding", width);
+
+    const blockedShip = await finance.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    expect((await blockedShip.json()).financial.shippingAllowed).toBe(false);
+    expect((await blockedShip.json()).financial.shipmentStatus).toBeUndefined();
+
+    await panel.getByRole("button", { name: "درخواست تسویه" }).click();
+    await expect(
+      panel.getByText("درخواست تسویه ثبت شد؛ حالا روش پرداخت را انتخاب کنید."),
+    ).toBeVisible();
+    const loaded = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}`,
+    );
+    const revision = (await loaded.json()).lifecycle.revision as number;
+    const duplicate = await customer.context.request.post(
+      `${state.apiUrl}/commissions/${commission.id}/settlement/request`,
+      {
+        data: { operationId: crypto.randomUUID(), expectedRevision: revision },
+      },
+    );
+    expect(duplicate.status()).toBe(409);
+    await panel.getByRole("button", { name: "پرداخت امن" }).click();
+    await customer.page.waitForURL(
+      new RegExp(state.gatewayUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
+    );
+    await expect(customer.page.locator("#mock-pay")).toBeVisible();
+    await customer.page.locator("#mock-pay").click();
+    await expect(customer.page).toHaveURL(
+      new RegExp(`/making/${commission.id}.*payment=verified`),
+    );
+    await expect(
+      customer.page.getByText("پرداخت پس از تأیید سرور ثبت شد."),
+    ).toBeVisible();
+    const settled = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    const settledSummary = await settled.json();
+    expect(settledSummary.financial.outstandingToman).toBe(0);
+    expect(settledSummary.financial.verifiedBalanceToman).toBe(6000);
+    expect(settledSummary.financial.shippingAllowed).toBe(true);
+    expect(settledSummary.financial.requiresReconciliation).toBe(false);
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(panel.getByText("۰ تومان").first()).toBeVisible();
+    const current = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}`,
+    );
+    const secondPay = await customer.context.request.post(
+      `${state.apiUrl}/commissions/${commission.id}/payments/start`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: (await current.json()).lifecycle.revision,
+          kind: "balance",
+          method: "zarinpal",
+        },
+      },
+    );
+    expect(secondPay.status()).toBeGreaterThanOrEqual(400);
+
+    await finance.page.reload({ waitUntil: "domcontentloaded" });
+    await openAdminCommission(finance.page, state.adminUrl, commission.id);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    await expect(review.getByText("تسویه شده")).toBeVisible();
+    for (const width of widths)
+      await shot(finance.page, testInfo, "admin-settlement-eligible", width);
+    await Promise.all([customer.context.close(), finance.context.close()]);
+  });
+
+  test("card-to-card final settlement can be rejected, resubmitted, and approved", async ({
+    browser,
+  }, testInfo) => {
+    test.setTimeout(180_000);
+    const state = readRuntimeState();
+    const customer = await openAs(browser, "customer", 375);
+    const commission = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "تسویه کارت به کارت",
+    );
+    await prepareSettlementReady(state.databaseUrl, commission.id);
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const panel = customer.page.locator(".commission-payment-panel");
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    await panel.getByRole("button", { name: "درخواست تسویه" }).click();
+    await expect(
+      panel.getByText("درخواست تسویه ثبت شد؛ حالا روش پرداخت را انتخاب کنید."),
+    ).toBeVisible();
+    await panel
+      .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
+      .check();
+    await panel.getByRole("button", { name: "نمایش اطلاعات کارت" }).click();
+    await expect(panel.getByText("6037-9912-3456-7890")).toBeVisible();
+    await expect(
+      panel
+        .locator(".commission-payment-instructions")
+        .getByText("۶٬۰۰۰ تومان"),
+    ).toBeVisible();
+    const submit = async (suffix: string) => {
+      const png = await sharp({
+        create: {
+          width: 3,
+          height: 2,
+          channels: 3,
+          background: { r: suffix === "A" ? 20 : 200, g: 80, b: 140 },
+        },
+      })
+        .png()
+        .toBuffer();
+      await expect(panel.getByLabel("مبلغ انتقال‌یافته (تومان)")).toBeVisible();
+      await panel.getByLabel("مبلغ انتقال‌یافته (تومان)").fill("6000");
+      await panel.getByLabel("شناسه پیگیری بانکی").fill(`E2E-SETTLE-${suffix}`);
+      await panel.getByLabel("تاریخ انتقال").fill("2026-12-08");
+      await panel.getByLabel("تصویر یا PDF رسید").setInputFiles({
+        name: `settlement-${suffix}.png`,
+        mimeType: "image/png",
+        buffer: png,
+      });
+      await panel
+        .getByRole("button", { name: "ارسال برای بررسی مالی" })
+        .click();
+      await expect(
+        panel.getByText("رسید ارسال شد؛ تا تأیید مالی، پرداخت قطعی نیست."),
+      ).toBeVisible();
+    };
+    await submit("A");
+    const pending = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    const pendingSummary = await pending.json();
+    expect(pendingSummary.financial.shippingAllowed).toBe(false);
+    expect(pendingSummary.financial.verifiedBalanceToman).toBe(0);
+    const evidenceId = pendingSummary.receipts[0].id as string;
+
+    const finance = await openAs(browser, "finance", 390);
+    await openAdminCommission(finance.page, state.adminUrl, commission.id);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    const review = finance.page.getByRole("region", {
+      name: "بررسی رسید پرداخت",
+    });
+    await review
+      .locator(`#receipt-reason-${evidenceId}`)
+      .fill("مبلغ رسید تسویه با مانده سفارش نمی‌خواند.");
+    await review.getByRole("button", { name: "رد رسید" }).click();
+    await finance.page.getByRole("button", { name: "ثبت رد رسید" }).click();
+    await expect(
+      finance.page.getByText("رسید با ثبت دلیل رد شد."),
+    ).toBeVisible();
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      panel.getByText("مبلغ رسید تسویه با مانده سفارش نمی‌خواند."),
+    ).toBeVisible();
+
+    await panel
+      .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
+      .check();
+    await panel.getByRole("button", { name: "نمایش اطلاعات کارت" }).click();
+    await submit("B");
+    await finance.page.reload({ waitUntil: "domcontentloaded" });
+    await openAdminCommission(finance.page, state.adminUrl, commission.id);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    await finance.page.getByRole("button", { name: "تأیید رسید" }).click();
+    await finance.page.getByRole("button", { name: "تأیید پرداخت" }).click();
+    await expect(finance.page.getByText("رسید تأیید شد.")).toBeVisible();
+    await expect(review.getByText("تسویه شده")).toBeVisible();
+    for (const width of widths)
+      await shot(
+        finance.page,
+        testInfo,
+        "admin-card-settlement-approved",
+        width,
+      );
+    const verified = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    const verifiedSummary = await verified.json();
+    expect(verifiedSummary.financial.outstandingToman).toBe(0);
+    expect(verifiedSummary.financial.shippingAllowed).toBe(true);
+    const replay = await finance.context.request.post(
+      `${state.apiUrl}/admin/commissions/${commission.id}/payment-evidence/${verifiedSummary.receipts[0].id}/review`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          expectedRevision: verifiedSummary.lifecycle?.revision ?? 99,
+          decision: "approve",
+        },
+      },
+    );
+    expect(replay.status()).toBeGreaterThanOrEqual(400);
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(panel.getByText("پرداخت تأییدشده").first()).toBeVisible();
+    await Promise.all([customer.context.close(), finance.context.close()]);
+  });
+
+  test("failed, late, and refunded commission payments stay on the ledger", async ({
+    browser,
+  }, testInfo) => {
+    test.setTimeout(240_000);
+    const state = readRuntimeState();
+    const customer = await openAs(browser, "customer", 390);
+    const commission = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "استثنای پرداخت آزمایشی",
+    );
+    await prepareReceiptQuote(state.databaseUrl, commission.id);
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    const panel = customer.page.locator(".commission-payment-panel");
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    await panel.getByRole("button", { name: "پرداخت امن" }).click();
+    await customer.page.locator("#mock-cancel").click();
+    await expect(customer.page).toHaveURL(
+      /payment=verification_pending|payment=failed|payment=canceled|payment=cancelled/,
+    );
+    await expect(
+      panel.getByText(/پرداخت تأیید نشد|وضعیت پرداخت هنوز قطعی نیست/),
+    ).toBeVisible();
+    for (const width of widths)
+      await shot(
+        customer.page,
+        testInfo,
+        "customer-payment-not-confirmed",
+        width,
+      );
+
+    const blockedRetry = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    const pendingAttempt = (await blockedRetry.json()).attempts.find(
+      (attempt: { status: string }) =>
+        attempt.status === "verification_pending",
+    );
+    expect(pendingAttempt?.id).toBeTruthy();
+    const finance = await openAs(browser, "finance", 768);
+    finance.page.on("dialog", (dialog) => dialog.accept());
+    await openAdminCommission(finance.page, state.adminUrl, commission.id);
+    const held = finance.page
+      .getByRole("region", { name: "صف تطبیق مالی" })
+      .locator("article")
+      .filter({ hasText: commission.id });
+    await expect(held).toBeVisible();
+    await held
+      .getByLabel("توضیح تطبیق")
+      .fill("درگاه لغو شد و وجهی دریافت نشده است.");
+    await held.getByRole("button", { name: "ثبت عدم دریافت وجه" }).click();
+    await expect(held).toHaveCount(0);
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await panel.getByRole("button", { name: "پرداخت امن" }).click();
+    await customer.page.locator("#mock-pay").click();
+    await expect(customer.page).toHaveURL(
+      new RegExp(`/making/${commission.id}.*payment=verified`),
+    );
+    const paid = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    const paidSummary = await paid.json();
+    expect(paidSummary.financial.verifiedDepositToman).toBe(4000);
+    const verifiedAttempt = paidSummary.attempts.find(
+      (attempt: { status: string; id: string }) =>
+        attempt.status === "verified",
+    );
+    const authority = await new Client({ connectionString: state.databaseUrl });
+    await authority.connect();
+    let providerAuthority = "";
+    try {
+      const row = await authority.query<{ authority: string }>(
+        'SELECT authority FROM "CommissionPaymentAttempt" WHERE id = $1',
+        [verifiedAttempt.id],
+      );
+      providerAuthority = row.rows[0]?.authority ?? "";
+    } finally {
+      await authority.end();
+    }
+    const callback = `${state.apiUrl}/commissions/${commission.id}/payments/callback?attempt=${verifiedAttempt.id}&Authority=${encodeURIComponent(providerAuthority)}&Status=OK`;
+    const replay = await customer.context.request.get(callback, {
+      maxRedirects: 0,
+    });
+    expect([302, 303]).toContain(replay.status());
+    const once = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    expect((await once.json()).financial.verifiedDepositToman).toBe(4000);
+
+    const late = await createOrderByApi(
+      customer.context,
+      state.apiUrl,
+      "پرداخت دیرهنگام آزمایشی",
+    );
+    await prepareReceiptQuote(state.databaseUrl, late.id);
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${late.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await panel.getByRole("button", { name: "پرداخت امن" }).click();
+    await expect(customer.page.locator("#mock-pay")).toBeVisible();
+    await seedVerifiedDeposit(state.databaseUrl, late.id);
+    await customer.page.locator("#mock-pay").click();
+    await expect(customer.page).toHaveURL(/payment=requires_reconciliation/);
+    await expect(
+      customer.page.getByText(
+        "وضعیت بانک و سامانه در حال تطبیق است. دوباره پرداخت نکنید.",
+      ),
+    ).toBeVisible();
+    const lateSummary = await (
+      await customer.context.request.get(
+        `${state.apiUrl}/commissions/${late.id}/payments`,
+      )
+    ).json();
+    expect(lateSummary.financial.requiresReconciliation).toBe(true);
+    expect(lateSummary.financial.shippingAllowed).toBe(false);
+
+    await openAdminCommission(finance.page, state.adminUrl, commission.id);
+    await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
+    const review = finance.page.getByRole("region", {
+      name: "بررسی رسید پرداخت",
+    });
+    await expect(
+      review.getByRole("heading", { name: "درخواست بازپرداخت دستی" }),
+    ).toBeVisible();
+    await review.getByLabel("تراکنش تأییدشده").selectOption({ index: 1 });
+    await review.getByLabel("مبلغ به تومان").fill("1000");
+    await review.getByLabel("دلیل").fill("بازپرداخت جزئی آزمایشی");
+    await review.getByRole("button", { name: "ثبت درخواست بازپرداخت" }).click();
+    await expect(
+      finance.page.getByText(
+        "درخواست بازپرداخت برای بررسی ثبت شد؛ وجهی هنوز بازگردانده نشده است.",
+      ),
+    ).toBeVisible();
+    await expect(review.getByText("بازپرداخت pending")).toBeVisible();
+    for (const width of widths)
+      await shot(finance.page, testInfo, "admin-refund-pending", width);
+
+    const excessive = await finance.context.request.post(
+      `${state.apiUrl}/commissions/${commission.id}/refunds`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          paymentEventId: "00000000-0000-4000-8000-000000000099",
+          amountToman: 999999,
+          reason: "بیش از مبلغ تراکنش",
+        },
+      },
+    );
+    expect(excessive.status()).toBeGreaterThanOrEqual(400);
+    const manager = await openAs(browser, "manager");
+    const forbidden = await manager.context.request.post(
+      `${state.apiUrl}/commissions/${commission.id}/refunds`,
+      {
+        data: {
+          operationId: crypto.randomUUID(),
+          paymentEventId: "00000000-0000-4000-8000-000000000099",
+          amountToman: 100,
+          reason: "بدون مجوز مالی",
+        },
+      },
+    );
+    expect(forbidden.status()).toBe(403);
+
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(
+      panel.getByText("درخواست بازپرداخت ثبت شده و هنوز انجام نشده"),
+    ).toBeVisible();
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=en`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(
+      panel.getByText("Refund requested and not yet completed"),
+    ).toBeVisible();
+    await shot(
+      customer.page,
+      testInfo,
+      "customer-refund-pending-en",
+      1280,
+      "ltr",
+    );
+
+    await finance.page
+      .getByLabel("مرجع بانکی تکمیل بازپرداخت")
+      .fill("E2E-REFUND-1");
+    await finance.page.getByLabel("مدرک خصوصی بازپرداخت").setInputFiles({
+      name: "refund-evidence.png",
+      mimeType: "image/png",
+      buffer: await sharp({
+        create: {
+          width: 2,
+          height: 2,
+          channels: 3,
+          background: { r: 10, g: 20, b: 30 },
+        },
+      })
+        .png()
+        .toBuffer(),
+    });
+    await finance.page.getByRole("button", { name: "ثبت تکمیل دستی" }).click();
+    await expect(
+      finance.page.getByText("بازپرداخت با مدرک و مرجع ثبت شد."),
+    ).toBeVisible();
+    await expect(review.getByText("بازپرداخت completed")).toBeVisible();
+    await expect(
+      review.getByText("رویداد مالی: refund_completed"),
+    ).toBeVisible();
+    const other = await openAs(browser, "other-customer");
+    const privateEvidence = review.getByRole("link", {
+      name: "مشاهده مدرک خصوصی بازپرداخت",
+    });
+    const evidenceHref = await privateEvidence.getAttribute("href");
+    expect(evidenceHref).toBeTruthy();
+    const leaked = await other.context.request.get(
+      `${state.storefrontUrl}${evidenceHref}`,
+    );
+    expect(leaked.status()).toBeGreaterThanOrEqual(400);
+    for (const width of widths)
+      await shot(finance.page, testInfo, "admin-refund-completed", width);
+
+    const after = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}/payments`,
+    );
+    const afterSummary = await after.json();
+    expect(afterSummary.financial.refundedToman).toBe(1000);
+    expect(afterSummary.financial.verifiedDepositToman).toBe(3000);
+    expect(afterSummary.financial.productionAllowed).toBe(false);
+    expect(afterSummary.refunds[0].status).toBe("completed");
+    expect(afterSummary.refunds[0].completionEvidence).toBeUndefined();
+    await customer.page.goto(
+      `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(panel.getByText("بازپرداخت با مدرک ثبت شد")).toBeVisible();
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(panel.getByText("بازپرداخت با مدرک ثبت شد")).toBeVisible();
+    await Promise.all([
+      customer.context.close(),
+      finance.context.close(),
+      manager.context.close(),
+      other.context.close(),
+    ]);
   });
 });

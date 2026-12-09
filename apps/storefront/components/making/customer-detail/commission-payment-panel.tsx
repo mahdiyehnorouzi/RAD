@@ -486,6 +486,34 @@ export function CommissionPaymentPanel({
           </form>
         </div>
       ) : null}
+      {summary?.refunds.length ? (
+        <section
+          className="commission-payment-receipts"
+          aria-label={locale === "fa" ? "وضعیت بازپرداخت" : "Refund status"}
+        >
+          <h3>{locale === "fa" ? "وضعیت بازپرداخت" : "Refund status"}</h3>
+          {summary.refunds.map((refund) => (
+            <article key={refund.id}>
+              <b>{amount(refund.amountToman)}</b>
+              <span>
+                {refund.status === "completed"
+                  ? locale === "fa"
+                    ? "بازپرداخت با مدرک ثبت شد"
+                    : "Refund recorded with evidence"
+                  : refund.status === "rejected"
+                    ? locale === "fa"
+                      ? "درخواست بازپرداخت رد شد"
+                      : "Refund request rejected"
+                    : locale === "fa"
+                      ? "درخواست بازپرداخت ثبت شده و هنوز انجام نشده"
+                      : "Refund requested and not yet completed"}
+              </span>
+              <p>{refund.reason}</p>
+              {refund.reviewReason ? <p>{refund.reviewReason}</p> : null}
+            </article>
+          ))}
+        </section>
+      ) : null}
       {summary?.receipts.length ? (
         <section
           className="commission-payment-receipts"

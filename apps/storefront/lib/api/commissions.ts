@@ -140,14 +140,15 @@ export type CommissionPaymentSummary = {
   }>;
   refunds: Array<{
     id: string;
-    paymentEventId: string;
     amountToman: number;
     reason: string;
     status: string;
-    reviewedBy: string | null;
-    providerReference: string | null;
-    createdAt: string;
-    updatedAt: string;
+    reviewReason?: string | null;
+    paymentEventId?: string;
+    reviewedBy?: string | null;
+    providerReference?: string | null;
+    createdAt?: string;
+    updatedAt?: string;
   }>;
 };
 

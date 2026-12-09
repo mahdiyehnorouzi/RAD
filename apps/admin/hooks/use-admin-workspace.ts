@@ -1043,8 +1043,11 @@ export function useAdminWorkspace() {
           {
             method: "POST",
             body: JSON.stringify({
-              ...input,
               operationId: crypto.randomUUID(),
+              decision: input.decision,
+              providerReference: input.providerReference,
+              completionEvidence: input.completionEvidence,
+              reason: input.reason,
             }),
           },
         );

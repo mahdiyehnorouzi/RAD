@@ -31,7 +31,7 @@ import {
 import { CommissionPaymentPanel } from "./commission-payment-panel";
 
 export function CustomerMakingDetail({ id }: { id: string }) {
-  const { get, ready } = useMaking();
+  const { get, ready, refreshCommission } = useMaking();
   const { user } = useCommerce();
   const { locale, t } = useLocale();
   const demo = isDemoCommission(id);
@@ -114,7 +114,10 @@ export function CustomerMakingDetail({ id }: { id: string }) {
           ) ? null : (
             <CommissionPaymentPanel
               commission={commission}
-              onRefresh={async () => setRemote(await fetchCommission(id))}
+              onRefresh={async () => {
+                await refreshCommission(id);
+                setRemote(await fetchCommission(id));
+              }}
             />
           )}
           {showSnapshot ? <QuoteCard commission={commission} snapshot /> : null}

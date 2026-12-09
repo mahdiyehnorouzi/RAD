@@ -206,11 +206,12 @@ export class CommissionPaymentsService {
             .getRepository(CommissionFinancialEvent)
             .find({ where: { commissionId }, order: { createdAt: "DESC" } })
         : [];
-    const refunds = financeRefund
-      ? await manager
-          .getRepository(CommissionRefund)
-          .find({ where: { commissionId }, order: { createdAt: "DESC" } })
-      : [];
+    const refunds =
+      financeRefund || isOwner
+        ? await manager
+            .getRepository(CommissionRefund)
+            .find({ where: { commissionId }, order: { createdAt: "DESC" } })
+        : [];
     const settlement = await manager
       .getRepository(CommissionCommandReceipt)
       .createQueryBuilder("r")
@@ -291,34 +292,29 @@ export class CommissionPaymentsService {
           createdAt,
         }),
       ),
-      refunds: refunds.map(
-        ({
-          id,
-          paymentEventId,
-          amountToman,
-          reason,
-          status,
-          reviewedBy,
-          providerReference,
-          completionEvidence,
-          reviewReason,
-          audit,
-          createdAt,
-          updatedAt,
-        }) => ({
-          id,
-          paymentEventId,
-          amountToman,
-          reason,
-          status,
-          reviewedBy,
-          providerReference,
-          completionEvidence,
-          reviewReason,
-          audit,
-          createdAt,
-          updatedAt,
-        }),
+      refunds: refunds.map((refund) =>
+        financeRefund
+          ? {
+              id: refund.id,
+              paymentEventId: refund.paymentEventId,
+              amountToman: refund.amountToman,
+              reason: refund.reason,
+              status: refund.status,
+              reviewedBy: refund.reviewedBy,
+              providerReference: refund.providerReference,
+              completionEvidence: refund.completionEvidence,
+              reviewReason: refund.reviewReason,
+              audit: refund.audit,
+              createdAt: refund.createdAt,
+              updatedAt: refund.updatedAt,
+            }
+          : {
+              id: refund.id,
+              amountToman: refund.amountToman,
+              reason: refund.reason,
+              status: refund.status,
+              reviewReason: refund.reviewReason,
+            },
       ),
     };
   }
@@ -783,6 +779,16 @@ export class CommissionPaymentsService {
         throw new ConflictException(
           "درخواست تسویه تا آماده‌شدن اثر فعال نمی‌شود.",
         );
+      const priorSettlement = await manager
+        .getRepository(CommissionCommandReceipt)
+        .createQueryBuilder("r")
+        .where(
+          `r."commissionId" = :commissionId AND r."command"->>'type' = 'request_settlement'`,
+          { commissionId },
+        )
+        .getOne();
+      if (priorSettlement && priorSettlement.operationId !== operationId)
+        throw new ConflictException("درخواست تسویه قبلاً ثبت شده است.");
       const summary = await this.financialSummary(manager, row);
       if (!summary.depositSettled || summary.outstandingToman <= 0)
         throw new ConflictException(
