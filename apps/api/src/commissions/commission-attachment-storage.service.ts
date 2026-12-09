@@ -12,6 +12,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { createPresignedPost } from "@aws-sdk/s3-presigned-post";
 import { randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { sniffImage } from "../storage/media-signature";
 
 export type CommissionMediaKind = "image" | "audio" | "document";
@@ -162,7 +163,11 @@ export class CommissionAttachmentStorageService {
         "محتوای فایل با نوع اعلام‌شده مطابقت ندارد.",
       );
     }
-    return { size, kind };
+    return {
+      size,
+      kind,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+    };
   }
   private audioSignature(b: Buffer, mime: string) {
     if (mime === "audio/webm")

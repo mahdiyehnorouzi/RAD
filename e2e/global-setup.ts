@@ -218,6 +218,13 @@ export default async function globalSetup() {
       JWT_SECRET: jwtSecret,
       TYPEORM_SYNCHRONIZE: "false",
       PAYMENT_MODE: "gateway",
+      COMMISSION_PAYMENT_CARD_NUMBER: "6037991234567890",
+      COMMISSION_PAYMENT_CARD_HOLDER: "RAD QA Account",
+      COMMISSION_PAYMENT_BANK: "RAD QA Bank",
+      COMMISSION_PAYMENT_INSTRUCTIONS_FA:
+        "رسید آزمایشی پرداخت امن را ثبت کنید.",
+      COMMISSION_PAYMENT_INSTRUCTIONS_EN: "Submit an isolated QA receipt.",
+      API_PUBLIC_ORIGIN: apiUrl,
       ZARINPAL_SANDBOX: "true",
       ZARINPAL_BASE_URL: gateway.baseUrl,
       STOREFRONT_ORIGIN: storefrontUrl,

@@ -191,6 +191,7 @@ test("verification retries are idempotent and cannot resurrect an upload claimed
     id: "upload-1",
     commissionId: "c1",
     ownerKey: "user:customer",
+    purpose: "conversation" as const,
     objectKey: "commission-private/c1/object",
     fileName: "proof.png",
     mimeType: "image/png",

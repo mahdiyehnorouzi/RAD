@@ -62,6 +62,20 @@ export const fa = {
     "نتیجه پخت ثبت شد. مانده حساب در مسیر ساخت قابل پرداخت است.",
   noticeCommissionBalance:
     "مانده حساب پرداخت شد؛ سفارش وارد مرحله ارسال می‌شود.",
+  noticeCommissionDepositVerified:
+    "بیعانه سفارش اختصاصی شما پس از بررسی سرور تأیید شد.",
+  noticeCommissionReceiptSubmitted:
+    "رسید پرداخت سفارش اختصاصی برای بررسی مالی ارسال شد.",
+  noticeCommissionReceiptApproved: "رسید پرداخت سفارش اختصاصی تأیید شد.",
+  noticeCommissionReceiptRejected:
+    "رسید پرداخت سفارش اختصاصی رد شد؛ دلیل و وضعیت را در مسیر سفارش ببینید.",
+  noticeCommissionPaymentReconciliation:
+    "وضعیت پرداخت سفارش اختصاصی نیازمند بررسی مالی است.",
+  noticeCommissionSettlementRequested: "درخواست تسویه سفارش اختصاصی ثبت شد.",
+  noticeCommissionSettlementVerified:
+    "تسویه سفارش اختصاصی پس از تأیید سرور ثبت شد.",
+  noticeCommissionRefundUpdated:
+    "وضعیت بازپرداخت سفارش اختصاصی به‌روزرسانی شد.",
   noticeCommissionShipped:
     "سفارش اختصاصی شما ارسال شد. شماره رهگیری در مسیر ساخت است.",
   home: "خانه رَد",

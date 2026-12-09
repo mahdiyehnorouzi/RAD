@@ -14,7 +14,15 @@ export type StoredNoticeKind =
   | "commission_firing"
   | "commission_balance"
   | "commission_shipped"
-  | "commission_assigned";
+  | "commission_assigned"
+  | "commission_deposit_verified"
+  | "commission_receipt_submitted"
+  | "commission_receipt_approved"
+  | "commission_receipt_rejected"
+  | "commission_payment_reconciliation"
+  | "commission_settlement_requested"
+  | "commission_settlement_verified"
+  | "commission_refund_updated";
 
 export type CommissionNoticeKind = Extract<
   StoredNoticeKind,
@@ -28,6 +36,14 @@ export type CommissionNoticeKind = Extract<
   | "commission_balance"
   | "commission_shipped"
   | "commission_assigned"
+  | "commission_deposit_verified"
+  | "commission_receipt_submitted"
+  | "commission_receipt_approved"
+  | "commission_receipt_rejected"
+  | "commission_payment_reconciliation"
+  | "commission_settlement_requested"
+  | "commission_settlement_verified"
+  | "commission_refund_updated"
 >;
 
 /** Map a stage transition to a customer-facing notice (if any). */

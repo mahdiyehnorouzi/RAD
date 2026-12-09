@@ -408,7 +408,15 @@ export type NoticeKind =
   | "commission_firing"
   | "commission_balance"
   | "commission_shipped"
-  | "commission_assigned";
+  | "commission_assigned"
+  | "commission_deposit_verified"
+  | "commission_receipt_submitted"
+  | "commission_receipt_approved"
+  | "commission_receipt_rejected"
+  | "commission_payment_reconciliation"
+  | "commission_settlement_requested"
+  | "commission_settlement_verified"
+  | "commission_refund_updated";
 export interface Notice {
   id: string;
   kind: NoticeKind;
@@ -437,6 +445,14 @@ export const ARTIST_NOTICE_KINDS = [
   "commission_balance",
   "commission_shipped",
   "commission_assigned",
+  "commission_deposit_verified",
+  "commission_receipt_submitted",
+  "commission_receipt_approved",
+  "commission_receipt_rejected",
+  "commission_payment_reconciliation",
+  "commission_settlement_requested",
+  "commission_settlement_verified",
+  "commission_refund_updated",
 ] as const satisfies readonly NoticeKind[];
 
 export function isArtistNotice(

@@ -366,6 +366,11 @@ export interface AdminCommissionPaymentEvidence {
   submittedAt: string | number;
   submittedBy: string;
   receiptImage: string;
+  receiptPath?: string | null;
+  receiptAttachmentId?: string | null;
+  submittedAmountToman?: number | null;
+  bankReference?: string | null;
+  transferDate?: string | null;
   reviewedBy: string | null;
   reviewedAt: string | number | null;
   rejectionReason: { fa: string; en: string } | null;
@@ -376,6 +381,77 @@ export interface AdminCommissionPaymentEvidence {
     operationId: string;
     reason?: { fa: string; en: string };
   }>;
+}
+
+export interface AdminCommissionReceiptFilters {
+  status?: "pending_review" | "verified" | "rejected";
+  kind?: "deposit" | "balance";
+  commissionId?: string;
+}
+
+export interface AdminCommissionFinancialSummary {
+  financial: {
+    totalToman: number;
+    requiredDepositToman: number;
+    verifiedDepositToman: number;
+    verifiedBalanceToman: number;
+    refundedToman: number;
+    outstandingToman: number;
+    depositSettled: boolean;
+    fullySettled: boolean;
+    productionAllowed: boolean;
+    shippingAllowed: boolean;
+    requiresReconciliation: boolean;
+  } | null;
+  attempts: Array<{
+    id: string;
+    kind: "deposit" | "balance";
+    method: string;
+    amountToman: number;
+    status: string;
+    failureCode?: string | null;
+    providerReference?: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  events: Array<{
+    id: string;
+    eventType: string;
+    kind: "deposit" | "balance";
+    amountToman: number;
+    providerReference: string | null;
+    createdAt: string;
+  }>;
+  refunds: Array<{
+    id: string;
+    paymentEventId: string;
+    amountToman: number;
+    reason: string;
+    status: string;
+    reviewedBy: string | null;
+    providerReference: string | null;
+    completionEvidence?: string | null;
+    reviewReason?: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+}
+
+export interface AdminCommissionReconciliation {
+  attempts: Array<{
+    id: string;
+    commissionId: string;
+    kind: string;
+    method: string;
+    amountToman: number;
+    status: string;
+    failureCode: string | null;
+    providerReference: string | null;
+    expectedRevision: number;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  legacy: Array<{ commissionId: string; reason: string }>;
 }
 
 export const commissionStageOrder: AdminCommissionStage[] = [

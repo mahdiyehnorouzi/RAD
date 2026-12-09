@@ -899,9 +899,33 @@ test("finance-only receipt review requires persisted accepted-quote evidence and
   assert.equal((savedPayload.payments[0] as { status: string }).status, "paid");
 
   await assert.rejects(() => commissions.listPaymentEvidence(managerActor, id));
+  await assert.rejects(() =>
+    commissions.listFinanceReceipts(managerActor, {
+      status: "pending_review",
+      kind: "deposit",
+      commissionId: id,
+    }),
+  );
   const evidenceRows = await commissions.listPaymentEvidence(finance, id);
   assert.equal(evidenceRows.length, 1);
   assert.equal(evidenceRows[0]!.receiptImage, customerRequest.receiptImage);
+  const financeQueue = await commissions.listFinanceReceipts(finance, {
+    status: "pending_review",
+    kind: "deposit",
+    commissionId: id,
+  });
+  assert.equal(financeQueue.length, 1);
+  assert.equal(financeQueue[0]!.commissionId, id);
+  assert.equal(financeQueue[0]!.status, "pending_review");
+  assert.equal(
+    (
+      await commissions.listFinanceReceipts(finance, {
+        status: "verified",
+        commissionId: id,
+      })
+    ).length,
+    0,
+  );
   assert.equal((await commissions.listAll(finance)).length > 0, true);
   await assert.rejects(() => commissions.beginReview(finance, id));
   const unauthorizedReview = {

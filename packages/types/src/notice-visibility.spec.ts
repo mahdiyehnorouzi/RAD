@@ -18,3 +18,19 @@ test("unread studio events collapse, and each artist message is kept", () => {
   assert.equal(shouldSkipDuplicateNotice("commission_message", true), false);
   assert.equal(shouldSkipDuplicateNotice("favorite", true), false);
 });
+
+test("commission financial updates are visible and deduplicated while unread", () => {
+  for (const kind of [
+    "commission_deposit_verified",
+    "commission_receipt_submitted",
+    "commission_receipt_approved",
+    "commission_receipt_rejected",
+    "commission_payment_reconciliation",
+    "commission_settlement_requested",
+    "commission_settlement_verified",
+    "commission_refund_updated",
+  ]) {
+    assert.equal(isArtistNotice(kind), true);
+    assert.equal(shouldSkipDuplicateNotice(kind, true), true);
+  }
+});

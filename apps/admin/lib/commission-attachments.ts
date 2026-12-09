@@ -12,6 +12,8 @@ export async function uploadCommissionConversationFile(
   file: File,
   onProgress: (progress: number) => void,
   signal?: AbortSignal,
+  purpose:
+    "conversation" | "payment_receipt" | "refund_evidence" = "conversation",
 ) {
   const signed = await api<SignedAttachment>(
     `/commissions/${commissionId}/attachments/sign`,
@@ -21,6 +23,7 @@ export async function uploadCommissionConversationFile(
         fileName: file.name,
         mimeType: file.type,
         sizeBytes: file.size,
+        purpose,
       }),
     },
   );

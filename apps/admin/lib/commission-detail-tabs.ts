@@ -53,6 +53,8 @@ export function commissionDetailTabs(input: {
   nextActor: string;
   canAssign?: boolean;
   canReviewFinance?: boolean;
+  canRefundFinance?: boolean;
+  canReconcileFinance?: boolean;
   canWrite?: boolean;
 }): CommissionDetailTab[] {
   const tabs = [...BASE_TABS];
@@ -60,7 +62,12 @@ export function commissionDetailTabs(input: {
     tabs.push(DECISION_TAB);
   }
   if (input.canAssign) tabs.push(ASSIGNMENT_TAB);
-  if (input.canReviewFinance) tabs.push(PAYMENTS_TAB);
+  if (
+    input.canReviewFinance ||
+    input.canRefundFinance ||
+    input.canReconcileFinance
+  )
+    tabs.push(PAYMENTS_TAB);
   if (input.canWrite) tabs.push(AGREEMENT_TAB);
   return tabs;
 }

@@ -8,6 +8,7 @@ import {
   Put,
   Req,
   Res,
+  Query,
 } from "@nestjs/common";
 import { CommissionsService } from "./commissions.service";
 import {
@@ -20,17 +21,24 @@ import {
   CommissionAttachmentSignDto,
   CommissionAttachmentVerifyDto,
   CommissionAttachmentLinkDto,
+  StartCommissionPaymentDto,
+  RequestCommissionSettlementDto,
+  CreateCommissionRefundDto,
+  ReviewCommissionRefundDto,
+  ResolveCommissionPaymentAttemptDto,
 } from "./dto";
 import type { CommissionCommandInput } from "@rad/types";
 import { IdentityService } from "../common/identity.service";
 import type { AuthedRequest } from "../common/session.middleware";
 import type { Response } from "express";
+import { CommissionPaymentsService } from "./commission-payments.service";
 
 @Controller("commissions")
 export class CommissionsController {
   constructor(
     private readonly commissions: CommissionsService,
     private readonly identity: IdentityService,
+    private readonly payments: CommissionPaymentsService,
   ) {}
 
   @Get()
@@ -105,6 +113,32 @@ export class CommissionsController {
     response.setHeader(
       "Content-Disposition",
       `${disposition}; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
+    );
+    response.setHeader("Cache-Control", "private, no-store");
+    response.setHeader("X-Content-Type-Options", "nosniff");
+    (
+      file.body as NodeJS.ReadableStream & {
+        pipe: (target: Response) => unknown;
+      }
+    ).pipe(response);
+  }
+
+  @Get(":id/payment-attachments/:attachmentId")
+  async getPaymentAttachment(
+    @Param("id") id: string,
+    @Param("attachmentId") attachmentId: string,
+    @Req() request: AuthedRequest,
+    @Res() response: Response,
+  ) {
+    const file = await this.commissions.getPaymentAttachment(
+      await this.identity.fromRequest(request),
+      id,
+      attachmentId,
+    );
+    response.setHeader("Content-Type", file.mimeType);
+    response.setHeader(
+      "Content-Disposition",
+      `inline; filename*=UTF-8''${encodeURIComponent(file.fileName)}`,
     );
     response.setHeader("Cache-Control", "private, no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
@@ -224,6 +258,133 @@ export class CommissionsController {
     return this.commissions.submitPaymentEvidence(
       await this.identity.fromRequest(request),
       id,
+      body,
+    );
+  }
+
+  @Get("finance/reconciliation")
+  async listFinancialReconciliation(@Req() request: AuthedRequest) {
+    return this.payments.listReconciliation(
+      await this.identity.fromRequest(request),
+    );
+  }
+
+  @Post("finance/attempts/:attemptId/resolve")
+  async resolveFinancialAttempt(
+    @Param("attemptId") attemptId: string,
+    @Body() body: ResolveCommissionPaymentAttemptDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.payments.resolveAttempt(
+      await this.identity.fromRequest(request),
+      attemptId,
+      body,
+    );
+  }
+
+  @Get("finance/receipts")
+  async listFinanceReceipts(
+    @Query("status") status: string | undefined,
+    @Query("kind") kind: string | undefined,
+    @Query("commissionId") commissionId: string | undefined,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.commissions.listFinanceReceipts(
+      await this.identity.fromRequest(request),
+      {
+        status: status as
+          "pending_review" | "verified" | "rejected" | undefined,
+        kind: kind as "deposit" | "balance" | undefined,
+        commissionId,
+      },
+    );
+  }
+
+  @Get(":id/payments")
+  async getPayments(@Param("id") id: string, @Req() request: AuthedRequest) {
+    return this.payments.summary(await this.identity.fromRequest(request), id);
+  }
+
+  @Get(":id/payment-instructions")
+  async getPaymentInstructions(
+    @Param("id") id: string,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.payments.paymentInstructions(
+      await this.identity.fromRequest(request),
+      id,
+    );
+  }
+
+  @Post(":id/payments/start")
+  async startPayment(
+    @Param("id") id: string,
+    @Body() body: StartCommissionPaymentDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.payments.start(
+      await this.identity.fromRequest(request),
+      id,
+      body,
+    );
+  }
+
+  @Get(":id/payments/callback")
+  async paymentCallback(
+    @Param("id") id: string,
+    @Query("attempt") attemptId: string,
+    @Query("Authority") authority: string,
+    @Query("Status") status: string,
+    @Res() response: Response,
+  ) {
+    const target = await this.payments.gatewayCallback(
+      id,
+      attemptId,
+      authority,
+      status,
+    );
+    return response.redirect(303, target);
+  }
+
+  @Post(":id/settlement/request")
+  async requestSettlement(
+    @Param("id") id: string,
+    @Body() body: RequestCommissionSettlementDto,
+    @Req() request: AuthedRequest,
+  ) {
+    const actor = await this.identity.fromRequest(request);
+    return this.payments.requestSettlement(
+      actor,
+      id,
+      body.operationId,
+      body.expectedRevision,
+    );
+  }
+
+  @Post(":id/refunds")
+  async requestRefund(
+    @Param("id") id: string,
+    @Body() body: CreateCommissionRefundDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.payments.requestRefund(
+      await this.identity.fromRequest(request),
+      id,
+      body,
+    );
+  }
+
+  @Post(":id/refunds/:refundId/review")
+  async reviewRefund(
+    @Param("id") id: string,
+    @Param("refundId") refundId: string,
+    @Body() body: ReviewCommissionRefundDto,
+    @Req() request: AuthedRequest,
+  ) {
+    return this.payments.reviewRefund(
+      await this.identity.fromRequest(request),
+      id,
+      refundId,
       body,
     );
   }

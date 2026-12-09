@@ -109,6 +109,109 @@ export async function createCommission(input: {
   });
 }
 
+export type CommissionPaymentSummary = {
+  financial: import("@rad/types").CommissionFinancialSummary | null;
+  settlementRequested: boolean;
+  receipts: Array<{
+    id: string;
+    kind: "deposit" | "balance";
+    amountToman: number;
+    status: "pending_review" | "verified" | "rejected";
+    submittedAt: string | number;
+    rejectionReason: LocaleCopy | null;
+    receipt: string;
+  }>;
+  attempts: Array<{
+    id: string;
+    kind: "deposit" | "balance";
+    method: "zarinpal" | "card_to_card";
+    amountToman: number;
+    status: string;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  events: Array<{
+    id: string;
+    eventType: string;
+    kind: string;
+    amountToman: number;
+    providerReference: string | null;
+    createdAt: string;
+  }>;
+  refunds: Array<{
+    id: string;
+    amountToman: number;
+    reason: string;
+    status: string;
+    reviewReason?: string | null;
+    paymentEventId?: string;
+    reviewedBy?: string | null;
+    providerReference?: string | null;
+    createdAt?: string;
+    updatedAt?: string;
+  }>;
+};
+
+export async function fetchCommissionPaymentSummary(id: string) {
+  return api<CommissionPaymentSummary>(`/commissions/${id}/payments`);
+}
+
+export async function startCommissionPayment(
+  id: string,
+  input: {
+    operationId: string;
+    expectedRevision: number;
+    kind: "deposit" | "balance";
+    method: "zarinpal" | "card_to_card";
+  },
+) {
+  return api<{
+    attemptId: string;
+    status: string;
+    amountToman: number;
+    redirectUrl?: string;
+    message?: string;
+    instructions?: {
+      cardNumber: string;
+      accountHolder: string;
+      bankName: string | null;
+      instructions: LocaleCopy;
+    };
+  }>(`/commissions/${id}/payments/start`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function requestCommissionSettlement(
+  id: string,
+  input: { operationId: string; expectedRevision: number },
+) {
+  return api(`/commissions/${id}/settlement/request`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function submitCommissionPaymentEvidence(
+  id: string,
+  input: {
+    operationId: string;
+    expectedRevision: number;
+    kind: "deposit" | "balance";
+    paymentAttemptId: string;
+    submittedAmountToman: number;
+    bankReference: string;
+    transferDate: string;
+    receiptAttachmentId: string;
+  },
+) {
+  return api(`/commissions/${id}/payment-evidence`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export async function saveCommission(id: string, payload: MakingCommission) {
   return api<MakingCommission>(`/commissions/${id}`, {
     method: "PUT",
@@ -179,6 +282,8 @@ export async function uploadCommissionAttachment(
   file: File,
   onProgress: (percent: number) => void,
   signal?: AbortSignal,
+  purpose:
+    "conversation" | "payment_receipt" | "refund_evidence" = "conversation",
 ) {
   const signed = await api<SignedCommissionUpload>(
     `/commissions/${commissionId}/attachments/sign`,
@@ -188,6 +293,7 @@ export async function uploadCommissionAttachment(
         fileName: file.name,
         mimeType: file.type,
         sizeBytes: file.size,
+        purpose,
       }),
     },
   );

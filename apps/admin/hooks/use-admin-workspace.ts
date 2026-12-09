@@ -20,6 +20,8 @@ import {
   type AdminMember,
   type AdminOrder,
   type AdminCommissionPaymentEvidence,
+  type AdminCommissionFinancialSummary,
+  type AdminCommissionReconciliation,
   type AdminPermission,
   type AdminProduct,
   type AdminRemoteMediaStorage,
@@ -961,6 +963,93 @@ export function useAdminWorkspace() {
       async listCommissionPaymentEvidence(id: string) {
         return api<AdminCommissionPaymentEvidence[]>(
           `/admin/commissions/${id}/payment-evidence`,
+        );
+      },
+      async listCommissionPaymentReceipts(filters: {
+        status?: "pending_review" | "verified" | "rejected";
+        kind?: "deposit" | "balance";
+        commissionId?: string;
+      }) {
+        const query = new URLSearchParams();
+        if (filters.status) query.set("status", filters.status);
+        if (filters.kind) query.set("kind", filters.kind);
+        if (filters.commissionId)
+          query.set("commissionId", filters.commissionId);
+        return api<AdminCommissionPaymentEvidence[]>(
+          `/commissions/finance/receipts${query.size ? `?${query}` : ""}`,
+        );
+      },
+      async getCommissionFinancialSummary(id: string) {
+        return api<AdminCommissionFinancialSummary>(
+          `/commissions/${encodeURIComponent(id)}/payments`,
+        );
+      },
+      async listCommissionReconciliation() {
+        return api<AdminCommissionReconciliation>(
+          "/commissions/finance/reconciliation",
+        );
+      },
+      async resolveCommissionPaymentAttempt(input: {
+        attemptId: string;
+        expectedRevision: number;
+        decision: "confirm_payment" | "confirm_not_paid";
+        providerReference?: string;
+        reason: string;
+      }) {
+        return api(
+          `/commissions/finance/attempts/${encodeURIComponent(input.attemptId)}/resolve`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              expectedRevision: input.expectedRevision,
+              decision: input.decision,
+              providerReference: input.providerReference,
+              reason: input.reason,
+            }),
+          },
+        );
+      },
+      async requestCommissionRefund(input: {
+        id: string;
+        paymentEventId: string;
+        amountToman: number;
+        reason: string;
+      }) {
+        const result = await api(
+          `/commissions/${encodeURIComponent(input.id)}/refunds`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              paymentEventId: input.paymentEventId,
+              amountToman: input.amountToman,
+              reason: input.reason,
+            }),
+          },
+        );
+        return result;
+      },
+      async reviewCommissionRefund(input: {
+        id: string;
+        refundId: string;
+        decision: "complete" | "reject";
+        providerReference?: string;
+        completionEvidence?: string;
+        reason?: string;
+      }) {
+        return api(
+          `/commissions/${encodeURIComponent(input.id)}/refunds/${encodeURIComponent(input.refundId)}/review`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              decision: input.decision,
+              providerReference: input.providerReference,
+              completionEvidence: input.completionEvidence,
+              reason: input.reason,
+            }),
+          },
         );
       },
       async reviewCommissionPaymentEvidence(input: {

@@ -24,15 +24,14 @@ import { CommissionNegotiationPanel } from "../negotiation-panel";
 import { CustomerMakingSidebar } from "./customer-sidebar";
 import { RecordOfMaking } from "./record-of-making";
 import {
-  CustomerBalanceAction,
   CustomerChangeActions,
-  CustomerDepositAction,
   CustomerFiringResolution,
   CustomerKilnAction,
 } from "./customer-actions";
+import { CommissionPaymentPanel } from "./commission-payment-panel";
 
 export function CustomerMakingDetail({ id }: { id: string }) {
-  const { get, ready } = useMaking();
+  const { get, ready, refreshCommission } = useMaking();
   const { user } = useCommerce();
   const { locale, t } = useLocale();
   const demo = isDemoCommission(id);
@@ -108,7 +107,19 @@ export function CustomerMakingDetail({ id }: { id: string }) {
           <ChangeCards commission={commission} />
           {demo ? null : <CustomerChangeActions commission={commission} />}
           <QuoteCard commission={commission} />
-          {demo ? null : <CustomerDepositAction commission={commission} />}
+          {demo ||
+          !commission.lifecycle ||
+          !["deposit", "balance"].includes(
+            commission.lifecycle.phase,
+          ) ? null : (
+            <CommissionPaymentPanel
+              commission={commission}
+              onRefresh={async () => {
+                await refreshCommission(id);
+                setRemote(await fetchCommission(id));
+              }}
+            />
+          )}
           {showSnapshot ? <QuoteCard commission={commission} snapshot /> : null}
           {showProgress &&
           commission.updates.some(
@@ -126,7 +137,6 @@ export function CustomerMakingDetail({ id }: { id: string }) {
           <PreKilnCard commission={commission} />
           {demo ? null : <CustomerKilnAction commission={commission} />}
           {demo ? null : <CustomerFiringResolution commission={commission} />}
-          {demo ? null : <CustomerBalanceAction commission={commission} />}
           {showRecord ? <RecordOfMaking commission={commission} /> : null}
         </div>
         <CustomerMakingSidebar commission={commission} readOnly={demo} />

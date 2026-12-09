@@ -17,6 +17,8 @@ export function CommissionsPage() {
       canWrite={workspace.can("commission.write")}
       canAssign={workspace.can("commission.assign")}
       canReviewFinance={workspace.can("commission.finance.review")}
+      canRefundFinance={workspace.can("commission.finance.refund")}
+      canReconcileFinance={workspace.can("commission.finance.reconcile")}
       onNegotiation={async (id, command, operationId) => {
         try {
           await workspace.negotiateCommission(id, command, operationId);
@@ -30,6 +32,12 @@ export function CommissionsPage() {
       onAssignArtist={workspace.assignCommissionArtist}
       onLoadPaymentEvidence={workspace.listCommissionPaymentEvidence}
       onReviewPaymentEvidence={workspace.reviewCommissionPaymentEvidence}
+      onLoadFinancialSummary={workspace.getCommissionFinancialSummary}
+      onRequestRefund={workspace.requestCommissionRefund}
+      onReviewRefund={workspace.reviewCommissionRefund}
+      onLoadReconciliation={workspace.listCommissionReconciliation}
+      onResolveAttempt={workspace.resolveCommissionPaymentAttempt}
+      onLoadFinanceReceipts={workspace.listCommissionPaymentReceipts}
       onBeginReview={async (id) => {
         try {
           await workspace.beginCommissionReview(id);

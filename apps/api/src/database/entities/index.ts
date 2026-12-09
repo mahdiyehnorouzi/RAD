@@ -3,6 +3,9 @@ import { CartItem } from "./cart-item.entity";
 import { Commission } from "./commission.entity";
 import { CommissionCommandReceipt } from "./commission-command-receipt.entity";
 import { CommissionPaymentEvidence } from "./commission-payment-evidence.entity";
+import { CommissionPaymentAttempt } from "./commission-payment-attempt.entity";
+import { CommissionFinancialEvent } from "./commission-financial-event.entity";
+import { CommissionRefund } from "./commission-refund.entity";
 import { CommissionAttachment } from "./commission-attachment.entity";
 import { ContactMessage } from "./contact-message.entity";
 import { CustomerAddress } from "./customer-address.entity";
@@ -56,6 +59,9 @@ export const entities = [
   Commission,
   CommissionCommandReceipt,
   CommissionPaymentEvidence,
+  CommissionPaymentAttempt,
+  CommissionFinancialEvent,
+  CommissionRefund,
   CommissionAttachment,
   PaymentIntent,
   ContactMessage,
@@ -74,6 +80,9 @@ export {
   Commission,
   CommissionCommandReceipt,
   CommissionPaymentEvidence,
+  CommissionPaymentAttempt,
+  CommissionFinancialEvent,
+  CommissionRefund,
   CommissionAttachment,
   ContactMessage,
   CustomerAddress,
