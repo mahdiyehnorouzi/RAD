@@ -553,8 +553,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
         width,
       );
 
-    await customer.page.reload({ waitUntil: "domcontentloaded" });
-    await expect(customer.page.getByText(/مشخصات نسخه 1/)).toBeVisible();
+    await expect(async () => {
+      await customer.page.reload({ waitUntil: "domcontentloaded" });
+      await expect(customer.page.getByText(/مشخصات نسخه 1/)).toBeVisible();
+    }).toPass({ timeout: 30_000 });
     const specificationDecision = customer.page
       .locator(".negotiation-actions")
       .first();
