@@ -22,10 +22,16 @@ export function CommissionProductionPanel({
     setLoading(true);
     setError("");
     try {
-      setView(await api<CommissionProductionView>(`/commissions/${commissionId}/production`));
+      setView(
+        await api<CommissionProductionView>(
+          `/commissions/${commissionId}/production`,
+        ),
+      );
     } catch (reason) {
       setView(null);
-      setError(reason instanceof Error ? reason.message : "وضعیت تولید خوانده نشد.");
+      setError(
+        reason instanceof Error ? reason.message : "وضعیت تولید خوانده نشد.",
+      );
     } finally {
       setLoading(false);
     }
@@ -58,7 +64,8 @@ export function CommissionProductionPanel({
     }
   }
 
-  if (loading && !view) return <p className="admin-loading">در حال خواندن تولید…</p>;
+  if (loading && !view)
+    return <p className="admin-loading">در حال خواندن تولید…</p>;
 
   return (
     <section data-testid="admin-production-panel">
@@ -92,30 +99,55 @@ export function CommissionProductionPanel({
               </p>
               <p>{item.description}</p>
               {item.resolution ? <p>{item.resolution}</p> : null}
-              {canWrite && view.actions.includes("manage_case") && item.status !== "resolved" ? (
-                <Button
-                  disabled={saving || note.trim().length < 3}
-                  onClick={() =>
-                    void run("manage_case", {
-                      caseId: item.id,
-                      action: "resolve",
-                      note,
-                    })
-                  }
-                >
-                  ثبت رسیدگی
-                </Button>
+              {canWrite &&
+              view.actions.includes("manage_case") &&
+              item.status !== "resolved" ? (
+                <>
+                  <Button
+                    disabled={saving || note.trim().length < 3}
+                    data-testid="resolve-case"
+                    onClick={() =>
+                      void run("manage_case", {
+                        caseId: item.id,
+                        action: "resolve",
+                        note,
+                      })
+                    }
+                  >
+                    ثبت رسیدگی
+                  </Button>
+                  <Button
+                    disabled={saving || note.trim().length < 3}
+                    data-testid="remake-case"
+                    onClick={() =>
+                      void run("manage_case", {
+                        caseId: item.id,
+                        action: "remake",
+                        note,
+                      })
+                    }
+                  >
+                    ساخت دوباره
+                  </Button>
+                </>
               ) : null}
             </article>
           ))}
           {canWrite ? (
             <label>
               یادداشت رسیدگی
-              <textarea value={note} onChange={(event) => setNote(event.target.value)} />
+              <textarea
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+              />
             </label>
           ) : null}
           {canWrite && view.actions.includes("complete_commission") ? (
-            <Button disabled={saving} onClick={() => void run("complete_commission")}>
+            <Button
+              disabled={saving}
+              data-testid="complete-commission"
+              onClick={() => void run("complete_commission")}
+            >
               تکمیل سفارش
             </Button>
           ) : null}

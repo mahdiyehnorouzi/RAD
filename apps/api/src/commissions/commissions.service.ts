@@ -135,6 +135,7 @@ function submittedLifecycle(): CommissionLifecycle {
     blocked: true,
     reconciliation: ["assignment_unverified"],
     revision: 0,
+    productionContract: "required",
   };
 }
 

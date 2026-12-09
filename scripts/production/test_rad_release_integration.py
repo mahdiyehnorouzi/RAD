@@ -91,6 +91,7 @@ COMMISSION_ATTACHMENTS_MIGRATION = "1794800000000-AddCommissionAttachments.ts"
 COMMISSION_FINANCIAL_LEDGER_MIGRATION = (
     "1794900000000-AddCommissionFinancialLedger.ts"
 )
+COMMISSION_PRODUCTION_MIGRATION = "1795000000000-AddCommissionProduction.ts"
 CLI_DATA_SOURCE = API_DIR / "src" / "database" / "cli-data-source.ts"
 
 DOCKER = shutil.which("docker")
@@ -404,8 +405,9 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertIn(ARTIST_ASSIGNMENT_MIGRATION, names)
         self.assertIn(COMMISSION_ATTACHMENTS_MIGRATION, names)
         self.assertIn(COMMISSION_FINANCIAL_LEDGER_MIGRATION, names)
+        self.assertIn(COMMISSION_PRODUCTION_MIGRATION, names)
         self.assertEqual(
-            names[-8:],
+            names[-9:],
             [
                 ORDER_GIFT_DELIVERY_MIGRATION,
                 BACKFILL_CONTACT_PHONE_MIGRATION,
@@ -415,6 +417,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 ARTIST_ASSIGNMENT_MIGRATION,
                 COMMISSION_ATTACHMENTS_MIGRATION,
                 COMMISSION_FINANCIAL_LEDGER_MIGRATION,
+                COMMISSION_PRODUCTION_MIGRATION,
             ],
         )
         return self.manifest_for(*files)

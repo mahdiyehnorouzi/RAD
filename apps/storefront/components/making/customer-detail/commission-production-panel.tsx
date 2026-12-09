@@ -6,6 +6,7 @@ import { useLocale } from "@/components/i18n";
 import { api } from "@/lib/api/client";
 import { uploadCommissionAttachment } from "@/lib/api/commissions";
 import { fetchAddresses } from "@/lib/api/addresses";
+import { requestCommissionSettlement } from "@/lib/api/commissions";
 import "./commission-production-panel.css";
 
 const copy = {
@@ -70,7 +71,11 @@ export function CommissionProductionPanel({
     setLoading(true);
     setError("");
     try {
-      setView(await api<CommissionProductionView>(`/commissions/${commissionId}/production`));
+      setView(
+        await api<CommissionProductionView>(
+          `/commissions/${commissionId}/production`,
+        ),
+      );
     } catch (reason) {
       setView(null);
       setError(reason instanceof Error ? reason.message : t.retry);
@@ -130,7 +135,11 @@ export function CommissionProductionPanel({
 
   if (loading && !view) {
     return (
-      <section className="production-panel" data-testid="production-panel" aria-busy="true">
+      <section
+        className="production-panel"
+        data-testid="production-panel"
+        aria-busy="true"
+      >
         <p>{t.loading}</p>
       </section>
     );
@@ -147,7 +156,11 @@ export function CommissionProductionPanel({
         ) : null}
       </header>
       {error ? (
-        <p className="production-error" role="alert" data-testid="production-error">
+        <p
+          className="production-error"
+          role="alert"
+          data-testid="production-error"
+        >
           {error}{" "}
           <button type="button" onClick={() => void load()}>
             {t.retry}
@@ -163,26 +176,72 @@ export function CommissionProductionPanel({
             </p>
           ) : null}
           <p data-testid="production-milestone">
-            {t.milestone}: {view.milestone.completed}/{view.milestone.total} ({view.milestone.share}%)
+            {t.milestone}: {view.milestone.completed}/{view.milestone.total} (
+            {view.milestone.share}%)
           </p>
           <ol className="production-stages" data-testid="production-timeline">
             {view.stages.map((stage) => (
-              <li key={stage.id} data-state={stage.state} data-testid="production-stage">
-                <span>{stage.state === "completed" ? t.done : stage.state === "current" ? t.current : t.upcoming}</span>
+              <li
+                key={stage.id}
+                data-state={stage.state}
+                data-testid="production-stage"
+              >
+                <span>
+                  {stage.state === "completed"
+                    ? t.done
+                    : stage.state === "current"
+                      ? t.current
+                      : t.upcoming}
+                </span>
                 {locale === "fa" ? stage.label.fa : stage.label.en}
               </li>
             ))}
           </ol>
           <p>
-            {t.original}: {formatDate(view.originalEstimatedCompletionAt, locale)} · {t.revised}:{" "}
-            {formatDate(view.estimatedCompletionAt, locale)}
+            {t.original}:{" "}
+            {formatDate(view.originalEstimatedCompletionAt, locale)} ·{" "}
+            {t.revised}: {formatDate(view.estimatedCompletionAt, locale)}
           </p>
           {view.totalToman != null ? (
             <p>
-              {view.totalToman.toLocaleString(locale === "fa" ? "fa-IR" : "en-US")} · {t.balance}{" "}
-              {(view.outstandingToman ?? 0).toLocaleString(locale === "fa" ? "fa-IR" : "en-US")} ·{" "}
-              {view.fullySettled ? t.settled : view.shippingAllowed ? t.settled : ""}
+              {view.totalToman.toLocaleString(
+                locale === "fa" ? "fa-IR" : "en-US",
+              )}{" "}
+              · {t.balance}{" "}
+              {(view.outstandingToman ?? 0).toLocaleString(
+                locale === "fa" ? "fa-IR" : "en-US",
+              )}{" "}
+              ·{" "}
+              {view.fullySettled
+                ? t.settled
+                : view.shippingAllowed
+                  ? t.settled
+                  : ""}
             </p>
+          ) : null}
+          {view.scheduleRevisions.map((item) => (
+            <p key={item.id} data-testid="schedule-revision">
+              {item.reason} — {item.explanation}
+            </p>
+          ))}
+          {view.amendments.map((item) => (
+            <p key={item.id} data-testid="amendment-record">
+              {item.summary} {item.status}
+            </p>
+          ))}
+          {view.cases.length ? (
+            <ul data-testid="production-cases">
+              {view.cases.map((item) => (
+                <li key={item.id}>
+                  <p>{item.reason}</p>
+                  <p>{item.description}</p>
+                  {item.resolution ? <p>{item.resolution}</p> : null}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {view.feedback ? (
+            <p data-testid="customer-feedback">{view.feedback.comment}</p>
           ) : null}
           <div className="production-updates">
             {view.updates.map((update) => (
@@ -211,7 +270,8 @@ export function CommissionProductionPanel({
           ))}
           {view.address ? (
             <p data-testid="shipment-address">
-              {t.address}: {view.address.recipientName} — {view.address.provinceLabel}، {view.address.cityLabel}،{" "}
+              {t.address}: {view.address.recipientName} —{" "}
+              {view.address.provinceLabel}، {view.address.cityLabel}،{" "}
               {view.address.address}
             </p>
           ) : null}
@@ -220,30 +280,51 @@ export function CommissionProductionPanel({
               {t.tracking}: {view.shipment.carrierName || "—"}{" "}
               {view.shipment.trackingNumber || t.noTracking}{" "}
               {view.shipment.trackingUrl ? (
-                <a href={view.shipment.trackingUrl}>{view.shipment.trackingUrl}</a>
+                <a href={view.shipment.trackingUrl}>
+                  {view.shipment.trackingUrl}
+                </a>
               ) : null}
               <span>{t.carrierNote}</span>
             </p>
           ) : null}
           <div className="production-actions">
             {role === "artist" && view.actions.includes("start_production") ? (
-              <button type="button" disabled={saving} data-testid="production-start" onClick={() => void run("start_production")}>
+              <button
+                type="button"
+                disabled={saving}
+                data-testid="production-start"
+                onClick={() => void run("start_production")}
+              >
                 {locale === "fa" ? "شروع تولید" : "Start production"}
               </button>
             ) : null}
-            {role === "artist" && view.actions.includes("record_progress") && view.stages.find((stage) => stage.state === "current") ? (
+            {role === "artist" &&
+            view.actions.includes("record_progress") &&
+            view.stages.find((stage) => stage.state === "current") ? (
               <ProgressForm
                 locale={locale}
                 disabled={saving}
-                stageId={view.stages.find((stage) => stage.state === "current")!.id}
-                onSubmit={(data, file) => void run("record_progress", data, file)}
+                stageId={
+                  view.stages.find((stage) => stage.state === "current")!.id
+                }
+                onSubmit={(data, file) =>
+                  void run("record_progress", data, file)
+                }
               />
             ) : null}
             {role === "artist" && view.actions.includes("report_delay") ? (
-              <DelayForm locale={locale} disabled={saving} onSubmit={(data) => void run("report_delay", data)} />
+              <DelayForm
+                locale={locale}
+                disabled={saving}
+                onSubmit={(data) => void run("report_delay", data)}
+              />
             ) : null}
             {role === "artist" && view.actions.includes("propose_amendment") ? (
-              <AmendmentForm locale={locale} disabled={saving} onSubmit={(data) => void run("propose_amendment", data)} />
+              <AmendmentForm
+                locale={locale}
+                disabled={saving}
+                onSubmit={(data) => void run("propose_amendment", data)}
+              />
             ) : null}
             {role === "customer" && view.actions.includes("decide_amendment")
               ? view.amendments
@@ -251,13 +332,34 @@ export function CommissionProductionPanel({
                   .map((item) => (
                     <div key={item.id} data-testid="amendment-proposal">
                       <p>
-                        {item.summary} · {item.originalTotalToman} → {item.proposedTotalToman ?? "—"} (
+                        {item.summary} · {item.originalTotalToman} →{" "}
+                        {item.proposedTotalToman ?? "—"} (
                         {item.differenceToman ?? 0})
                       </p>
-                      <button type="button" disabled={saving} onClick={() => void run("decide_amendment", { amendmentId: item.id, decision: "accept" })}>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        data-testid="amendment-accept"
+                        onClick={() =>
+                          void run("decide_amendment", {
+                            amendmentId: item.id,
+                            decision: "accept",
+                          })
+                        }
+                      >
                         {locale === "fa" ? "پذیرش" : "Accept"}
                       </button>
-                      <button type="button" disabled={saving} onClick={() => void run("decide_amendment", { amendmentId: item.id, decision: "reject" })}>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        data-testid="amendment-reject"
+                        onClick={() =>
+                          void run("decide_amendment", {
+                            amendmentId: item.id,
+                            decision: "reject",
+                          })
+                        }
+                      >
                         {locale === "fa" ? "رد" : "Reject"}
                       </button>
                     </div>
@@ -265,11 +367,17 @@ export function CommissionProductionPanel({
               : null}
             {role === "artist" && view.actions.includes("confirm_quality") ? (
               <FileAction
-                label={locale === "fa" ? "ثبت کنترل کیفیت" : "Record quality control"}
+                label={
+                  locale === "fa" ? "ثبت کنترل کیفیت" : "Record quality control"
+                }
                 disabled={saving}
                 testId="quality-control"
                 onSubmit={(file, notes) =>
-                  void run("confirm_quality", { notes, matchesSpecification: true }, file)
+                  void run(
+                    "confirm_quality",
+                    { notes, matchesSpecification: true },
+                    file,
+                  )
                 }
               />
             ) : null}
@@ -278,12 +386,16 @@ export function CommissionProductionPanel({
                 label={locale === "fa" ? "رونمایی اثر" : "Reveal artwork"}
                 disabled={saving}
                 testId="artwork-reveal-action"
-                onSubmit={(file, description) => void run("reveal_artwork", { description }, file)}
+                onSubmit={(file, description) =>
+                  void run("reveal_artwork", { description }, file)
+                }
               />
             ) : null}
             {role === "customer" && view.actions.includes("open_case") ? (
               <FileAction
-                label={locale === "fa" ? "گزارش مغایرت" : "Report a discrepancy"}
+                label={
+                  locale === "fa" ? "گزارش مغایرت" : "Report a discrepancy"
+                }
                 disabled={saving}
                 testId="discrepancy-report"
                 purpose="dispute_evidence"
@@ -310,7 +422,11 @@ export function CommissionProductionPanel({
               >
                 <label>
                   {t.address}
-                  <select name="addressId" required data-testid="address-select">
+                  <select
+                    name="addressId"
+                    required
+                    data-testid="address-select"
+                  >
                     {addresses.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.recipientName} — {item.address}
@@ -319,23 +435,113 @@ export function CommissionProductionPanel({
                   </select>
                 </label>
                 <input name="instructions" maxLength={500} />
-                <button type="submit" disabled={saving || addresses.length === 0}>
+                <button
+                  type="submit"
+                  disabled={saving || addresses.length === 0}
+                >
                   {locale === "fa" ? "تأیید نشانی" : "Confirm address"}
                 </button>
               </form>
             ) : null}
-            {role === "artist" && view.actions.includes("complete_packaging") ? (
-              <button type="button" disabled={saving} data-testid="packaging-complete" onClick={() => void run("complete_packaging", { notes: locale === "fa" ? "بسته‌بندی انجام شد." : "Packaging completed." })}>
+            {role === "artist" &&
+            view.actions.includes("complete_packaging") ? (
+              <button
+                type="button"
+                disabled={saving}
+                data-testid="packaging-complete"
+                onClick={() =>
+                  void run("complete_packaging", {
+                    notes:
+                      locale === "fa"
+                        ? "بسته‌بندی انجام شد."
+                        : "Packaging completed.",
+                  })
+                }
+              >
                 {locale === "fa" ? "اتمام بسته‌بندی" : "Complete packaging"}
               </button>
             ) : null}
-            {role === "artist" && view.actions.includes("dispatch") ? (
-              <DispatchForm locale={locale} disabled={saving} onSubmit={(data) => void run("dispatch", data)} />
-            ) : null}
-            {role === "customer" && view.actions.includes("confirm_delivery") ? (
-              <button type="button" disabled={saving} data-testid="confirm-delivery" onClick={() => void run("confirm_delivery", { mode: "customer", note: locale === "fa" ? "اثر را دریافت کردم." : "I received the artwork." })}>
-                {locale === "fa" ? "اثر را دریافت کردم" : "I received the artwork"}
+            {role === "artist" &&
+            view.phase === "balance" &&
+            view.reveals.length > 0 &&
+            !view.fullySettled ? (
+              <button
+                type="button"
+                disabled={saving}
+                data-testid="request-settlement"
+                onClick={() => {
+                  if (!view) return;
+                  setSaving(true);
+                  setError("");
+                  void requestCommissionSettlement(commissionId, {
+                    operationId: crypto.randomUUID(),
+                    expectedRevision: view.revision,
+                  })
+                    .then(() => load())
+                    .catch((reason: unknown) =>
+                      setError(
+                        reason instanceof Error ? reason.message : t.retry,
+                      ),
+                    )
+                    .finally(() => setSaving(false));
+                }}
+              >
+                {locale === "fa" ? "درخواست تسویه" : "Request settlement"}
               </button>
+            ) : null}
+            {role === "artist" && view.actions.includes("dispatch") ? (
+              <DispatchForm
+                locale={locale}
+                disabled={saving}
+                onSubmit={(data) => void run("dispatch", data)}
+              />
+            ) : null}
+            {role === "customer" &&
+            view.actions.includes("confirm_delivery") ? (
+              <button
+                type="button"
+                disabled={saving}
+                data-testid="confirm-delivery"
+                onClick={() =>
+                  void run("confirm_delivery", {
+                    mode: "customer",
+                    note:
+                      locale === "fa"
+                        ? "اثر را دریافت کردم."
+                        : "I received the artwork.",
+                  })
+                }
+              >
+                {locale === "fa"
+                  ? "اثر را دریافت کردم"
+                  : "I received the artwork"}
+              </button>
+            ) : null}
+            {role === "customer" && view.actions.includes("submit_feedback") ? (
+              <form
+                data-testid="feedback-form"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const data = new FormData(event.currentTarget);
+                  void run("submit_feedback", {
+                    rating: Number(data.get("rating") ?? 0),
+                    comment: String(data.get("comment") ?? ""),
+                  });
+                }}
+              >
+                <input
+                  name="rating"
+                  type="number"
+                  min={1}
+                  max={5}
+                  required
+                  defaultValue={5}
+                />
+                <textarea name="comment" required />
+                <button type="submit" disabled={saving}>
+                  {locale === "fa" ? "ثبت بازخورد" : "Send feedback"}
+                </button>
+              </form>
             ) : null}
             {role === "customer" && view.actions.includes("report_damage") ? (
               <FileAction
@@ -343,7 +549,14 @@ export function CommissionProductionPanel({
                 disabled={saving}
                 testId="damage-report"
                 purpose="dispute_evidence"
-                onSubmit={(file, description) => void run("report_damage", { description }, file, "dispute_evidence")}
+                onSubmit={(file, description) =>
+                  void run(
+                    "report_damage",
+                    { description },
+                    file,
+                    "dispute_evidence",
+                  )
+                }
               />
             ) : null}
           </div>
@@ -355,7 +568,9 @@ export function CommissionProductionPanel({
 
 function formatDate(value: number | null, locale: "fa" | "en") {
   if (!value) return "—";
-  return new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-GB", { dateStyle: "medium" }).format(value);
+  return new Intl.DateTimeFormat(locale === "fa" ? "fa-IR" : "en-GB", {
+    dateStyle: "medium",
+  }).format(value);
 }
 
 function ProgressForm({
@@ -376,12 +591,15 @@ function ProgressForm({
         event.preventDefault();
         const form = event.currentTarget;
         const data = new FormData(form);
-        const file = (data.get("file") as File | null)?.size ? (data.get("file") as File) : null;
+        const file = (data.get("file") as File | null)?.size
+          ? (data.get("file") as File)
+          : null;
         onSubmit(
           {
             stageId,
             description: String(data.get("description") ?? ""),
-            visibility: data.get("visibility") === "internal" ? "internal" : "customer",
+            visibility:
+              data.get("visibility") === "internal" ? "internal" : "customer",
             advance: data.get("advance") === "on",
             feedbackRequested: data.get("feedback") === "on",
             blocking: data.get("blocking") === "on",
@@ -430,7 +648,9 @@ function DelayForm({
         onSubmit({
           reason: String(data.get("reason") ?? ""),
           explanation: String(data.get("explanation") ?? ""),
-          proposedCompletionAt: new Date(String(data.get("date") ?? "")).getTime(),
+          proposedCompletionAt: new Date(
+            String(data.get("date") ?? ""),
+          ).getTime(),
         });
       }}
     >
@@ -536,8 +756,12 @@ function DispatchForm({
       }}
     >
       <select name="methodId" defaultValue="agreed_post">
-        <option value="agreed_post">{locale === "fa" ? "پست توافق‌شده" : "Agreed post"}</option>
-        <option value="studio_handoff">{locale === "fa" ? "تحویل در کارگاه" : "Studio handoff"}</option>
+        <option value="agreed_post">
+          {locale === "fa" ? "پست توافق‌شده" : "Agreed post"}
+        </option>
+        <option value="studio_handoff">
+          {locale === "fa" ? "تحویل در کارگاه" : "Studio handoff"}
+        </option>
       </select>
       <input name="carrierName" />
       <input name="trackingNumber" />

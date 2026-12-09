@@ -261,6 +261,9 @@ async function prepareSettlementReady(databaseUrl: string, id: string) {
       depositStatus: "verified",
       balanceStatus: "pending",
       revision: 2,
+      // This helper stands in for a commission accepted before the production
+      // contract. New registrations are "required" and cannot use this path.
+      productionContract: "legacy",
     };
     await client.query("BEGIN");
     await client.query("SET LOCAL rad.commission_lifecycle_writer = 'v2'");

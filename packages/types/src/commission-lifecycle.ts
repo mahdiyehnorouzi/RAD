@@ -164,6 +164,13 @@ export type CommissionLifecycle = {
   blocked: boolean;
   reconciliation: string[];
   revision: number;
+  /**
+   * `required` commissions are registered under the production contract and
+   * cannot settle or ship without a revealed production record. Rows written
+   * before that contract, and fixtures explicitly marked `legacy`, keep the
+   * Phase 4 settlement path. Absence of a production row is not eligibility.
+   */
+  productionContract?: "legacy" | "required";
 };
 
 export const COMMISSION_COMMANDS = [

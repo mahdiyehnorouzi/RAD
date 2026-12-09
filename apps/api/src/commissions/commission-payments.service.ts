@@ -122,7 +122,8 @@ export class CommissionPaymentsService {
     const artist =
       actor.user?.role === "artist" &&
       this.lifecycle(row).assignedArtistId === actor.user.id;
-    if (!owner && !artist) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
+    if (!owner && !artist)
+      throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
   }
 
   private assertCustomer(actor: Actor, row: Commission) {
@@ -791,13 +792,19 @@ export class CommissionPaymentsService {
         throw new ConflictException(
           "درخواست تسویه تا آماده‌شدن اثر فعال نمی‌شود.",
         );
-      // RAD-206 owns the ledger and this settlement command. RAD-210 adds a
-      // real reveal guard only after production has started, so Phase 4
-      // commissions with no production row keep the existing settlement path.
+      // RAD-206 owns the ledger and this settlement command. A commission
+      // registered with productionContract "required" must have a revealed
+      // production record. Only an explicit legacy contract, or a row written
+      // before that field existed, may settle without one.
       const production = await manager
         .getRepository(CommissionProductionState)
         .findOne({ where: { commissionId } });
-      if (production && production.status !== "revealed")
+      const legacySettlement =
+        lifecycle.productionContract !== "required" && !production;
+      if (
+        !legacySettlement &&
+        (!production || production.status !== "revealed")
+      )
         throw new ConflictException(
           "درخواست تسویه تا رونمایی اثر آماده نمی‌شود.",
         );

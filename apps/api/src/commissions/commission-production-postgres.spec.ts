@@ -37,19 +37,43 @@ let service: CommissionProductionService;
 let payments: CommissionPaymentsService;
 
 const customer: Actor = {
-  user: { id: "customer-1", name: "Customer", email: null, phone: null, role: "customer" },
+  user: {
+    id: "customer-1",
+    name: "Customer",
+    email: null,
+    phone: null,
+    role: "customer",
+  },
   guestId: "guest-c",
 };
 const otherCustomer: Actor = {
-  user: { id: "customer-2", name: "Other", email: null, phone: null, role: "customer" },
+  user: {
+    id: "customer-2",
+    name: "Other",
+    email: null,
+    phone: null,
+    role: "customer",
+  },
   guestId: "guest-o",
 };
 const artist: Actor = {
-  user: { id: "artist-1", name: "Artist", email: null, phone: null, role: "artist" },
+  user: {
+    id: "artist-1",
+    name: "Artist",
+    email: null,
+    phone: null,
+    role: "artist",
+  },
   guestId: "guest-a",
 };
 const former: Actor = {
-  user: { id: "artist-former", name: "Former", email: null, phone: null, role: "artist" },
+  user: {
+    id: "artist-former",
+    name: "Former",
+    email: null,
+    phone: null,
+    role: "artist",
+  },
   guestId: "guest-f",
 };
 const manager: Actor = {
@@ -118,7 +142,9 @@ before(async () => {
     logging: false,
   });
   await source.initialize();
-  const identity = { key: (actor: Actor) => `user:${actor.user?.id ?? "none"}` };
+  const identity = {
+    key: (actor: Actor) => `user:${actor.user?.id ?? "none"}`,
+  };
   const notices = {
     createCommissionFinancialEvent: async () => undefined,
     createForOwner: async () => ({ notices: [], unread: 0 }),
@@ -162,7 +188,10 @@ after(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
-function lifecycle(phase: CommissionPhase = "deposit", revision = 4): CommissionLifecycle {
+function lifecycle(
+  phase: CommissionPhase = "deposit",
+  revision = 4,
+): CommissionLifecycle {
   return {
     version: 1 as const,
     phase,
@@ -180,7 +209,10 @@ function lifecycle(phase: CommissionPhase = "deposit", revision = 4): Commission
   };
 }
 
-async function commission(id: string, categoryId: string | null = "cat-ceramic") {
+async function commission(
+  id: string,
+  categoryId: string | null = "cat-ceramic",
+) {
   await source.getRepository(Commission).save(
     source.getRepository(Commission).create({
       id,
@@ -259,22 +291,34 @@ async function run(
 test("verified deposit, templates, amendments, reveal, shipment, and completion", async () => {
   const id = "RAD-PROD-1";
   await commission(id);
-  await assert.rejects(() => run(artist, id, "start_production"), (error: unknown) => {
-    assert.equal((error as HttpException).getStatus(), 409);
-    return true;
-  });
-  await assert.rejects(() => run(finance, id, "start_production"), (error: unknown) => {
-    assert.equal((error as HttpException).getStatus(), 403);
-    return true;
-  });
-  await assert.rejects(() => service.view(editor, id), (error: unknown) => {
-    assert.equal((error as HttpException).getStatus(), 404);
-    return true;
-  });
-  await assert.rejects(() => service.view(otherCustomer, id), (error: unknown) => {
-    assert.equal((error as HttpException).getStatus(), 404);
-    return true;
-  });
+  await assert.rejects(
+    () => run(artist, id, "start_production"),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => run(finance, id, "start_production"),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 403);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => service.view(editor, id),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 404);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => service.view(otherCustomer, id),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 404);
+      return true;
+    },
+  );
   await deposit(id);
   await run(artist, id, "start_production");
   const started = await service.view(customer, id);
@@ -285,33 +329,55 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
   assert.equal(started.stages[1]?.state, "upcoming");
   assert.ok(started.originalEstimatedCompletionAt);
   const original = started.originalEstimatedCompletionAt;
-  await source.getRepository(CommissionProductionTemplate).update(
-    { key: "ceramic" },
-    { stages: [{ id: "changed", label: { fa: "تغییر", en: "Changed" } }] },
-  );
+  await source
+    .getRepository(CommissionProductionTemplate)
+    .update(
+      { key: "ceramic" },
+      { stages: [{ id: "changed", label: { fa: "تغییر", en: "Changed" } }] },
+    );
   assert.equal((await service.view(customer, id)).stages[0]?.id, "materials");
 
   await assert.rejects(
-    () => run(artist, id, "record_progress", { stageId: "glazing", description: "زود", visibility: "customer" }),
+    () =>
+      run(artist, id, "record_progress", {
+        stageId: "glazing",
+        description: "زود",
+        visibility: "customer",
+      }),
     (error: unknown) => {
       assert.equal((error as HttpException).getStatus(), 409);
       return true;
     },
   );
   const progressOp = randomUUID();
-  await run(artist, id, "record_progress", {
-    stageId: "materials",
-    description: "یادداشت داخلی کارگاه",
-    visibility: "internal",
-    attachmentIds: [],
-  }, progressOp);
-  const afterDuplicate = await run(artist, id, "record_progress", {
-    stageId: "materials",
-    description: "یادداشت داخلی کارگاه",
-    visibility: "internal",
-    attachmentIds: [],
-  }, progressOp);
-  assert.equal(afterDuplicate.revision, (await service.view(artist, id)).revision);
+  await run(
+    artist,
+    id,
+    "record_progress",
+    {
+      stageId: "materials",
+      description: "یادداشت داخلی کارگاه",
+      visibility: "internal",
+      attachmentIds: [],
+    },
+    progressOp,
+  );
+  const afterDuplicate = await run(
+    artist,
+    id,
+    "record_progress",
+    {
+      stageId: "materials",
+      description: "یادداشت داخلی کارگاه",
+      visibility: "internal",
+      attachmentIds: [],
+    },
+    progressOp,
+  );
+  assert.equal(
+    afterDuplicate.revision,
+    (await service.view(artist, id)).revision,
+  );
   assert.equal((await service.view(customer, id)).updates.length, 0);
   assert.equal((await service.view(artist, id)).updates.length, 1);
 
@@ -347,14 +413,18 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
     `UPDATE "Commission" SET lifecycle = jsonb_set(jsonb_set(lifecycle, '{assignedArtistId}', '"artist-former"'), '{revision}', to_jsonb((lifecycle->>'revision')::int + 1)) WHERE id = $1`,
     [id],
   );
-  await assert.rejects(() => run(artist, id, "record_progress", {
-    stageId: "materials",
-    description: "بعد از واگذاری",
-    visibility: "customer",
-  }), (error: unknown) => {
-    assert.equal((error as HttpException).getStatus(), 403);
-    return true;
-  });
+  await assert.rejects(
+    () =>
+      run(artist, id, "record_progress", {
+        stageId: "materials",
+        description: "بعد از واگذاری",
+        visibility: "customer",
+      }),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 403);
+      return true;
+    },
+  );
   await source.query(
     `UPDATE "Commission" SET lifecycle = jsonb_set(jsonb_set(lifecycle, '{assignedArtistId}', '"artist-1"'), '{revision}', to_jsonb((lifecycle->>'revision')::int + 1)) WHERE id = $1`,
     [id],
@@ -376,27 +446,45 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
     proposedTotalToman: 12_000,
   });
   const proposed = (await service.view(customer, id)).amendments.at(-1)!;
-  await run(customer, id, "decide_amendment", { amendmentId: proposed.id, decision: "reject" });
+  await run(customer, id, "decide_amendment", {
+    amendmentId: proposed.id,
+    decision: "reject",
+  });
   await run(artist, id, "propose_amendment", {
     summary: "لعاب میانه",
     specificationFields: { glaze: "mid" },
     proposedTotalToman: 11_000,
   });
   await assert.rejects(
-    () => run(customer, id, "decide_amendment", { amendmentId: proposed.id, decision: "accept" }),
+    () =>
+      run(customer, id, "decide_amendment", {
+        amendmentId: proposed.id,
+        decision: "accept",
+      }),
     (error: unknown) => {
       assert.equal((error as HttpException).getStatus(), 409);
       return true;
     },
   );
-  const latest = (await service.view(customer, id)).amendments.find((item) => item.status === "proposed")!;
-  await run(customer, id, "decide_amendment", { amendmentId: latest.id, decision: "accept" });
+  const latest = (await service.view(customer, id)).amendments.find(
+    (item) => item.status === "proposed",
+  )!;
+  await run(customer, id, "decide_amendment", {
+    amendmentId: latest.id,
+    decision: "accept",
+  });
   const amended = await service.view(customer, id);
   assert.equal(amended.outstandingToman, 7_000);
   assert.equal(amended.totalToman, 10_000);
-  const snapshot = await source.getRepository(Commission).findOneByOrFail({ id });
+  const snapshot = await source
+    .getRepository(Commission)
+    .findOneByOrFail({ id });
   assert.equal(
-    (snapshot.payload as { approvedSnapshot: { quote: { priceToman: number } } }).approvedSnapshot.quote.priceToman,
+    (
+      snapshot.payload as {
+        approvedSnapshot: { quote: { priceToman: number } };
+      }
+    ).approvedSnapshot.quote.priceToman,
     10_000,
   );
 
@@ -430,7 +518,12 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
     view = await service.view(artist, id);
   }
   await assert.rejects(
-    () => run(artist, id, "confirm_quality", { notes: "بدون عکس", matchesSpecification: true, attachmentIds: [] }),
+    () =>
+      run(artist, id, "confirm_quality", {
+        notes: "بدون عکس",
+        matchesSpecification: true,
+        attachmentIds: [],
+      }),
     (error: unknown) => {
       assert.equal((error as HttpException).getStatus(), 400);
       return true;
@@ -442,7 +535,11 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
     attachmentIds: [await photo(id)],
   });
   await assert.rejects(
-    () => run(artist, id, "reveal_artwork", { description: "بدون تصویر", attachmentIds: [] }),
+    () =>
+      run(artist, id, "reveal_artwork", {
+        description: "بدون تصویر",
+        attachmentIds: [],
+      }),
     (error: unknown) => {
       assert.equal((error as HttpException).getStatus(), 400);
       return true;
@@ -456,7 +553,10 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
   });
   assert.equal((await service.view(customer, id)).phase, "balance");
   assert.equal((await service.view(customer, id)).reveals.length, 1);
-  assert.equal((await service.view(customer, id)).milestone.basis, "configured_milestones");
+  assert.equal(
+    (await service.view(customer, id)).milestone.basis,
+    "configured_milestones",
+  );
 
   await run(customer, id, "open_case", {
     kind: "discrepancy",
@@ -466,13 +566,16 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
   });
   const blockedRevision = (await service.view(customer, id)).revision;
   await assert.rejects(
-    () => payments.requestSettlement(customer, id, randomUUID(), blockedRevision),
+    () =>
+      payments.requestSettlement(customer, id, randomUUID(), blockedRevision),
     (error: unknown) => {
       assert.equal((error as HttpException).getStatus(), 409);
       return true;
     },
   );
-  const discrepancy = (await service.view(manager, id)).cases.find((item) => item.kind === "discrepancy")!;
+  const discrepancy = (await service.view(manager, id)).cases.find(
+    (item) => item.kind === "discrepancy",
+  )!;
   await run(manager, id, "manage_case", {
     caseId: discrepancy.id,
     action: "resolve",
@@ -501,11 +604,23 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
       isDefault: true,
     }),
   );
-  await run(customer, id, "confirm_address", { addressId: "addr-1", instructions: "زنگ واحد ۲" });
-  await source.getRepository(CustomerAddress).update({ id: "addr-1" }, { address: "خیابان عوض‌شده" });
-  assert.equal((await service.view(customer, id)).address?.address, "خیابان آزمایش ۱");
-  await assert.rejects(() => run(otherCustomer, id, "confirm_address", { addressId: "addr-1" }));
-  await assert.rejects(() => run(artist, id, "complete_packaging", { notes: "زود" }));
+  await run(customer, id, "confirm_address", {
+    addressId: "addr-1",
+    instructions: "زنگ واحد ۲",
+  });
+  await source
+    .getRepository(CustomerAddress)
+    .update({ id: "addr-1" }, { address: "خیابان عوض‌شده" });
+  assert.equal(
+    (await service.view(customer, id)).address?.address,
+    "خیابان آزمایش ۱",
+  );
+  await assert.rejects(() =>
+    run(otherCustomer, id, "confirm_address", { addressId: "addr-1" }),
+  );
+  await assert.rejects(() =>
+    run(artist, id, "complete_packaging", { notes: "زود" }),
+  );
   await source.getRepository(CommissionFinancialEvent).save(
     source.getRepository(CommissionFinancialEvent).create({
       commissionId: id,
@@ -532,18 +647,28 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
       status: "pending_review",
     }),
   );
-  await assert.rejects(() => run(artist, id, "complete_packaging", { notes: "رسید باز است" }));
-  await source.getRepository(CommissionPaymentEvidence).delete({ id: evidence.id });
+  await assert.rejects(() =>
+    run(artist, id, "complete_packaging", { notes: "رسید باز است" }),
+  );
+  await source
+    .getRepository(CommissionPaymentEvidence)
+    .delete({ id: evidence.id });
   await run(artist, id, "complete_packaging", { notes: "بسته شد" });
   await assert.rejects(() =>
-    run(artist, id, "dispatch", { methodId: "agreed_post", carrierName: "پست", trackingNumber: "12" }),
+    run(artist, id, "dispatch", {
+      methodId: "agreed_post",
+      carrierName: "پست",
+      trackingNumber: "12",
+    }),
   );
   await run(customer, id, "open_case", {
     kind: "dispute",
     reason: "ارسال را نگه دارید",
     description: "قبل از ارسال باید اختلاف بسته شود.",
   });
-  await assert.rejects(() => run(artist, id, "dispatch", { methodId: "studio_handoff" }));
+  await assert.rejects(() =>
+    run(artist, id, "dispatch", { methodId: "studio_handoff" }),
+  );
   const dispute = (await service.view(manager, id)).cases.find(
     (item) => item.kind === "dispute" && item.status !== "resolved",
   )!;
@@ -552,25 +677,39 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
     action: "resolve",
     note: "ارسال مجاز است.",
   });
-  const dispatched = await run(artist, id, "dispatch", { methodId: "studio_handoff" });
+  const dispatched = await run(artist, id, "dispatch", {
+    methodId: "studio_handoff",
+  });
   assert.equal(dispatched.phase, "fulfillment");
   assert.equal(dispatched.shipmentStatus, "dispatched");
-  await assert.rejects(() => run(artist, id, "dispatch", { methodId: "studio_handoff" }));
+  await assert.rejects(() =>
+    run(artist, id, "dispatch", { methodId: "studio_handoff" }),
+  );
   assert.notEqual((await service.view(customer, id)).phase, "delivered");
 
   await assert.rejects(() =>
-    run(otherCustomer, id, "confirm_delivery", { mode: "customer", note: "مال من نیست" }),
+    run(otherCustomer, id, "confirm_delivery", {
+      mode: "customer",
+      note: "مال من نیست",
+    }),
   );
-  await run(customer, id, "confirm_delivery", { mode: "customer", note: "اثر را سالم دریافت کردم." });
+  await run(customer, id, "confirm_delivery", {
+    mode: "customer",
+    note: "اثر را سالم دریافت کردم.",
+  });
   assert.equal((await service.view(customer, id)).phase, "fulfillment");
   await run(customer, id, "report_damage", {
     description: "لبه کار در حمل آسیب دیده است.",
     attachmentIds: [await photo(id)],
   });
-  const damage = await source.getRepository(DamageReport).findOneByOrFail({ commissionId: id });
+  const damage = await source
+    .getRepository(DamageReport)
+    .findOneByOrFail({ commissionId: id });
   assert.equal(damage.orderId, null);
   await assert.rejects(() => run(manager, id, "complete_commission"));
-  const damageCase = (await service.view(manager, id)).cases.find((item) => item.kind === "damage")!;
+  const damageCase = (await service.view(manager, id)).cases.find(
+    (item) => item.kind === "damage",
+  )!;
   await run(manager, id, "manage_case", {
     caseId: damageCase.id,
     action: "resolve",
@@ -590,10 +729,24 @@ test("verified deposit, templates, amendments, reveal, shipment, and completion"
   assert.equal((await service.view(customer, id)).revision, completedRevision);
   assert.equal((await service.view(customer, id)).phase, "delivered");
   const feedbackOp = randomUUID();
-  await run(customer, id, "submit_feedback", { rating: 5, comment: "اثر همان توافق بود." }, feedbackOp);
-  await run(customer, id, "submit_feedback", { rating: 5, comment: "اثر همان توافق بود." }, feedbackOp);
+  await run(
+    customer,
+    id,
+    "submit_feedback",
+    { rating: 5, comment: "اثر همان توافق بود." },
+    feedbackOp,
+  );
+  await run(
+    customer,
+    id,
+    "submit_feedback",
+    { rating: 5, comment: "اثر همان توافق بود." },
+    feedbackOp,
+  );
   assert.equal(
-    await source.getRepository(CommissionProductionEvent).count({ where: { commissionId: id, kind: "feedback" } }),
+    await source
+      .getRepository(CommissionProductionEvent)
+      .count({ where: { commissionId: id, kind: "feedback" } }),
     1,
   );
   assert.equal(current.id, "materials");
@@ -607,8 +760,88 @@ test("production cannot start while reconciliation blocks the commission", async
     `UPDATE "Commission" SET lifecycle = jsonb_set(jsonb_set(lifecycle, '{blocked}', 'true'), '{reconciliation}', '["payment_evidence_required"]') WHERE id = $1`,
     [id],
   );
-  await assert.rejects(() => run(artist, id, "start_production"), (error: unknown) => {
-    assert.equal((error as HttpException).getStatus(), 409);
-    return true;
-  });
+  await assert.rejects(
+    () => run(artist, id, "start_production"),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
+});
+
+test("missing production is not legacy eligibility and cannot bypass reveal or shipping", async () => {
+  const requiredId = "RAD-PROD-REQUIRED";
+  await commission(requiredId);
+  await source.query(
+    `UPDATE "Commission" SET lifecycle = jsonb_set(jsonb_set(lifecycle, '{productionContract}', '"required"'), '{phase}', '"balance"') WHERE id = $1`,
+    [requiredId],
+  );
+  await source.getRepository(CommissionPaymentEvidence).save(
+    source.getRepository(CommissionPaymentEvidence).create({
+      commissionId: requiredId,
+      operationId: randomUUID(),
+      submittedBy: "user:customer-1",
+      requestHash: "pending-only",
+      kind: "deposit",
+      amountToman: 4_000,
+      quoteRevision: 1,
+      receiptImage: "private",
+      receiptHash: `pending-${requiredId}`,
+      status: "pending_review",
+    }),
+  );
+  await assert.rejects(
+    () => run(artist, requiredId, "start_production"),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
+  await deposit(requiredId);
+  const revision = (await service.view(customer, requiredId)).revision;
+  await assert.rejects(
+    () =>
+      payments.requestSettlement(customer, requiredId, randomUUID(), revision),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () =>
+      run(artist, requiredId, "complete_packaging", { notes: "بدون تولید" }),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
+  await assert.rejects(
+    () => run(artist, requiredId, "dispatch", { methodId: "studio_handoff" }),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
+
+  const legacyId = "RAD-PROD-LEGACY";
+  await commission(legacyId);
+  await source.query(
+    `UPDATE "Commission" SET lifecycle = jsonb_set(jsonb_set(lifecycle, '{productionContract}', '"legacy"'), '{phase}', '"balance"') WHERE id = $1`,
+    [legacyId],
+  );
+  await deposit(legacyId);
+  const legacy = (await payments.requestSettlement(
+    customer,
+    legacyId,
+    randomUUID(),
+    (await service.view(customer, legacyId)).revision,
+  )) as { requested: boolean };
+  assert.equal(legacy.requested, true);
+  await assert.rejects(
+    () => run(artist, legacyId, "dispatch", { methodId: "studio_handoff" }),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
 });

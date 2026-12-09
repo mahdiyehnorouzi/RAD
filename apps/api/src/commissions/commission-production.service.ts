@@ -8,7 +8,8 @@ import {
   Optional,
 } from "@nestjs/common";
 import { createHash } from "node:crypto";
-import { EntityManager, In, Not } from "typeorm";
+import { InjectDataSource } from "@nestjs/typeorm";
+import { DataSource, EntityManager, In, Not } from "typeorm";
 import type {
   CommissionLifecycle,
   CommissionProductionCommand,
@@ -86,7 +87,11 @@ function stableJson(value: unknown) {
 }
 
 function text(value: unknown, label: string, max = 2000) {
-  if (typeof value !== "string" || value.trim().length < 1 || value.trim().length > max)
+  if (
+    typeof value !== "string" ||
+    value.trim().length < 1 ||
+    value.trim().length > max
+  )
     throw new BadRequestException(`${label} معتبر نیست.`);
   return value.trim();
 }
@@ -103,14 +108,18 @@ export class CommissionProductionService {
   private readonly logger = new Logger(CommissionProductionService.name);
 
   constructor(
-    private readonly dataSource: import("typeorm").DataSource,
+    @InjectDataSource()
+    private readonly dataSource: DataSource,
     private readonly identity: IdentityService,
     private readonly notices: NoticesService,
     @Optional()
     private readonly attachmentStorage?: CommissionAttachmentStorageService,
   ) {}
 
-  async view(actor: Actor, commissionId: string): Promise<CommissionProductionView> {
+  async view(
+    actor: Actor,
+    commissionId: string,
+  ): Promise<CommissionProductionView> {
     const row = await this.dataSource.getRepository(Commission).findOne({
       where: { id: commissionId },
     });
@@ -138,7 +147,11 @@ export class CommissionProductionService {
     return { items };
   }
 
-  async openAttachment(actor: Actor, commissionId: string, attachmentId: string) {
+  async openAttachment(
+    actor: Actor,
+    commissionId: string,
+    attachmentId: string,
+  ) {
     const row = await this.dataSource.getRepository(Commission).findOne({
       where: { id: commissionId },
     });
@@ -177,10 +190,13 @@ export class CommissionProductionService {
     commissionId: string,
     request: CommissionProductionCommandRequest,
   ): Promise<ProductionCommandResult> {
-    if (!actor.user) throw new ForbiddenException("برای این کار باید وارد شوید.");
+    if (!actor.user)
+      throw new ForbiddenException("برای این کار باید وارد شوید.");
     const command = request.command;
     const actorKey = this.identity.key(actor);
-    const requestHash = createHash("sha256").update(stableJson(command)).digest("hex");
+    const requestHash = createHash("sha256")
+      .update(stableJson(command))
+      .digest("hex");
     let notice: NoticePlan | null = null;
     let ownerKey = "";
     let artistId: string | null = null;
@@ -233,12 +249,19 @@ export class CommissionProductionService {
         ...lifecycle,
         reconciliation: [...lifecycle.reconciliation],
       };
-      notice = await this.apply(manager, actor, actorKey, row, next, state, command);
-      next.revision += 1;
-      await manager.getRepository(Commission).update(
-        { id: commissionId },
-        { lifecycle: next },
+      notice = await this.apply(
+        manager,
+        actor,
+        actorKey,
+        row,
+        next,
+        state,
+        command,
       );
+      next.revision += 1;
+      await manager
+        .getRepository(Commission)
+        .update({ id: commissionId }, { lifecycle: next });
       const result = {
         revision: next.revision,
         phase: next.phase,
@@ -278,39 +301,143 @@ export class CommissionProductionService {
       case "start_production":
         return this.start(manager, actor, actorKey, row, lifecycle);
       case "record_progress":
-        return this.progress(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.progress(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "respond_feedback":
-        return this.respond(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.respond(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "report_delay":
-        return this.delay(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.delay(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "propose_amendment":
-        return this.propose(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.propose(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "decide_amendment":
         return this.decide(manager, actor, actorKey, row, lifecycle, command);
       case "report_failure":
-        return this.failure(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.failure(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "open_case":
         return this.openCase(manager, actor, actorKey, row, lifecycle, command);
       case "manage_case":
-        return this.manageCase(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.manageCase(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "confirm_quality":
-        return this.quality(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.quality(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "reveal_artwork":
-        return this.reveal(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.reveal(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "confirm_address":
         return this.address(manager, actor, row, lifecycle, state, command);
       case "complete_packaging":
-        return this.packageArtwork(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.packageArtwork(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "dispatch":
-        return this.dispatch(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.dispatch(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "confirm_delivery":
-        return this.deliver(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.deliver(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "report_damage":
-        return this.damage(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.damage(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       case "complete_commission":
         return this.complete(manager, actor, row, lifecycle, state);
       case "submit_feedback":
-        return this.feedback(manager, actor, actorKey, row, lifecycle, state, command);
+        return this.feedback(
+          manager,
+          actor,
+          actorKey,
+          row,
+          lifecycle,
+          state,
+          command,
+        );
       default:
         throw new BadRequestException("دستور تولید شناخته نشد.");
     }
@@ -331,17 +458,25 @@ export class CommissionProductionService {
     const existing = await manager
       .getRepository(CommissionProductionState)
       .findOne({ where: { commissionId: row.id } });
-    if (existing) throw new ConflictException("تولید این سفارش قبلاً شروع شده است.");
+    if (existing)
+      throw new ConflictException("تولید این سفارش قبلاً شروع شده است.");
     const money = await this.money(manager, row, lifecycle);
-    if (!money.summary.productionAllowed || money.summary.requiresReconciliation)
+    if (
+      !money.summary.productionAllowed ||
+      money.summary.requiresReconciliation
+    )
       throw new ConflictException(
         "تولید فقط بعد از تأیید بیعانه در دفتر مالی و بدون مغایرت باز شروع می‌شود.",
       );
     await this.ensureTemplates(manager);
     const category = row.categoryId
-      ? await manager.getRepository(Category).findOne({ where: { id: row.categoryId } })
+      ? await manager
+          .getRepository(Category)
+          .findOne({ where: { id: row.categoryId } })
       : null;
-    const templates = await manager.getRepository(CommissionProductionTemplate).find();
+    const templates = await manager
+      .getRepository(CommissionProductionTemplate)
+      .find();
     const chosen = chooseProductionTemplate(
       templates,
       category
@@ -362,14 +497,18 @@ export class CommissionProductionService {
         commissionId: row.id,
         templateKey: chosen.key,
         categoryId: row.categoryId,
-        stages: chosen.stages.map((stage) => ({ ...stage, label: { ...stage.label } })),
+        stages: chosen.stages.map((stage) => ({
+          ...stage,
+          label: { ...stage.label },
+        })),
         status: "in_progress",
         stageIndex: 0,
         completedStageIds: [],
         startedAt,
         startedBy: actorKey,
         artistId: lifecycle.assignedArtistId,
-        acceptedQuoteRevision: lifecycle.acceptedQuoteRevision ?? money.agreement.quoteRevision,
+        acceptedQuoteRevision:
+          lifecycle.acceptedQuoteRevision ?? money.agreement.quoteRevision,
         productionDays: schedule.productionDays,
         deliveryWindow: schedule.deliveryWindow,
         originalCompletionAt: original,
@@ -387,13 +526,25 @@ export class CommissionProductionService {
       }),
     );
     lifecycle.phase = "making";
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "production_started", "customer", {
-      templateKey: chosen.key,
-      stageIds: chosen.stages.map((stage) => stage.id),
-      acceptedQuoteRevision: lifecycle.acceptedQuoteRevision,
-      originalCompletionAt: original?.getTime() ?? null,
-    });
-    return { kind: "commission_production_started", customer: true, artist: true };
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "production_started",
+      "customer",
+      {
+        templateKey: chosen.key,
+        stageIds: chosen.stages.map((stage) => stage.id),
+        acceptedQuoteRevision: lifecycle.acceptedQuoteRevision,
+        originalCompletionAt: original?.getTime() ?? null,
+      },
+    );
+    return {
+      kind: "commission_production_started",
+      customer: true,
+      artist: true,
+    };
   }
 
   private async progress(
@@ -411,11 +562,16 @@ export class CommissionProductionService {
       throw new ConflictException("در این وضعیت نمی‌توان پیشرفت ثبت کرد.");
     const stage = current.stages[current.stageIndex];
     if (!stage || command.stageId !== stage.id)
-      throw new ConflictException("این مرحله با وضعیت فعلی تولید هم‌خوان نیست.");
+      throw new ConflictException(
+        "این مرحله با وضعیت فعلی تولید هم‌خوان نیست.",
+      );
     const description = text(command.description, "شرح پیشرفت");
-    const visibility = command.visibility === "internal" ? "internal" : "customer";
+    const visibility =
+      command.visibility === "internal" ? "internal" : "customer";
     if (command.blocking && visibility === "internal")
-      throw new BadRequestException("تصمیم متوقف‌کننده باید برای مشتری قابل دیدن باشد.");
+      throw new BadRequestException(
+        "تصمیم متوقف‌کننده باید برای مشتری قابل دیدن باشد.",
+      );
     const attachmentIds = await this.linkMedia(
       manager,
       row.id,
@@ -468,16 +624,31 @@ export class CommissionProductionService {
     this.assertOwner(actor, row);
     if (!state) throw new ConflictException("تولید این سفارش شروع نشده است.");
     const decision = text(command.decision, "پاسخ");
-    const source = await manager.getRepository(CommissionProductionEvent).findOne({
-      where: { id: command.progressEventId, commissionId: row.id, kind: "progress" },
-    });
+    const source = await manager
+      .getRepository(CommissionProductionEvent)
+      .findOne({
+        where: {
+          id: command.progressEventId,
+          commissionId: row.id,
+          kind: "progress",
+        },
+      });
     if (!source || source.payload.feedbackRequested !== true)
       throw new NotFoundException("درخواست بازخورد پیدا نشد.");
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "feedback_response", "customer", {
-      progressEventId: source.id,
-      decision,
-    });
-    if (state.feedbackHoldEventId === source.id) state.feedbackHoldEventId = null;
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "feedback_response",
+      "customer",
+      {
+        progressEventId: source.id,
+        decision,
+      },
+    );
+    if (state.feedbackHoldEventId === source.id)
+      state.feedbackHoldEventId = null;
     await manager.getRepository(CommissionProductionState).save(state);
     return { kind: "commission_production_progress", artist: true };
   }
@@ -505,19 +676,34 @@ export class CommissionProductionService {
       "customer",
       false,
     );
-    const previous = current.currentCompletionAt?.getTime() ?? current.originalCompletionAt?.getTime() ?? null;
+    const previous =
+      current.currentCompletionAt?.getTime() ??
+      current.originalCompletionAt?.getTime() ??
+      null;
     current.currentCompletionAt = new Date(command.proposedCompletionAt);
     await manager.getRepository(CommissionProductionState).save(current);
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "delay", "customer", {
-      stageId: current.stages[current.stageIndex]?.id ?? null,
-      reason,
-      explanation,
-      previousCompletionAt: previous,
-      proposedCompletionAt: command.proposedCompletionAt,
-      originalCompletionAt: current.originalCompletionAt?.getTime() ?? null,
-      attachmentIds,
-    });
-    return { kind: "commission_delay_reported", customer: true, managers: true };
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "delay",
+      "customer",
+      {
+        stageId: current.stages[current.stageIndex]?.id ?? null,
+        reason,
+        explanation,
+        previousCompletionAt: previous,
+        proposedCompletionAt: command.proposedCompletionAt,
+        originalCompletionAt: current.originalCompletionAt?.getTime() ?? null,
+        attachmentIds,
+      },
+    );
+    return {
+      kind: "commission_delay_reported",
+      customer: true,
+      managers: true,
+    };
   }
 
   private async propose(
@@ -527,11 +713,16 @@ export class CommissionProductionService {
     row: Commission,
     lifecycle: CommissionLifecycle,
     state: CommissionProductionState | null,
-    command: Extract<CommissionProductionCommand, { type: "propose_amendment" }>,
+    command: Extract<
+      CommissionProductionCommand,
+      { type: "propose_amendment" }
+    >,
   ): Promise<NoticePlan> {
     this.assertMaker(actor, row);
     if (!state || !["making", "balance"].includes(lifecycle.phase))
-      throw new ConflictException("تغییر توافق فقط در حین ساخت یا پس از رونمایی ثبت می‌شود.");
+      throw new ConflictException(
+        "تغییر توافق فقط در حین ساخت یا پس از رونمایی ثبت می‌شود.",
+      );
     const money = await this.money(manager, row, lifecycle);
     const summary = text(command.summary, "شرح تغییر");
     const proposed = command.proposedTotalToman;
@@ -542,7 +733,8 @@ export class CommissionProductionService {
       { commissionId: row.id, status: "proposed" },
       { status: "superseded" },
     );
-    const difference = proposed == null ? null : proposed - money.contractualTotal;
+    const difference =
+      proposed == null ? null : proposed - money.contractualTotal;
     await amendments.save(
       amendments.create({
         commissionId: row.id,
@@ -583,7 +775,11 @@ export class CommissionProductionService {
       where: { commissionId: row.id, status: "proposed" },
       order: { createdAt: "DESC" },
     });
-    if (!latest || latest.id !== amendment.id || amendment.status !== "proposed")
+    if (
+      !latest ||
+      latest.id !== amendment.id ||
+      amendment.status !== "proposed"
+    )
       throw new ConflictException("فقط آخرین پیشنهاد باز قابل تصمیم است.");
     amendment.status = command.decision === "accept" ? "accepted" : "rejected";
     amendment.decidedBy = actorKey;
@@ -619,8 +815,12 @@ export class CommissionProductionService {
         }),
       );
       const money = await this.money(manager, row, lifecycle);
-      const netPaid = money.summary.verifiedDepositToman + money.summary.verifiedBalanceToman;
-      if (netPaid > amendment.proposedTotalToman || money.summary.requiresReconciliation) {
+      const netPaid =
+        money.summary.verifiedDepositToman + money.summary.verifiedBalanceToman;
+      if (
+        netPaid > amendment.proposedTotalToman ||
+        money.summary.requiresReconciliation
+      ) {
         if (!lifecycle.reconciliation.includes("financial_amendment_overpaid"))
           lifecycle.reconciliation.push("financial_amendment_overpaid");
         lifecycle.blocked = true;
@@ -634,7 +834,11 @@ export class CommissionProductionService {
         where: { commissionId: row.id, status: "proposed", blocking: true },
       });
       const openCases = await manager.getRepository(CommissionCase).count({
-        where: { commissionId: row.id, blocking: true, status: Not("resolved") },
+        where: {
+          commissionId: row.id,
+          blocking: true,
+          status: Not("resolved"),
+        },
       });
       if (!stillBlocking && !openCases && !lifecycle.blocked) {
         state.status = state.qc ? "qc_passed" : "in_progress";
@@ -666,7 +870,10 @@ export class CommissionProductionService {
       false,
     );
     if (command.suspend !== false) current.status = "paused";
-    if (command.revisedCompletionAt && Number.isSafeInteger(command.revisedCompletionAt))
+    if (
+      command.revisedCompletionAt &&
+      Number.isSafeInteger(command.revisedCompletionAt)
+    )
       current.currentCompletionAt = new Date(command.revisedCompletionAt);
     await manager.getRepository(CommissionProductionState).save(current);
     const cases = manager.getRepository(CommissionCase);
@@ -706,7 +913,9 @@ export class CommissionProductionService {
     if (!this.isOwner(actor, row) && !managerActor)
       throw new ForbiddenException("ثبت این پرونده برای شما مجاز نیست.");
     if (["declined", "cancelled"].includes(lifecycle.phase))
-      throw new ConflictException("برای سفارش بسته‌شده پرونده جدید باز نمی‌شود.");
+      throw new ConflictException(
+        "برای سفارش بسته‌شده پرونده جدید باز نمی‌شود.",
+      );
     const evidence = await this.linkMedia(
       manager,
       row.id,
@@ -731,7 +940,12 @@ export class CommissionProductionService {
         damageReportId: null,
       }),
     );
-    return { kind: "commission_dispute_updated", customer: true, artist: true, managers: true };
+    return {
+      kind: "commission_dispute_updated",
+      customer: true,
+      artist: true,
+      managers: true,
+    };
   }
 
   private async manageCase(
@@ -771,7 +985,10 @@ export class CommissionProductionService {
           id: Not(item.id),
         },
       });
-      if (others) throw new ConflictException("پرونده باز دیگری هنوز تولید را متوقف کرده است.");
+      if (others)
+        throw new ConflictException(
+          "پرونده باز دیگری هنوز تولید را متوقف کرده است.",
+        );
       item.status = "resolved";
       item.blocking = false;
       item.resolution = note;
@@ -795,7 +1012,10 @@ export class CommissionProductionService {
     await manager.getRepository(CommissionCase).save(item);
     void lifecycle;
     return {
-      kind: command.action === "remake" ? "commission_remake_requested" : "commission_dispute_updated",
+      kind:
+        command.action === "remake"
+          ? "commission_remake_requested"
+          : "commission_dispute_updated",
       customer: true,
       artist: true,
     };
@@ -840,10 +1060,18 @@ export class CommissionProductionService {
     };
     current.status = "qc_passed";
     await manager.getRepository(CommissionProductionState).save(current);
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "quality_control", "customer", {
-      notes,
-      attachmentIds,
-    });
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "quality_control",
+      "customer",
+      {
+        notes,
+        attachmentIds,
+      },
+    );
     return { kind: "commission_artwork_ready", customer: true };
   }
 
@@ -858,7 +1086,9 @@ export class CommissionProductionService {
   ): Promise<NoticePlan> {
     this.assertMaker(actor, row);
     if (!state || state.status !== "qc_passed" || lifecycle.phase !== "making")
-      throw new ConflictException("رونمایی فقط بعد از کنترل کیفیت و تکمیل مراحل مجاز است.");
+      throw new ConflictException(
+        "رونمایی فقط بعد از کنترل کیفیت و تکمیل مراحل مجاز است.",
+      );
     const description = text(command.description, "شرح اثر نهایی");
     const attachmentIds = await this.linkMedia(
       manager,
@@ -871,18 +1101,30 @@ export class CommissionProductionService {
     const prior = await manager.getRepository(CommissionProductionEvent).count({
       where: { commissionId: row.id, kind: "reveal" },
     });
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "reveal", "customer", {
-      version: prior + 1,
-      description,
-      attachmentIds,
-      measurements: command.measurements?.trim() || null,
-      care: command.care?.trim() || null,
-      differences: command.differences?.trim() || null,
-    });
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "reveal",
+      "customer",
+      {
+        version: prior + 1,
+        description,
+        attachmentIds,
+        measurements: command.measurements?.trim() || null,
+        care: command.care?.trim() || null,
+        differences: command.differences?.trim() || null,
+      },
+    );
     state.status = "revealed";
     await manager.getRepository(CommissionProductionState).save(state);
     lifecycle.phase = "balance";
-    return { kind: "commission_artwork_revealed", customer: true, finance: true };
+    return {
+      kind: "commission_artwork_revealed",
+      customer: true,
+      finance: true,
+    };
   }
 
   private async address(
@@ -897,7 +1139,9 @@ export class CommissionProductionService {
     if (!state || !["balance", "fulfillment"].includes(lifecycle.phase))
       throw new ConflictException("نشانی پس از آماده شدن اثر تأیید می‌شود.");
     if (state.shipment)
-      throw new ConflictException("پس از ارسال نمی‌توان نشانی محموله را تغییر داد.");
+      throw new ConflictException(
+        "پس از ارسال نمی‌توان نشانی محموله را تغییر داد.",
+      );
     const saved = await manager.getRepository(CustomerAddress).findOne({
       where: { id: command.addressId, userId: actor.user!.id },
     });
@@ -929,7 +1173,10 @@ export class CommissionProductionService {
     row: Commission,
     lifecycle: CommissionLifecycle,
     state: CommissionProductionState | null,
-    command: Extract<CommissionProductionCommand, { type: "complete_packaging" }>,
+    command: Extract<
+      CommissionProductionCommand,
+      { type: "complete_packaging" }
+    >,
   ): Promise<NoticePlan> {
     this.assertMaker(actor, row);
     if (!state || state.status !== "revealed" || lifecycle.phase !== "balance")
@@ -965,10 +1212,18 @@ export class CommissionProductionService {
     await manager.getRepository(CommissionProductionState).save(state);
     lifecycle.phase = "fulfillment";
     lifecycle.shipmentStatus = "ready";
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "packaging", "customer", {
-      notes: state.packaging.notes,
-      attachmentIds,
-    });
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "packaging",
+      "customer",
+      {
+        notes: state.packaging.notes,
+        attachmentIds,
+      },
+    );
     return { kind: "commission_packaging_completed", customer: true };
   }
 
@@ -989,8 +1244,11 @@ export class CommissionProductionService {
       state.packagingStatus !== "completed" ||
       !state.addressSnapshot
     )
-      throw new ConflictException("ارسال پیش از بسته‌بندی و تأیید نشانی مجاز نیست.");
-    if (state.shipment) throw new ConflictException("این سفارش قبلاً ارسال شده است.");
+      throw new ConflictException(
+        "ارسال پیش از بسته‌بندی و تأیید نشانی مجاز نیست.",
+      );
+    if (state.shipment)
+      throw new ConflictException("این سفارش قبلاً ارسال شده است.");
     await this.assertShippable(manager, row, lifecycle);
     const rule = SHIPPING_METHOD_RULES[command.methodId];
     if (!rule) throw new BadRequestException("روش ارسال پشتیبانی نمی‌شود.");
@@ -998,7 +1256,9 @@ export class CommissionProductionService {
     if (rule.trackingRequired) {
       trackingNumber = normalizeShipmentTracking(command.trackingNumber ?? "");
       if (!trackingNumber)
-        throw new BadRequestException("شماره رهگیری این روش ارسال الزامی و باید معتبر باشد.");
+        throw new BadRequestException(
+          "شماره رهگیری این روش ارسال الزامی و باید معتبر باشد.",
+        );
       if (!text(command.carrierName, "نام حامل", 80))
         throw new BadRequestException("نام حامل الزامی است.");
     } else if (command.trackingNumber?.trim()) {
@@ -1009,7 +1269,8 @@ export class CommissionProductionService {
     let trackingUrl: string | null = null;
     if (command.trackingUrl?.trim()) {
       trackingUrl = supportedTrackingUrl(command.trackingUrl);
-      if (!trackingUrl) throw new BadRequestException("نشانی رهگیری معتبر نیست.");
+      if (!trackingUrl)
+        throw new BadRequestException("نشانی رهگیری معتبر نیست.");
     }
     const reference = `ship_${row.id}_${lifecycle.revision + 1}`;
     state.shipment = {
@@ -1023,7 +1284,15 @@ export class CommissionProductionService {
     };
     await manager.getRepository(CommissionProductionState).save(state);
     lifecycle.shipmentStatus = "dispatched";
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "dispatch", "customer", state.shipment);
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "dispatch",
+      "customer",
+      state.shipment,
+    );
     return { kind: "commission_dispatched", customer: true, artist: true };
   }
 
@@ -1043,7 +1312,9 @@ export class CommissionProductionService {
       this.assertOwner(actor, row);
     } else {
       if (!this.isManager(actor))
-        throw new ForbiddenException("تأیید تحویل توسط مسئول فقط برای مدیر مجاز است.");
+        throw new ForbiddenException(
+          "تأیید تحویل توسط مسئول فقط برای مدیر مجاز است.",
+        );
       if (!text(command.note, "دلیل تأیید تحویل"))
         throw new BadRequestException("دلیل تأیید تحویل الزامی است.");
     }
@@ -1064,8 +1335,20 @@ export class CommissionProductionService {
     };
     await manager.getRepository(CommissionProductionState).save(state);
     lifecycle.shipmentStatus = "delivered";
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "delivery", "customer", state.delivery);
-    return { kind: "commission_delivery_confirmed", customer: true, artist: true };
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "delivery",
+      "customer",
+      state.delivery,
+    );
+    return {
+      kind: "commission_delivery_confirmed",
+      customer: true,
+      artist: true,
+    };
   }
 
   private async damage(
@@ -1078,7 +1361,10 @@ export class CommissionProductionService {
     command: Extract<CommissionProductionCommand, { type: "report_damage" }>,
   ): Promise<NoticePlan> {
     this.assertOwner(actor, row);
-    if (!state?.shipment || !["dispatched", "delivered"].includes(lifecycle.shipmentStatus))
+    if (
+      !state?.shipment ||
+      !["dispatched", "delivered"].includes(lifecycle.shipmentStatus)
+    )
       throw new ConflictException("گزارش آسیب بعد از ارسال ثبت می‌شود.");
     const description = text(command.description, "شرح آسیب");
     const evidence = await this.linkMedia(
@@ -1126,7 +1412,11 @@ export class CommissionProductionService {
         damageReportId: reportId,
       }),
     );
-    return { kind: "commission_damage_reported", customer: true, managers: true };
+    return {
+      kind: "commission_damage_reported",
+      customer: true,
+      managers: true,
+    };
   }
 
   private async complete(
@@ -1145,14 +1435,23 @@ export class CommissionProductionService {
       lifecycle.phase !== "fulfillment" ||
       lifecycle.shipmentStatus !== "delivered"
     )
-      throw new ConflictException("تکمیل فقط بعد از تأیید مستقل تحویل مجاز است.");
+      throw new ConflictException(
+        "تکمیل فقط بعد از تأیید مستقل تحویل مجاز است.",
+      );
     const money = await this.money(manager, row, lifecycle);
-    if (!money.summary.fullySettled || money.summary.requiresReconciliation || lifecycle.blocked)
-      throw new ConflictException("تسویه مالی هنوز برای تکمیل سفارش کافی نیست.");
+    if (
+      !money.summary.fullySettled ||
+      money.summary.requiresReconciliation ||
+      lifecycle.blocked
+    )
+      throw new ConflictException(
+        "تسویه مالی هنوز برای تکمیل سفارش کافی نیست.",
+      );
     const blocking = await manager.getRepository(CommissionCase).count({
       where: { commissionId: row.id, blocking: true, status: Not("resolved") },
     });
-    if (blocking) throw new ConflictException("پرونده باز مانع تکمیل سفارش است.");
+    if (blocking)
+      throw new ConflictException("پرونده باز مانع تکمیل سفارش است.");
     state.completedAt = new Date();
     await manager.getRepository(CommissionProductionState).save(state);
     lifecycle.phase = "delivered";
@@ -1171,21 +1470,38 @@ export class CommissionProductionService {
     this.assertOwner(actor, row);
     if (!state?.delivery && lifecycle.phase !== "delivered")
       throw new ConflictException("بازخورد بعد از تحویل ثبت می‌شود.");
-    if (!Number.isSafeInteger(command.rating) || command.rating < 1 || command.rating > 5)
+    if (
+      !Number.isSafeInteger(command.rating) ||
+      command.rating < 1 ||
+      command.rating > 5
+    )
       throw new BadRequestException("امتیاز معتبر نیست.");
     const comment = text(command.comment, "متن بازخورد");
-    const existing = await manager.getRepository(CommissionProductionEvent).findOne({
-      where: { commissionId: row.id, kind: "feedback" },
-    });
+    const existing = await manager
+      .getRepository(CommissionProductionEvent)
+      .findOne({
+        where: { commissionId: row.id, kind: "feedback" },
+      });
     if (existing) {
-      if (existing.payload.rating === command.rating && existing.payload.comment === comment)
+      if (
+        existing.payload.rating === command.rating &&
+        existing.payload.comment === comment
+      )
         return null;
       throw new ConflictException("بازخورد این سفارش قبلاً ثبت شده است.");
     }
-    await this.event(manager, row.id, actorKey, lifecycle.revision + 1, "feedback", "customer", {
-      rating: command.rating,
-      comment,
-    });
+    await this.event(
+      manager,
+      row.id,
+      actorKey,
+      lifecycle.revision + 1,
+      "feedback",
+      "customer",
+      {
+        rating: command.rating,
+        comment,
+      },
+    );
     return null;
   }
 
@@ -1195,21 +1511,35 @@ export class CommissionProductionService {
     lifecycle: CommissionLifecycle,
   ) {
     const money = await this.money(manager, row, lifecycle);
-    if (!money.summary.shippingAllowed || money.summary.requiresReconciliation || lifecycle.blocked)
+    if (
+      !money.summary.shippingAllowed ||
+      money.summary.requiresReconciliation ||
+      lifecycle.blocked
+    )
       throw new ConflictException(
         "ارسال فقط بعد از تسویه تأییدشده و بدون مغایرت مالی مجاز است.",
       );
-    const pendingReceipts = await manager.getRepository(CommissionPaymentEvidence).count({
-      where: { commissionId: row.id, status: "pending_review" },
-    });
-    const pendingAttempts = await manager.getRepository(CommissionPaymentAttempt).count({
-      where: {
-        commissionId: row.id,
-        status: In(["under_review", "requires_reconciliation", "verification_pending"]),
-      },
-    });
+    const pendingReceipts = await manager
+      .getRepository(CommissionPaymentEvidence)
+      .count({
+        where: { commissionId: row.id, status: "pending_review" },
+      });
+    const pendingAttempts = await manager
+      .getRepository(CommissionPaymentAttempt)
+      .count({
+        where: {
+          commissionId: row.id,
+          status: In([
+            "under_review",
+            "requires_reconciliation",
+            "verification_pending",
+          ]),
+        },
+      });
     if (pendingReceipts || pendingAttempts)
-      throw new ConflictException("رسید یا پرداخت در انتظار بررسی است و ارسال مجاز نیست.");
+      throw new ConflictException(
+        "رسید یا پرداخت در انتظار بررسی است و ارسال مجاز نیست.",
+      );
   }
 
   private async money(
@@ -1254,11 +1584,15 @@ export class CommissionProductionService {
   private scheduleOf(payload: unknown) {
     const quote =
       payload && typeof payload === "object"
-        ? ((payload as { approvedSnapshot?: { quote?: Record<string, unknown> } })
-            .approvedSnapshot?.quote ?? {})
+        ? ((
+            payload as {
+              approvedSnapshot?: { quote?: Record<string, unknown> };
+            }
+          ).approvedSnapshot?.quote ?? {})
         : {};
     const productionDays =
-      Number.isSafeInteger(quote.productionDays) && Number(quote.productionDays) > 0
+      Number.isSafeInteger(quote.productionDays) &&
+      Number(quote.productionDays) > 0
         ? Number(quote.productionDays)
         : null;
     const rawWindow = quote.deliveryWindow ?? quote.completionWindow;
@@ -1273,8 +1607,11 @@ export class CommissionProductionService {
             ) || null
           : null;
     const shippingRaw = quote.shippingAmount ?? quote.shippingAmountToman;
-    const shippingAmount = Number.isSafeInteger(shippingRaw) ? Number(shippingRaw) : null;
-    const shippingTerms = typeof quote.shippingTerms === "string" ? quote.shippingTerms : null;
+    const shippingAmount = Number.isSafeInteger(shippingRaw)
+      ? Number(shippingRaw)
+      : null;
+    const shippingTerms =
+      typeof quote.shippingTerms === "string" ? quote.shippingTerms : null;
     return { productionDays, deliveryWindow, shippingAmount, shippingTerms };
   }
 
@@ -1323,10 +1660,12 @@ export class CommissionProductionService {
     }
     if (requireImage && !rows.some((row) => row.mediaKind === "image"))
       throw new BadRequestException("حداقل یک تصویر واقعی از اثر لازم است.");
-    await manager.getRepository(CommissionAttachment).update(
-      { id: In(attachmentIds) },
-      { status: "linked", messageSnapshot: { visibility } },
-    );
+    await manager
+      .getRepository(CommissionAttachment)
+      .update(
+        { id: In(attachmentIds) },
+        { status: "linked", messageSnapshot: { visibility } },
+      );
     return attachmentIds;
   }
 
@@ -1394,7 +1733,9 @@ export class CommissionProductionService {
     const visibleEvents = events.filter(
       (event) => !customer || event.visibility === "customer",
     );
-    const blocking = cases.filter((item) => item.blocking && item.status !== "resolved");
+    const blocking = cases.filter(
+      (item) => item.blocking && item.status !== "resolved",
+    );
     const delayed = events.some((event) => event.kind === "delay");
     const bucket = productionQueueBucket({
       phase: lifecycle.phase,
@@ -1424,14 +1765,29 @@ export class CommissionProductionService {
     const url = (attachmentId: string) =>
       `/backend/commissions/${encodeURIComponent(row.id)}/production-attachments/${encodeURIComponent(attachmentId)}`;
     const feedback = events.find((event) => event.kind === "feedback");
-    const actions = this.actions(actor, row, lifecycle, state, amendments, blocking);
+    const actions = this.actions(
+      actor,
+      row,
+      lifecycle,
+      state,
+      amendments,
+      blocking,
+    );
     const outstanding: string[] = [];
     if (amendments.some((item) => item.status === "proposed"))
       outstanding.push("decide_amendment");
     if (state?.feedbackHoldEventId) outstanding.push("respond_feedback");
-    if (lifecycle.phase === "balance" && summary && summary.outstandingToman > 0)
+    if (
+      lifecycle.phase === "balance" &&
+      summary &&
+      summary.outstandingToman > 0
+    )
       outstanding.push("pay_balance");
-    if (state?.status === "revealed" && !state.addressSnapshot && summary?.fullySettled)
+    if (
+      state?.status === "revealed" &&
+      !state.addressSnapshot &&
+      summary?.fullySettled
+    )
       outstanding.push("confirm_address");
     if (lifecycle.shipmentStatus === "dispatched" && !state?.delivery)
       outstanding.push("confirm_delivery");
@@ -1454,7 +1810,8 @@ export class CommissionProductionService {
       milestone: milestoneShare(completedCount, stages.length),
       templateKey: state?.templateKey ?? null,
       estimatedCompletionAt: state?.currentCompletionAt?.getTime() ?? null,
-      originalEstimatedCompletionAt: state?.originalCompletionAt?.getTime() ?? null,
+      originalEstimatedCompletionAt:
+        state?.originalCompletionAt?.getTime() ?? null,
       deliveryWindow: state?.deliveryWindow ?? null,
       shippingTerms: state?.shippingTerms ?? null,
       shippingAmountToman: state?.shippingAmountToman ?? null,
@@ -1462,13 +1819,18 @@ export class CommissionProductionService {
         .filter((event) => event.kind === "progress")
         .map((event) => ({
           id: event.id,
-          stageId: typeof event.payload.stageId === "string" ? event.payload.stageId : null,
+          stageId:
+            typeof event.payload.stageId === "string"
+              ? event.payload.stageId
+              : null,
           description: String(event.payload.description ?? ""),
           visibility: event.visibility,
           authorKey: event.authorKey,
           createdAt: event.createdAt.getTime(),
           attachmentIds: (event.payload.attachmentIds as string[]) ?? [],
-          attachmentUrls: ((event.payload.attachmentIds as string[]) ?? []).map(url),
+          attachmentUrls: ((event.payload.attachmentIds as string[]) ?? []).map(
+            url,
+          ),
           feedbackRequested: Boolean(event.payload.feedbackRequested),
           blocking: Boolean(event.payload.blocking),
         })),
@@ -1514,12 +1876,19 @@ export class CommissionProductionService {
           version: Number(event.payload.version ?? 1),
           description: String(event.payload.description ?? ""),
           attachmentIds: (event.payload.attachmentIds as string[]) ?? [],
-          attachmentUrls: ((event.payload.attachmentIds as string[]) ?? []).map(url),
+          attachmentUrls: ((event.payload.attachmentIds as string[]) ?? []).map(
+            url,
+          ),
           measurements:
-            typeof event.payload.measurements === "string" ? event.payload.measurements : null,
-          care: typeof event.payload.care === "string" ? event.payload.care : null,
+            typeof event.payload.measurements === "string"
+              ? event.payload.measurements
+              : null,
+          care:
+            typeof event.payload.care === "string" ? event.payload.care : null,
           differences:
-            typeof event.payload.differences === "string" ? event.payload.differences : null,
+            typeof event.payload.differences === "string"
+              ? event.payload.differences
+              : null,
           createdAt: event.createdAt.getTime(),
         })),
       qualityControl: {
@@ -1585,31 +1954,78 @@ export class CommissionProductionService {
     const manager = this.isManager(actor);
     const blocked = blocking.length > 0;
     const actions: CommissionProductionCommand["type"][] = [];
-    if (maker && lifecycle.phase === "deposit" && !state) actions.push("start_production");
-    if (maker && state?.status === "in_progress" && lifecycle.phase === "making" && !blocked && !state.feedbackHoldEventId)
+    if (maker && lifecycle.phase === "deposit" && !state)
+      actions.push("start_production");
+    if (
+      maker &&
+      state?.status === "in_progress" &&
+      lifecycle.phase === "making" &&
+      !blocked &&
+      !state.feedbackHoldEventId
+    )
       actions.push("record_progress");
     if (owner && state?.feedbackHoldEventId) actions.push("respond_feedback");
-    if (maker && lifecycle.phase === "making" && state) actions.push("report_delay", "propose_amendment", "report_failure");
+    if (maker && lifecycle.phase === "making" && state)
+      actions.push("report_delay", "propose_amendment", "report_failure");
     if (owner && amendments.some((item) => item.status === "proposed"))
       actions.push("decide_amendment");
-    if ((owner || manager) && !["declined", "cancelled", "delivered"].includes(lifecycle.phase))
+    if (
+      (owner || manager) &&
+      !["declined", "cancelled", "delivered"].includes(lifecycle.phase)
+    )
       actions.push("open_case");
     if (manager) actions.push("manage_case");
-    if (maker && state?.status === "in_progress" && !blocked) actions.push("confirm_quality");
-    if (maker && state?.status === "qc_passed" && !blocked) actions.push("reveal_artwork");
-    if (owner && state && ["balance", "fulfillment"].includes(lifecycle.phase) && !state.shipment)
+    if (maker && state?.status === "in_progress" && !blocked)
+      actions.push("confirm_quality");
+    if (maker && state?.status === "qc_passed" && !blocked)
+      actions.push("reveal_artwork");
+    if (
+      owner &&
+      state &&
+      ["balance", "fulfillment"].includes(lifecycle.phase) &&
+      !state.shipment
+    )
       actions.push("confirm_address");
-    if (maker && state?.status === "revealed" && lifecycle.phase === "balance" && state.addressSnapshot && !blocked)
+    if (
+      maker &&
+      state?.status === "revealed" &&
+      lifecycle.phase === "balance" &&
+      state.addressSnapshot &&
+      !blocked
+    )
       actions.push("complete_packaging");
-    if (maker && lifecycle.shipmentStatus === "ready" && !state?.shipment && !blocked)
+    if (
+      maker &&
+      lifecycle.shipmentStatus === "ready" &&
+      !state?.shipment &&
+      !blocked
+    )
       actions.push("dispatch");
-    if (owner && lifecycle.shipmentStatus === "dispatched" && !state?.delivery && !blocked)
+    if (
+      owner &&
+      lifecycle.shipmentStatus === "dispatched" &&
+      !state?.delivery &&
+      !blocked
+    )
       actions.push("confirm_delivery");
-    if (manager && lifecycle.shipmentStatus === "dispatched" && !state?.delivery)
+    if (
+      manager &&
+      lifecycle.shipmentStatus === "dispatched" &&
+      !state?.delivery
+    )
       actions.push("confirm_delivery");
-    if (owner && state?.shipment && ["dispatched", "delivered"].includes(lifecycle.shipmentStatus))
+    if (
+      owner &&
+      state?.shipment &&
+      ["dispatched", "delivered"].includes(lifecycle.shipmentStatus)
+    )
       actions.push("report_damage");
-    if (manager && lifecycle.shipmentStatus === "delivered" && lifecycle.phase === "fulfillment" && !blocked)
+    if (
+      manager &&
+      lifecycle.shipmentStatus === "delivered" &&
+      lifecycle.phase === "fulfillment" &&
+      !blocked
+    )
       actions.push("complete_commission");
     if (owner && (state?.delivery || lifecycle.phase === "delivered"))
       actions.push("submit_feedback");
@@ -1637,9 +2053,15 @@ export class CommissionProductionService {
         });
         await Promise.all(
           users
-            .filter((user) => canAdmin(user.adminRole ?? undefined, "commission.write"))
+            .filter((user) =>
+              canAdmin(user.adminRole ?? undefined, "commission.write"),
+            )
             .map((user) =>
-              this.notices.createForOwner(`user:${user.id}`, plan.kind, commissionId),
+              this.notices.createForOwner(
+                `user:${user.id}`,
+                plan.kind,
+                commissionId,
+              ),
             ),
         );
       }
@@ -1659,22 +2081,22 @@ export class CommissionProductionService {
   private isOwner(actor: Actor, row: Commission) {
     return Boolean(
       actor.user &&
-        actor.user.role === "customer" &&
-        row.ownerKey === this.identity.key(actor),
+      actor.user.role === "customer" &&
+      row.ownerKey === this.identity.key(actor),
     );
   }
 
   private isAssigned(actor: Actor, row: Commission) {
     return Boolean(
       actor.user?.role === "artist" &&
-        row.lifecycle?.assignedArtistId === actor.user.id,
+      row.lifecycle?.assignedArtistId === actor.user.id,
     );
   }
 
   private isManager(actor: Actor) {
     return Boolean(
       actor.user?.role === "admin" &&
-        canAdmin(actor.user.adminRole ?? undefined, "commission.write"),
+      canAdmin(actor.user.adminRole ?? undefined, "commission.write"),
     );
   }
 
