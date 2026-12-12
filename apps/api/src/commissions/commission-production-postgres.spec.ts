@@ -807,6 +807,41 @@ test("missing production is not legacy eligibility and cannot bypass reveal or s
       return true;
     },
   );
+  await source.query(
+    `UPDATE "Commission" SET lifecycle = jsonb_set(lifecycle, '{phase}', '"deposit"') WHERE id = $1`,
+    [requiredId],
+  );
+  await run(artist, requiredId, "start_production");
+  const started = (await service.view(customer, requiredId)).revision;
+  await source.query(
+    `UPDATE "Commission" SET lifecycle = jsonb_set(lifecycle, '{phase}', '"balance"') WHERE id = $1`,
+    [requiredId],
+  );
+  await assert.rejects(
+    () =>
+      payments.requestSettlement(customer, requiredId, randomUUID(), started),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
+  await source.query(
+    `DELETE FROM "CommissionProductionEvent" WHERE "commissionId" = $1`,
+    [requiredId],
+  );
+  await source.query(
+    `DELETE FROM "CommissionProductionState" WHERE "commissionId" = $1`,
+    [requiredId],
+  );
+  const deleted = (await service.view(customer, requiredId)).revision;
+  await assert.rejects(
+    () =>
+      payments.requestSettlement(customer, requiredId, randomUUID(), deleted),
+    (error: unknown) => {
+      assert.equal((error as HttpException).getStatus(), 409);
+      return true;
+    },
+  );
   await assert.rejects(
     () =>
       run(artist, requiredId, "complete_packaging", { notes: "بدون تولید" }),

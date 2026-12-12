@@ -44,6 +44,7 @@
   resize: vertical;
 }
 .commission-negotiation pre {
+  min-width: 0;
   max-width: 100%;
   overflow: auto;
   overflow-wrap: anywhere;

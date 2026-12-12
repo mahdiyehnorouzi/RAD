@@ -46,16 +46,23 @@
 }
 
 .production-actions,
-.production-actions form {
+.production-actions form,
+.production-actions label {
   display: grid;
   gap: 0.5rem;
+  min-width: 0;
+  max-width: 100%;
 }
 
-.production-actions input,
+.production-actions
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
 .production-actions textarea,
 .production-actions select,
 .production-actions button {
+  width: 100%;
   max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
 
 .production-error {

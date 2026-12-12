@@ -98,39 +98,72 @@ async function shot(
     path: file,
     contentType: "image/png",
   });
-  const overflowing = await page.evaluate(() => {
+  const metrics = await page.evaluate(() => {
     const viewport = window.innerWidth;
-    const roots = Array.from(
-      document.querySelectorAll<HTMLElement>(
-        '[data-testid="production-panel"], [data-testid="admin-production-panel"]',
-      ),
-    );
+    const describe = (element: Element) => {
+      const testId = element.getAttribute("data-testid");
+      const className = String((element as HTMLElement).className || "").slice(
+        0,
+        60,
+      );
+      return `${element.tagName}${testId ? `#${testId}` : ""}${className ? `.${className}` : ""}`;
+    };
     const offenders: string[] = [];
-    for (const root of roots) {
-      const nodes = [
-        root,
-        ...Array.from(root.querySelectorAll<HTMLElement>("*")),
-      ];
-      for (const element of nodes) {
-        const rect = element.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) continue;
-        const control = element.matches(
-          "button, input, textarea, select, img, a",
+    const nodes = Array.from(document.body.querySelectorAll("*"));
+    for (const element of nodes) {
+      const rect = element.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
+      if (rect.right > viewport + 1 || rect.left < -1) {
+        offenders.push(
+          `${describe(element)} ${Math.round(rect.left)}:${Math.round(rect.right)}`,
         );
-        if (control && rect.width > viewport + 8) {
-          offenders.push(
-            `${element.tagName}.${String(element.className).slice(0, 80)} ${Math.round(rect.left)}:${Math.round(rect.right)}`,
-          );
-        }
       }
     }
-    return offenders.slice(0, 6);
+    const nested = [
+      "[data-testid='production-panel']",
+      "[data-testid='admin-production-panel']",
+      ".making-page",
+      ".workshop-page",
+      ".making-brief-images",
+    ]
+      .flatMap((selector) =>
+        Array.from(document.querySelectorAll<HTMLElement>(selector)),
+      )
+      .map((element) => {
+        const top = Array.from(element.querySelectorAll("*")).reduce<{
+          name: string;
+          offset: number;
+        } | null>((best, child) => {
+          const node = child as HTMLElement;
+          if (!best || node.offsetWidth > best.offset) {
+            return { name: describe(node), offset: node.offsetWidth };
+          }
+          return best;
+        }, null);
+        const widest = top ? `${top.name} offset ${top.offset}` : "";
+        return {
+          name: describe(element),
+          scrollWidth: element.scrollWidth,
+          clientWidth: element.clientWidth,
+          widest,
+        };
+      });
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: viewport,
+      offenders: offenders.slice(0, 6),
+      nested,
+    };
   });
-  if (overflowing.length) {
-    await testInfo.attach(`${label}-${width}px-overflow`, {
-      body: overflowing.join("\n"),
-      contentType: "text/plain",
-    });
+  expect(
+    metrics.scrollWidth,
+    `${label} at ${width}px overflows by ${metrics.scrollWidth - metrics.innerWidth}px (${metrics.offenders.join(" | ")})`,
+  ).toBeLessThanOrEqual(metrics.innerWidth + 1);
+  for (const item of metrics.nested) {
+    expect(
+      item.scrollWidth,
+      `${label} at ${width}px nested ${item.name} via ${item.widest}`,
+    ).toBeLessThanOrEqual(item.clientWidth + 1);
   }
 }
 
@@ -219,8 +252,11 @@ async function registerCommission(
       element.dispatchEvent(new Event("input", { bubbles: true }));
     }, idea);
     await expect(continueButton).toBeEnabled({ timeout: 1_000 });
-  }).toPass({ timeout: 20_000 });
-  await continueButton.click();
+    await continueButton.click({ timeout: 3_000 });
+    await expect(page.getByRole("button", { name: "ماگ" })).toBeVisible({
+      timeout: 3_000,
+    });
+  }).toPass({ timeout: 30_000 });
   await expect(async () => {
     await page.getByRole("button", { name: "ماگ" }).click({ force: true });
     await expect(
@@ -240,9 +276,15 @@ async function registerCommission(
       timeout: 3_000,
     });
   }).toPass({ timeout: 30_000 });
-  const timeline = page.locator('input[name="choices-time"]').first();
-  await expect(timeline).toBeAttached();
-  await timeline.evaluate((element) => (element as HTMLInputElement).click());
+  await expect(async () => {
+    const timeline = page.locator('input[name="choices-time"]').first();
+    await expect(timeline).toBeAttached({ timeout: 3_000 });
+    await timeline.evaluate(
+      (element) => (element as HTMLInputElement).click(),
+      undefined,
+      { timeout: 3_000 },
+    );
+  }).toPass({ timeout: 20_000 });
   const submit = page.getByRole("button", { name: "ثبت درخواست ساخت" });
   await expect(async () => {
     await page.getByRole("checkbox").first().check({ force: true });
@@ -445,6 +487,15 @@ test.describe("@commission Phase 5 production browser", () => {
       artist.page.getByTestId("production-stage").first(),
     ).toHaveAttribute("data-state", "current");
     await shots(artist.page, testInfo, "production-timeline");
+    const faWorkshop = artist.page.url();
+    const enWorkshop = faWorkshop.includes("lang=")
+      ? faWorkshop.replace(/lang=[a-z]+/, "lang=en")
+      : `${faWorkshop}${faWorkshop.includes("?") ? "&" : "?"}lang=en`;
+    await artist.page.goto(enWorkshop, { waitUntil: "domcontentloaded" });
+    await expect(artist.page.locator("html")).toHaveAttribute("dir", "ltr");
+    await shots(artist.page, testInfo, "production-timeline-ltr");
+    await artist.page.goto(faWorkshop, { waitUntil: "domcontentloaded" });
+    await expect(artist.page.locator("html")).toHaveAttribute("dir", "rtl");
 
     const form = artist.page.locator('[data-testid="progress-form"]');
     await form.locator("textarea").fill("یادداشت داخلی کارگاه");
@@ -621,6 +672,161 @@ test.describe("@commission Phase 5 production browser", () => {
     );
     expect(secondDispatch.status()).toBe(409);
 
+    const media = (await (
+      await artist.context.request.get(
+        `${state.apiUrl}/commissions/${commissionId}/production`,
+      )
+    ).json()) as { reveals?: Array<{ attachmentIds?: string[] }> };
+    const attachmentId = media.reveals?.find(
+      (item) => item.attachmentIds?.length,
+    )?.attachmentIds?.[0];
+    expect(attachmentId).toBeTruthy();
+    const unassigned = await openAs(browser, "unassigned-artist");
+    expect(
+      (
+        await unassigned.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}/production`,
+        )
+      ).status(),
+    ).toBe(404);
+    expect(
+      (
+        await unassigned.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}/production-attachments/${attachmentId}`,
+        )
+      ).status(),
+    ).toBe(404);
+    const unassignedWrite = await unassigned.context.request.post(
+      `${state.apiUrl}/commissions/${commissionId}/production`,
+      {
+        data: {
+          operationId: randomUUID(),
+          expectedRevision: revision,
+          type: "dispatch",
+          data: {
+            methodId: stored.methodId,
+            carrierName: stored.carrierName,
+            trackingNumber: stored.trackingNumber,
+            trackingUrl: stored.trackingUrl,
+          },
+        },
+      },
+    );
+    expect(unassignedWrite.status()).toBe(403);
+    await unassigned.page.goto(
+      `${state.storefrontUrl}/workshop/${commissionId}?lang=fa`,
+      { waitUntil: "domcontentloaded" },
+    );
+    await expect(unassigned.page.getByText("یادداشت داخلی کارگاه")).toHaveCount(
+      0,
+    );
+    await expect(unassigned.page.getByTestId("dispatch-form")).toHaveCount(0);
+
+    const commissionResponse = await manager.context.request.get(
+      `${state.apiUrl}/admin/commissions/${commissionId}`,
+    );
+    expect(commissionResponse.status()).toBe(200);
+    const commission = await commissionResponse.json();
+    const reassigned = await manager.context.request.post(
+      `${state.apiUrl}/admin/commissions/${commissionId}/commands`,
+      {
+        data: {
+          operationId: randomUUID(),
+          expectedRevision: commission.lifecycle.revision,
+          type: "assign",
+          data: {
+            artistId: "e2e-unassigned-artist",
+            reason: { fa: "واگذاری آزمایشی", en: "Authorization check" },
+          },
+        },
+      },
+    );
+    expect(reassigned.status(), await reassigned.text()).toBe(201);
+    const reassignedBody = await reassigned.json();
+    const nextRevision = Number(
+      reassignedBody.lifecycle?.revision ?? reassignedBody.revision,
+    );
+    expect(Number.isFinite(nextRevision)).toBe(true);
+    expect(
+      (
+        await artist.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}/production`,
+        )
+      ).status(),
+    ).toBe(404);
+    expect(
+      (
+        await artist.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}/production-attachments/${attachmentId}`,
+        )
+      ).status(),
+    ).toBe(404);
+    const formerWrite = await artist.context.request.post(
+      `${state.apiUrl}/commissions/${commissionId}/production`,
+      {
+        data: {
+          operationId: randomUUID(),
+          expectedRevision: nextRevision,
+          type: "dispatch",
+          data: {
+            methodId: stored.methodId,
+            carrierName: stored.carrierName,
+            trackingNumber: stored.trackingNumber,
+            trackingUrl: stored.trackingUrl,
+          },
+        },
+      },
+    );
+    expect(formerWrite.status()).toBe(403);
+    await artist.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(artist.page.getByText("یادداشت داخلی کارگاه")).toHaveCount(0);
+    await expect(artist.page.getByTestId("dispatch-form")).toHaveCount(0);
+    expect(
+      (
+        await unassigned.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}/production`,
+        )
+      ).status(),
+    ).toBe(200);
+    const stillOwner = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}/production`,
+    );
+    expect(stillOwner.status()).toBe(200);
+    const ownerView = await stillOwner.json();
+    expect(
+      JSON.stringify(ownerView).includes("یادداشت داخلی کارگاه"),
+    ).toBeFalsy();
+    const restored = await manager.context.request.post(
+      `${state.apiUrl}/admin/commissions/${commissionId}/commands`,
+      {
+        data: {
+          operationId: randomUUID(),
+          expectedRevision: nextRevision,
+          type: "assign",
+          data: {
+            artistId: "e2e-assigned-artist",
+            reason: { fa: "بازگشت مسئول", en: "Restore assignee" },
+          },
+        },
+      },
+    );
+    expect(restored.status(), await restored.text()).toBe(201);
+    expect(
+      (
+        await unassigned.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}/production`,
+        )
+      ).status(),
+    ).toBe(404);
+    expect(
+      (
+        await artist.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}/production`,
+        )
+      ).status(),
+    ).toBe(200);
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+
     await customer.page.getByTestId("confirm-delivery").click();
     await expect(customer.page.getByTestId("damage-report")).toBeVisible();
     await shots(customer.page, testInfo, "delivery-confirmation");
@@ -658,6 +864,7 @@ test.describe("@commission Phase 5 production browser", () => {
     await expect(
       manager.page.getByTestId("admin-production-panel"),
     ).toBeVisible();
+    await shots(manager.page, testInfo, "admin-production");
     await manager.page.locator("textarea").last().fill("آسیب بررسی شد.");
     await manager.page.getByTestId("resolve-case").click();
     await expect(manager.page.getByTestId("complete-commission")).toBeVisible();
@@ -734,7 +941,7 @@ test.describe("@commission Phase 5 production browser", () => {
       { waitUntil: "domcontentloaded" },
     );
     await expect(customer.page.locator("html")).toHaveAttribute("dir", "ltr");
-    await shot(customer.page, testInfo, "completed-commission-ltr", 390);
+    await shots(customer.page, testInfo, "completed-commission-ltr");
 
     const other = await openAs(browser, "other-customer");
     expect(

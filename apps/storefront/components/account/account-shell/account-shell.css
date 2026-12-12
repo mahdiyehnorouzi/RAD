@@ -2,7 +2,6 @@
   display: grid;
   max-width: 100%;
   min-width: 0;
-  overflow-x: clip;
   grid-template-columns: minmax(15rem, 17.5rem) minmax(0, 1fr);
   align-items: start;
   align-content: start;
