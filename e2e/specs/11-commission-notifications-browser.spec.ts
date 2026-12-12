@@ -89,7 +89,6 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
   const customer = await openAs(browser, "e2e-customer", "customer", null);
   const manager = await openAs(browser, "e2e-manager", "admin", "manager");
   const viewer = await openAs(browser, "e2e-viewer", "admin", "viewer");
-  const artist = await openAs(browser, "e2e-assigned-artist", "artist", null);
   const state = customer.state;
   const db = new Client({ connectionString: state.databaseUrl });
   await db.connect();
@@ -320,7 +319,14 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
     `${state.apiUrl}/commissions/${commission.id}`,
   );
   expect(denied.status()).toBe(404);
-  const artistDenied = await artist.context.request.get(
+  const assignedArtistId = commission.lifecycle?.assignedArtistId as
+    string | null | undefined;
+  const strangerId =
+    assignedArtistId === "e2e-unassigned-artist"
+      ? "e2e-assigned-artist"
+      : "e2e-unassigned-artist";
+  const stranger = await openAs(browser, strangerId, "artist", null);
+  const artistDenied = await stranger.context.request.get(
     `${state.apiUrl}/commissions/workshop/${commission.id}`,
   );
   expect([403, 404]).toContain(artistDenied.status());
@@ -329,7 +335,7 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
   await customer.context.close();
   await manager.context.close();
   await viewer.context.close();
-  await artist.context.close();
+  await stranger.context.close();
   await other.context.close();
   await loggedOut.close();
 });
