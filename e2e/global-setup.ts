@@ -24,6 +24,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import EmbeddedPostgres from "embedded-postgres";
 import { MockZarinpalGateway } from "./support/mock-zarinpal";
+import { MockCommissionMediaStore } from "./support/mock-commission-media-store";
 import { writeRuntimeState, STATE_PATH } from "./support/state";
 
 // Anchored at process.cwd() rather than __dirname/import.meta.url: this
@@ -36,12 +37,15 @@ const E2E_DIR = path.join(process.cwd(), "e2e");
 const REPO_ROOT = process.cwd();
 const API_DIR = path.join(REPO_ROOT, "apps", "api");
 const STOREFRONT_DIR = path.join(REPO_ROOT, "apps", "storefront");
+const ADMIN_DIR = path.join(REPO_ROOT, "apps", "admin");
 
 let pg: EmbeddedPostgres | undefined;
 let pgDataDir = "";
 let gateway: MockZarinpalGateway | undefined;
+let commissionMediaStore: MockCommissionMediaStore | undefined;
 let apiProcess: ChildProcess | undefined;
 let storefrontProcess: ChildProcess | undefined;
+let adminProcess: ChildProcess | undefined;
 
 function failClosedPreflightCheck() {
   if (process.env.NODE_ENV === "production") {
@@ -127,6 +131,7 @@ export default async function globalSetup() {
     password: "rad",
     port: pgPort,
     persistent: false,
+    postgresFlags: ["-c", "unix_socket_directories="],
   });
   await pg.initialise();
   await pg.start();
@@ -140,8 +145,9 @@ export default async function globalSetup() {
   //    graph for when `reflect-metadata` gets polyfilled.
   await new Promise<void>((resolve, reject) => {
     const seed = spawn(
-      "npx",
+      process.execPath,
       [
+        "--import",
         "tsx",
         // tsx resolves ONE tsconfig per process rather than walking up from
         // each imported file, and the root tsconfig.json both lacks
@@ -150,12 +156,16 @@ export default async function globalSetup() {
         // imports (via seed-e2e-db.ts -> apps/api/seed/artwork-rows.ts)
         // silently compiles to the wrong decorator semantics and throws at
         // import time.
-        "--tsconfig",
-        path.join(API_DIR, "tsconfig.json"),
         path.join(E2E_DIR, "support", "seed-e2e-db-cli.ts"),
         databaseUrl,
       ],
-      { stdio: "inherit" },
+      {
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          TSX_TSCONFIG_PATH: path.join(API_DIR, "tsconfig.json"),
+        },
+      },
     );
     seed.on("exit", (code) =>
       code === 0
@@ -167,6 +177,8 @@ export default async function globalSetup() {
   // 3. Local mock ZarinPal gateway.
   gateway = new MockZarinpalGateway();
   await gateway.start();
+  commissionMediaStore = new MockCommissionMediaStore();
+  await commissionMediaStore.start();
 
   // 4. The real API, pointed at the disposable DB and the mock gateway.
   //    The storefront's port is allocated here (before either process
@@ -174,6 +186,7 @@ export default async function globalSetup() {
   //    points at THIS run's storefront, not the orders.service.ts fallback
   //    of http://localhost:3000, which nothing is listening on here.
   const apiPort = await freePort();
+  const jwtSecret = "rad-e2e-isolated-signing-secret";
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const storefrontPort = await freePort();
   const storefrontUrl = `http://127.0.0.1:${storefrontPort}`;
@@ -195,8 +208,23 @@ export default async function globalSetup() {
       PORT: String(apiPort),
       HOST: "127.0.0.1",
       DATABASE_URL: databaseUrl,
+      SEAWEEDFS_ENDPOINT: commissionMediaStore.baseUrl,
+      SEAWEEDFS_BUCKET: "rad-e2e-public",
+      COMMISSION_MEDIA_BUCKET: "rad-e2e-private",
+      COMMISSION_MEDIA_UPLOAD_URL: commissionMediaStore.baseUrl,
+      SEAWEEDFS_ACCESS_KEY: "e2e-access-key",
+      SEAWEEDFS_SECRET_KEY: "e2e-secret-key",
+      SEAWEEDFS_REGION: "us-east-1",
+      JWT_SECRET: jwtSecret,
       TYPEORM_SYNCHRONIZE: "false",
       PAYMENT_MODE: "gateway",
+      COMMISSION_PAYMENT_CARD_NUMBER: "6037991234567890",
+      COMMISSION_PAYMENT_CARD_HOLDER: "RAD QA Account",
+      COMMISSION_PAYMENT_BANK: "RAD QA Bank",
+      COMMISSION_PAYMENT_INSTRUCTIONS_FA:
+        "رسید آزمایشی پرداخت امن را ثبت کنید.",
+      COMMISSION_PAYMENT_INSTRUCTIONS_EN: "Submit an isolated QA receipt.",
+      API_PUBLIC_ORIGIN: apiUrl,
       ZARINPAL_SANDBOX: "true",
       ZARINPAL_BASE_URL: gateway.baseUrl,
       STOREFRONT_ORIGIN: storefrontUrl,
@@ -208,7 +236,15 @@ export default async function globalSetup() {
   // 5. The real storefront, pointed at that API.
   storefrontProcess = spawnLogged(
     "npx",
-    ["next", "dev", "-H", "127.0.0.1", "-p", String(storefrontPort)],
+    [
+      "next",
+      "dev",
+      "--webpack",
+      "-H",
+      "127.0.0.1",
+      "-p",
+      String(storefrontPort),
+    ],
     {
       cwd: STOREFRONT_DIR,
       label: "storefront",
@@ -221,12 +257,36 @@ export default async function globalSetup() {
   );
   await waitForHttp(storefrontUrl, 120_000, "storefront");
 
+  // 6. The real Admin app, connected through its same-origin API proxy.
+  const adminPort = await freePort();
+  const adminUrl = `http://127.0.0.1:${adminPort}`;
+  adminProcess = spawnLogged(
+    "npx",
+    ["next", "dev", "--webpack", "-H", "127.0.0.1", "-p", String(adminPort)],
+    {
+      cwd: ADMIN_DIR,
+      label: "admin",
+      env: {
+        ...process.env,
+        NODE_ENV: "development",
+        API_URL: apiUrl,
+      },
+    },
+  );
+  await waitForHttp(`${adminUrl}/api/health`, 120_000, "admin");
+
   writeRuntimeState({
     apiUrl,
     storefrontUrl,
+    adminUrl,
     gatewayUrl: gateway.baseUrl,
     databaseUrl,
-    pids: { api: apiProcess.pid ?? 0, storefront: storefrontProcess.pid ?? 0 },
+    jwtSecret,
+    pids: {
+      api: apiProcess.pid ?? 0,
+      storefront: storefrontProcess.pid ?? 0,
+      admin: adminProcess.pid ?? 0,
+    },
     pgDataDir,
   });
 
@@ -236,9 +296,11 @@ export default async function globalSetup() {
   // value) once after every test has finished, in this SAME process — so
   // it closes over the exact pg/gateway/process handles started above.
   return async function globalTeardown() {
+    adminProcess?.kill("SIGTERM");
     storefrontProcess?.kill("SIGTERM");
     apiProcess?.kill("SIGTERM");
     await gateway?.stop();
+    await commissionMediaStore?.stop();
     try {
       await pg?.stop();
     } catch {

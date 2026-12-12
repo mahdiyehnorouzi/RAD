@@ -62,6 +62,41 @@ export const fa = {
     "نتیجه پخت ثبت شد. مانده حساب در مسیر ساخت قابل پرداخت است.",
   noticeCommissionBalance:
     "مانده حساب پرداخت شد؛ سفارش وارد مرحله ارسال می‌شود.",
+  noticeCommissionDepositVerified:
+    "بیعانه سفارش اختصاصی شما پس از بررسی سرور تأیید شد.",
+  noticeCommissionReceiptSubmitted:
+    "رسید پرداخت سفارش اختصاصی برای بررسی مالی ارسال شد.",
+  noticeCommissionReceiptApproved: "رسید پرداخت سفارش اختصاصی تأیید شد.",
+  noticeCommissionReceiptRejected:
+    "رسید پرداخت سفارش اختصاصی رد شد؛ دلیل و وضعیت را در مسیر سفارش ببینید.",
+  noticeCommissionPaymentReconciliation:
+    "وضعیت پرداخت سفارش اختصاصی نیازمند بررسی مالی است.",
+  noticeCommissionSettlementRequested: "درخواست تسویه سفارش اختصاصی ثبت شد.",
+  noticeCommissionSettlementVerified:
+    "تسویه سفارش اختصاصی پس از تأیید سرور ثبت شد.",
+  noticeCommissionRefundUpdated:
+    "وضعیت بازپرداخت سفارش اختصاصی به‌روزرسانی شد.",
+  noticeCommissionProductionStarted: "ساخت سفارش اختصاصی شما شروع شد.",
+  noticeCommissionProductionProgress:
+    "گزارش تازه‌ای از ساخت سفارش اختصاصی ثبت شد.",
+  noticeCommissionFeedbackRequested:
+    "هنرمند برای ادامه ساخت به تصمیم شما نیاز دارد.",
+  noticeCommissionDelayReported:
+    "زمان تحویل سفارش اختصاصی بازنگری شد. تاریخ قبلی حفظ شده است.",
+  noticeCommissionChangeProposed:
+    "پیشنهاد تغییر توافق سفارش اختصاصی برای بررسی شما آماده است.",
+  noticeCommissionChangeDecided: "تصمیم شما درباره تغییر توافق ثبت شد.",
+  noticeCommissionProductionSuspended: "ساخت سفارش اختصاصی موقتاً متوقف شد.",
+  noticeCommissionRemakeRequested: "ساخت دوباره سفارش اختصاصی ثبت شد.",
+  noticeCommissionDisputeUpdated: "وضعیت پرونده سفارش اختصاصی به‌روزرسانی شد.",
+  noticeCommissionArtworkReady: "کنترل کیفیت اثر انجام شد.",
+  noticeCommissionArtworkRevealed: "تصویر اثر نهایی برای شما منتشر شد.",
+  noticeCommissionPackagingCompleted: "بسته‌بندی سفارش اختصاصی انجام شد.",
+  noticeCommissionDispatched:
+    "سفارش اختصاصی ارسال شد. جزئیات محموله در مسیر سفارش است.",
+  noticeCommissionDeliveryConfirmed: "تحویل سفارش اختصاصی ثبت شد.",
+  noticeCommissionDamageReported: "گزارش آسیب سفارش اختصاصی ثبت شد.",
+  noticeCommissionCompleted: "سفارش اختصاصی تکمیل شد.",
   noticeCommissionShipped:
     "سفارش اختصاصی شما ارسال شد. شماره رهگیری در مسیر ساخت است.",
   home: "خانه رَد",

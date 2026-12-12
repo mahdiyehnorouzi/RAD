@@ -17,11 +17,11 @@ test("permitted Custom Order tabs always include summary, files, messages, and h
   });
   assert.deepEqual(
     tabs.map((tab) => tab.id),
-    ["summary", "files", "messages", "history"],
+    ["summary", "files", "messages", "history", "production"],
   );
   assert.deepEqual(
     tabs.map((tab) => tab.label),
-    ["خلاصه", "فایل‌ها", "پیام‌ها", "تاریخچه مراحل"],
+    ["خلاصه", "فایل‌ها", "پیام‌ها", "تاریخچه مراحل", "تولید و ارسال"],
   );
 });
 
@@ -57,6 +57,54 @@ test("the decision tab is added only for the existing review gate, not every sta
       nextActor: "studio",
     }),
     "summary",
+  );
+});
+
+test("assignment and receipt-review tabs follow their independent permissions", () => {
+  const stage = { stage: "making", nextActor: "artist" };
+  assert.deepEqual(
+    commissionDetailTabs({ ...stage, canAssign: true }).map((tab) => tab.id),
+    ["summary", "files", "messages", "history", "production", "assignment"],
+  );
+  assert.deepEqual(
+    commissionDetailTabs({ ...stage, canReviewFinance: true }).map(
+      (tab) => tab.id,
+    ),
+    ["summary", "files", "messages", "history", "production", "payments"],
+  );
+  assert.deepEqual(
+    commissionDetailTabs({
+      ...stage,
+      canAssign: true,
+      canReviewFinance: true,
+    }).map((tab) => tab.id),
+    [
+      "summary",
+      "files",
+      "messages",
+      "history",
+      "production",
+      "assignment",
+      "payments",
+    ],
+  );
+  assert.ok(
+    commissionDetailTabs({ ...stage, canWrite: true }).some(
+      (tab) => tab.id === "agreement",
+    ),
+    "agreement authoring is gated independently by commission.write",
+  );
+  assert.ok(
+    !commissionDetailTabs({
+      ...stage,
+      canAssign: true,
+      canReviewFinance: true,
+    }).some((tab) => tab.id === "agreement"),
+    "assignment and finance permissions do not reveal agreement authoring",
+  );
+  assert.deepEqual(
+    commissionDetailTabs(stage).map((tab) => tab.id),
+    ["summary", "files", "messages", "history", "production"],
   );
 });
 

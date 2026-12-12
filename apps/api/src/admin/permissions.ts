@@ -1,20 +1,17 @@
-export type AdminPermission =
-  | "product.write"
-  | "product.delete"
-  | "order.write"
-  | "member.write"
-  | "content.write";
-export type AdminRole = "owner" | "manager" | "editor" | "viewer";
+import {
+  ADMIN_ROLE_PERMISSIONS,
+  type AdminPermission,
+  type AdminRole,
+} from "@rad/types";
 
-export const adminPermissions: Record<AdminRole, readonly AdminPermission[]> = {
-  owner: ["product.write", "product.delete", "order.write", "member.write", "content.write"],
-  manager: ["product.write", "order.write", "member.write", "content.write"],
-  // Editors (studio makers) can progress commissions after feasibility review.
-  editor: ["product.write", "order.write", "content.write"],
-  viewer: [],
-};
+export type { AdminPermission, AdminRole };
+export const adminPermissions = ADMIN_ROLE_PERMISSIONS;
 
-export function canAdmin(role: string | undefined, permission: AdminPermission) {
-  if (!role || !(role in adminPermissions)) return false;
+export function canAdmin(
+  role: string | undefined,
+  permission: AdminPermission,
+) {
+  if (!role || !Object.prototype.hasOwnProperty.call(adminPermissions, role))
+    return false;
   return adminPermissions[role as AdminRole].includes(permission);
 }

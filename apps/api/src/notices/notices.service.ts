@@ -1,12 +1,13 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Optional } from "@nestjs/common";
 import { InjectRepository } from "@nestjs/typeorm";
 import { IsNull, Repository } from "typeorm";
 import { createHash } from "node:crypto";
 import { isArtistNotice, shouldSkipDuplicateNotice } from "@rad/types";
-import { Notice } from "../database/entities";
+import { Notice, User } from "../database/entities";
 import { IdentityService } from "../common/identity.service";
 import type { Actor } from "../common/identity";
 import type { StoredNoticeKind } from "./notice-kinds";
+import { canAdmin } from "../admin/permissions";
 
 @Injectable()
 export class NoticesService {
@@ -14,6 +15,9 @@ export class NoticesService {
     @InjectRepository(Notice)
     private readonly notices: Repository<Notice>,
     private readonly identity: IdentityService,
+    @Optional()
+    @InjectRepository(User)
+    private readonly users?: Repository<User>,
   ) {}
 
   async list(actor: Actor) {
@@ -92,6 +96,40 @@ export class NoticesService {
       }),
     );
     return this.snapshot(ownerKey);
+  }
+
+  /** Best-effort notification fan-out after a committed commission event. */
+  async createCommissionFinancialEvent(
+    commissionId: string,
+    customerKey: string,
+    assignedArtistId: string | null | undefined,
+    kind: Extract<StoredNoticeKind, `commission_${string}`>,
+    targets: { customer?: boolean; artist?: boolean; finance?: boolean } = {},
+  ) {
+    const recipients = new Set<string>();
+    if (targets.customer) recipients.add(customerKey);
+    if (targets.artist && assignedArtistId)
+      recipients.add(`user:${assignedArtistId}`);
+    if (targets.finance) {
+      const users = await this.users?.find({
+        where: { role: "admin", status: "active" },
+        select: { id: true, adminRole: true },
+      });
+      for (const user of users ?? []) {
+        const role = user.adminRole ?? undefined;
+        if (
+          canAdmin(role, "commission.finance.review") ||
+          canAdmin(role, "commission.finance.refund") ||
+          canAdmin(role, "commission.finance.reconcile")
+        )
+          recipients.add(`user:${user.id}`);
+      }
+    }
+    await Promise.all(
+      [...recipients].map((ownerKey) =>
+        this.createForOwner(ownerKey, kind, commissionId),
+      ),
+    );
   }
 
   /** Marks exactly one commission message's notice read, not the whole conversation (BUG-03). */

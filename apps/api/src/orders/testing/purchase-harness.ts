@@ -109,6 +109,7 @@ export interface PurchaseHarnessOverrides {
     password: string;
     port: number;
     persistent: boolean;
+    postgresFlags: string[];
     onLog: (message: string) => void;
     onError: (message: unknown) => void;
   }) => EmbeddedPostgresLike;
@@ -162,6 +163,9 @@ export async function startPurchaseHarness(
     password: "rad",
     port,
     persistent: false,
+    // The managed test environment forbids PostgreSQL's default Unix
+    // socket under /tmp. All harness clients use the allocated TCP port.
+    postgresFlags: ["-c", "unix_socket_directories="],
     onLog: (message) => logTail.push(message),
     onError: (message) => logTail.push(String(message)),
   });

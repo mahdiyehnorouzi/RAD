@@ -14,7 +14,30 @@ export function CommissionsPage() {
       }
       loadError={workspace.loadErrors.has("commissions")}
       onRetry={() => workspace.retryResource("commissions")}
-      canWrite={workspace.can("order.write")}
+      canWrite={workspace.can("commission.write")}
+      canAssign={workspace.can("commission.assign")}
+      canReviewFinance={workspace.can("commission.finance.review")}
+      canRefundFinance={workspace.can("commission.finance.refund")}
+      canReconcileFinance={workspace.can("commission.finance.reconcile")}
+      onNegotiation={async (id, command, operationId) => {
+        try {
+          await workspace.negotiateCommission(id, command, operationId);
+          announce("نسخه جدید سفارش ذخیره شد.");
+        } catch (error) {
+          announce((error as Error).message);
+          throw error;
+        }
+      }}
+      onLoadArtists={workspace.listCommissionArtists}
+      onAssignArtist={workspace.assignCommissionArtist}
+      onLoadPaymentEvidence={workspace.listCommissionPaymentEvidence}
+      onReviewPaymentEvidence={workspace.reviewCommissionPaymentEvidence}
+      onLoadFinancialSummary={workspace.getCommissionFinancialSummary}
+      onRequestRefund={workspace.requestCommissionRefund}
+      onReviewRefund={workspace.reviewCommissionRefund}
+      onLoadReconciliation={workspace.listCommissionReconciliation}
+      onResolveAttempt={workspace.resolveCommissionPaymentAttempt}
+      onLoadFinanceReceipts={workspace.listCommissionPaymentReceipts}
       onBeginReview={async (id) => {
         try {
           await workspace.beginCommissionReview(id);

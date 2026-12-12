@@ -19,6 +19,9 @@ import {
   addWorkshopCommissionMessage,
   COMMISSION_UPLOAD_IMAGES,
   createCommission,
+  executeCommissionCommand,
+  fetchCommission,
+  fetchWorkshopCommission,
   fetchMyCommissions,
   fetchWorkshopCommissions,
   saveCommission,
@@ -40,6 +43,7 @@ type MakingContextValue = Omit<MakingActions, "submitDesign"> & {
   submitDesign: (
     input: Parameters<MakingActions["submitDesign"]>[0],
   ) => Promise<MakingCommission>;
+  refreshCommission: (id: string) => Promise<void>;
 };
 
 const MakingContext = createContext<MakingContextValue | null>(null);
@@ -122,25 +126,88 @@ function MakingSession({
   const update = useCallback(
     (id: string, map: (current: MakingCommission) => MakingCommission) => {
       setCommissions((current) => {
-        const next = current.map((item) => (item.id === id ? map(item) : item));
-        const changed = next.find((item) => item.id === id);
-        if (changed && !isDemoCommission(id)) {
-          const save = maker ? saveWorkshopCommission : saveCommission;
-          const previous = saveQueues.current.get(id) ?? Promise.resolve();
-          const queued = previous
-            .catch(() => undefined)
-            .then(() => save(id, changed));
-          saveQueues.current.set(id, queued);
+        const existing = current.find((item) => item.id === id);
+        if (!existing) return current;
+        const changed = map(existing);
+        if (isDemoCommission(id)) {
+          return current.map((item) => (item.id === id ? changed : item));
         }
-        return next;
+
+        // Persisted commissions are server-authoritative. In particular,
+        // legacy local actions must never make an unverified payment or
+        // workflow transition look successful in the UI.
+        const save = maker ? saveWorkshopCommission : saveCommission;
+        const previous = saveQueues.current.get(id) ?? Promise.resolve();
+        const queued = previous
+          .catch(() => undefined)
+          .then(() => save(id, changed))
+          .then((saved) => {
+            setCommissions((items) =>
+              items.map((item) => (item.id === id ? saved : item)),
+            );
+          })
+          .catch((error) => {
+            logRecovered(`commission ${id} update`, error);
+            void loadRemote();
+          });
+        saveQueues.current.set(id, queued);
+        return current;
       });
     },
-    [maker],
+    [loadRemote, maker],
   );
 
   const actions = useMemo(
     () => createMakingActions(update, setCommissions),
     [update],
+  );
+
+  const decideArtistCommission = useCallback(
+    async (...args: Parameters<MakingActions["artistDecide"]>) => {
+      const [id, decision, payload] = args;
+      if (isDemoCommission(id)) {
+        actions.artistDecide(id, decision, payload);
+        return;
+      }
+      if (!maker) return;
+      const current = commissions.find((item) => item.id === id);
+      if (!current?.lifecycle) return;
+      try {
+        let revision = current.lifecycle.revision;
+        if (current.lifecycle.phase === "submitted") {
+          const started = await executeCommissionCommand(id, {
+            operationId: crypto.randomUUID(),
+            expectedRevision: revision,
+            command: { type: "start_review" },
+          });
+          revision = started.revision;
+        } else if (current.lifecycle.phase !== "review") {
+          return;
+        }
+        await executeCommissionCommand(id, {
+          operationId: crypto.randomUUID(),
+          expectedRevision: revision,
+          command: {
+            type: "decide",
+            decision,
+            reason: payload?.reason,
+            change: payload?.change,
+            alternative: payload?.alternative,
+          },
+        });
+        const fresh = await fetchWorkshopCommissions();
+        const saved = fresh.find((item) => item.id === id);
+        if (saved) {
+          setCommissions((items) =>
+            items.map((item) => (item.id === id ? saved : item)),
+          );
+        }
+      } catch (error) {
+        logRecovered(`commission ${id} decision`, error);
+        void loadRemote();
+      }
+    },
+    [actions, commissions, loadRemote, maker],
   );
 
   // Only confirmed messages enter the history. The composer owns the
@@ -161,6 +228,7 @@ function MakingSession({
             operationId: input.operationId,
           });
       setCommissions((current) => mergeCommissions(current, [saved]));
+      return saved;
     },
     [actions, maker],
   );
@@ -181,6 +249,22 @@ function MakingSession({
     [],
   );
 
+  const refreshCommission = useCallback(
+    async (id: string) => {
+      const saved = maker
+        ? await fetchWorkshopCommission(id)
+        : await fetchCommission(id);
+      // This call is an explicit refresh after a second write (attachment
+      // linking) that may share the same millisecond timestamp as the
+      // preceding message write. Replace the cached row unconditionally so
+      // the linked media is visible as soon as the server confirms it.
+      setCommissions((items) =>
+        items.map((item) => (item.id === id ? saved : item)),
+      );
+    },
+    [maker],
+  );
+
   const value = useMemo<MakingContextValue>(
     () => ({
       ready,
@@ -190,10 +274,23 @@ function MakingSession({
         commissions.find((item) => item.id === id) ??
         (!maker ? seedCommissions.find((item) => item.id === id) : undefined),
       ...actions,
+      artistDecide: (...args) => {
+        void decideArtistCommission(...args);
+      },
       addMessage: sendMessage,
       submitDesign,
+      refreshCommission,
     }),
-    [actions, commissions, maker, ready, sendMessage, submitDesign],
+    [
+      actions,
+      commissions,
+      decideArtistCommission,
+      maker,
+      ready,
+      refreshCommission,
+      sendMessage,
+      submitDesign,
+    ],
   );
 
   useEffect(() => {

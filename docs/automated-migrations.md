@@ -294,6 +294,18 @@ case fails closed, e.g. temporarily renaming the remote in
 exit non-zero with `rad-backup-offsite: rclone remote 'liara-rad' is not
 configured` on stderr, never silently succeed.
 
+## Commission lifecycle migration/release compatibility
+
+The API deployment deliberately applies pending migrations before switching the API release. For the commission lifecycle migration, the migration and new API use a database-enforced compatibility boundary:
+
+1. The TypeORM migration adds the nullable lifecycle column, receipt/audit tables, backfills existing rows conservatively, and installs `TR_Commission_legacy_payload_write_guard` in the same migration transaction. A concurrent old-API payload update either commits before the migration obtains its table lock and is included in classification, or waits until commit and is rejected because the row now has lifecycle state.
+2. The old API can continue reading and can insert a new legacy-shaped commission during the switch. The database trigger immediately assigns a blocked lifecycle, and legacy `payments[].status = "paid"` never becomes verified evidence. Any subsequent old-version payload write is rejected until the lifecycle-aware API takes over or the migration is safely reverted.
+3. Every new API commission payload mutation sets the transaction-local PostgreSQL setting `rad.commission_lifecycle_writer = v1`. The trigger allows that transaction to write the payload and lifecycle together. The setting is local to that transaction and cannot leak across pooled requests.
+4. If the new API fails health checks and the application release rolls back, keep the migration and trigger in place. The old API can still read migrated commissions, while attempted payload writes fail closed rather than desynchronizing normalized state. Retry by deploying the lifecycle-aware API; do not remove the trigger as a manual workaround.
+5. `migration:revert` is a pre-activation rollback only. Its `down` refuses when lifecycle command receipts or financial evidence exist. With no such records, it removes the trigger and new schema while preserving every original JSON payload, after which the old API can write again. If audit/evidence exists, preserve the forward schema and use the established backup/PITR recovery procedure with post-backup writes reconciled; never restore an old snapshot over newer verified financial evidence.
+
+The PostgreSQL integration tests exercise the concurrent migration boundary, old-version read/write behavior, lifecycle-aware transaction writes, lifecycle-null commissions created during the switch, conservative payment classification, successful pre-activation rollback, and rollback refusal after audit/evidence has been written. This gate does not pause customer traffic globally, but legacy mutations to already-normalized commission records are explicitly quiesced by PostgreSQL.
+
 ## What is *not* automated (and why)
 
 - **Encryption at rest and long-term retention policy for the offsite

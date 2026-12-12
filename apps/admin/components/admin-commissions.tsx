@@ -1,6 +1,14 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import { api } from "../lib/api";
 import {
   Boxes,
   Calendar,
@@ -20,13 +28,19 @@ import {
   X,
 } from "lucide-react";
 import { AdminMessageComposer, AdminSearchField, Button } from "@rad/ui";
+import { CommissionProductionPanel } from "./commission-production-panel";
 import {
   commissionStageLabels,
   commissionStageOrder,
   resolveCommissionSelection,
   stageCountLabel,
   type AdminCommission,
+  type AdminCommissionArtist,
   type AdminCommissionMessage,
+  type AdminCommissionPaymentEvidence,
+  type AdminCommissionFinancialSummary,
+  type AdminCommissionReceiptFilters,
+  type AdminCommissionReconciliation,
   type AdminCommissionStage,
 } from "../lib/admin-data";
 import { useOptionalAdminChrome } from "./admin-shell";
@@ -47,8 +61,11 @@ import {
   type CommissionHashFocus,
 } from "../lib/commission-notice-link";
 import { StageMeter } from "@rad/ui";
+import { uploadCommissionConversationFile } from "../lib/commission-attachments";
+import type { CommissionNegotiationCommand } from "@rad/types";
 import {
   ConfirmDialog,
+  DialogShell,
   useBodyScrollLock,
   useIsMobileViewport,
 } from "./admin-dialog";
@@ -73,6 +90,12 @@ const date = (value: number) =>
   }).format(value);
 const shortDate = (value: number) =>
   new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium" }).format(value);
+const paymentDate = (value: number | string) =>
+  new Intl.DateTimeFormat("fa-IR", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(typeof value === "number" ? value : new Date(value));
+const toman = new Intl.NumberFormat("fa-IR");
 
 // The commission entity stores almost everything inside a jsonb `payload`
 // blob (see apps/api/src/commissions/commission.types.ts — `MakingBrief` /
@@ -100,6 +123,23 @@ interface CommissionPayloadShape {
   deadlineAt?: number;
   estimatedCompletion?: number;
   audit?: CommissionAuditEntry[];
+  specifications?: Array<{
+    revision: number;
+    fields: Record<string, unknown>;
+    status: string;
+    submittedAt: number;
+  }>;
+  quotes?: Array<{
+    revision: number;
+    specificationRevision: number;
+    artworkAmount: number;
+    depositAmount: number;
+    totalAmount: number;
+    currency: string;
+    status: string;
+    deliveryWindow: string;
+    validUntil: number;
+  }>;
 }
 function readPayload(payload: unknown): CommissionPayloadShape {
   if (payload && typeof payload === "object")
@@ -126,15 +166,34 @@ export function AdminCommissions({
   loadError,
   onRetry,
   canWrite,
+  canAssign,
+  canReviewFinance,
+  canRefundFinance,
+  canReconcileFinance,
   onDecide,
   onMessage,
   onBeginReview,
+  onLoadArtists,
+  onAssignArtist,
+  onLoadPaymentEvidence,
+  onReviewPaymentEvidence,
+  onLoadFinancialSummary,
+  onRequestRefund,
+  onReviewRefund,
+  onLoadReconciliation,
+  onResolveAttempt,
+  onLoadFinanceReceipts,
+  onNegotiation,
 }: {
   commissions: AdminCommission[];
   loading: boolean;
   loadError: boolean;
   onRetry: () => void;
   canWrite: boolean;
+  canAssign: boolean;
+  canReviewFinance: boolean;
+  canRefundFinance: boolean;
+  canReconcileFinance: boolean;
   onDecide: (input: {
     id: string;
     decision: "approve" | "request_change" | "offer_alternative" | "decline";
@@ -152,8 +211,57 @@ export function AdminCommissions({
     body: { fa: string; en: string },
     internal?: boolean,
     operationId?: string,
+    attachmentIds?: string[],
   ) => Promise<unknown>;
   onBeginReview: (id: string) => Promise<unknown>;
+  onLoadArtists: (commissionId?: string) => Promise<AdminCommissionArtist[]>;
+  onAssignArtist: (
+    id: string,
+    artistId: string | null,
+    reason: string,
+  ) => Promise<unknown>;
+  onLoadPaymentEvidence: (
+    id: string,
+  ) => Promise<AdminCommissionPaymentEvidence[]>;
+  onReviewPaymentEvidence: (input: {
+    id: string;
+    evidenceId: string;
+    decision: "approve" | "reject";
+    reason?: { fa: string; en: string };
+  }) => Promise<unknown>;
+  onLoadFinancialSummary: (
+    id: string,
+  ) => Promise<AdminCommissionFinancialSummary>;
+  onRequestRefund: (input: {
+    id: string;
+    paymentEventId: string;
+    amountToman: number;
+    reason: string;
+  }) => Promise<unknown>;
+  onReviewRefund: (input: {
+    id: string;
+    refundId: string;
+    decision: "complete" | "reject";
+    providerReference?: string;
+    completionEvidence?: string;
+    reason?: string;
+  }) => Promise<unknown>;
+  onLoadReconciliation: () => Promise<AdminCommissionReconciliation>;
+  onResolveAttempt: (input: {
+    attemptId: string;
+    expectedRevision: number;
+    decision: "confirm_payment" | "confirm_not_paid";
+    providerReference?: string;
+    reason: string;
+  }) => Promise<unknown>;
+  onLoadFinanceReceipts: (
+    filters: AdminCommissionReceiptFilters,
+  ) => Promise<AdminCommissionPaymentEvidence[]>;
+  onNegotiation: (
+    id: string,
+    command: CommissionNegotiationCommand,
+    operationId: string,
+  ) => Promise<unknown>;
 }) {
   // Opening Custom Orders always shows the list first; a selection only
   // comes from the admin tapping a card, or from a hash deep-link/refresh
@@ -169,9 +277,31 @@ export function AdminCommissions({
     readCommissionFocus(),
   );
   const [query, setQuery] = useState("");
+  const [queueBucket, setQueueBucket] = useState("all");
+  const [queueIds, setQueueIds] = useState<string[] | null>(null);
   const [stageFilter, setStageFilter] = useState<AdminCommissionStage | "all">(
     "all",
   );
+  useEffect(() => {
+    if (queueBucket === "all") {
+      setQueueIds(null);
+      return;
+    }
+    let cancelled = false;
+    void api<{ items: Array<{ id: string }> }>(
+      `/commissions/production/queue?bucket=${encodeURIComponent(queueBucket)}`,
+    )
+      .then((result) => {
+        if (!cancelled) setQueueIds(result.items.map((item) => item.id));
+      })
+      .catch(() => {
+        if (!cancelled) setQueueIds([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [queueBucket]);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobileViewport(1100);
 
@@ -218,8 +348,9 @@ export function AdminCommissions({
           `${item.customerName} ${item.concept} ${item.id}`.includes(
             query.trim(),
           ),
-        ),
-    [commissions, query, stageFilter],
+        )
+        .filter((item) => !queueIds || queueIds.includes(item.id)),
+    [commissions, query, stageFilter, queueIds],
   );
 
   const selectCommission = (id: string) => {
@@ -277,7 +408,41 @@ export function AdminCommissions({
           </p>
         </div>
       </div>
+      {canReconcileFinance ? (
+        <CommissionReconciliationQueue
+          onLoad={onLoadReconciliation}
+          onResolve={onResolveAttempt}
+        />
+      ) : null}
+      {canReviewFinance ? (
+        <CommissionReceiptQueue onLoad={onLoadFinanceReceipts} />
+      ) : null}
       <div className="toolbar">
+        <label>
+          صف عملیاتی
+          <select
+            value={queueBucket}
+            aria-label="صف عملیاتی سفارش اختصاصی"
+            onChange={(event) => setQueueBucket(event.target.value)}
+          >
+            <option value="all">همه</option>
+            <option value="awaiting_production_start">منتظر شروع تولید</option>
+            <option value="in_production">در حال ساخت</option>
+            <option value="awaiting_customer_decision">
+              منتظر تصمیم مشتری
+            </option>
+            <option value="delayed">تأخیر</option>
+            <option value="paused">متوقف</option>
+            <option value="requires_manager">نیاز به رسیدگی</option>
+            <option value="ready_for_reveal">آماده رونمایی</option>
+            <option value="awaiting_settlement">منتظر تسویه</option>
+            <option value="ready_for_packaging">آماده بسته‌بندی</option>
+            <option value="ready_for_dispatch">آماده ارسال</option>
+            <option value="dispatched">ارسال‌شده</option>
+            <option value="delivery_issue">مشکل تحویل</option>
+            <option value="completed">تکمیل‌شده</option>
+          </select>
+        </label>
         <AdminSearchField
           ref={inputRef}
           icon={<Search />}
@@ -346,6 +511,13 @@ export function AdminCommissions({
                     </header>
                     <strong>{item.customerName}</strong>
                     <span className="commission-card-id">{item.id}</span>
+                    <span
+                      className={`commission-assignment-status${item.lifecycle?.assignedArtistId ? " assigned" : " unassigned"}`}
+                    >
+                      {item.lifecycle?.assignedArtistId
+                        ? `هنرمند: ${item.artistName || "تخصیص‌یافته"}`
+                        : "در صف تخصیص هنرمند"}
+                    </span>
                     <p>{briefExcerpt(item.concept, 96)}</p>
                     {payload.brief?.budget && (
                       <span className="commission-card-budget">
@@ -379,10 +551,22 @@ export function AdminCommissions({
               commission={selected}
               mobile={isMobile}
               canWrite={canWrite}
+              canAssign={canAssign}
+              canReviewFinance={canReviewFinance}
+              canRefundFinance={canRefundFinance}
+              canReconcileFinance={canReconcileFinance}
               noticeFocus={focus?.id === selected.id ? focus : null}
               onDecide={onDecide}
               onMessage={onMessage}
               onClose={closeDetail}
+              onLoadArtists={onLoadArtists}
+              onAssignArtist={onAssignArtist}
+              onLoadPaymentEvidence={onLoadPaymentEvidence}
+              onReviewPaymentEvidence={onReviewPaymentEvidence}
+              onLoadFinancialSummary={onLoadFinancialSummary}
+              onRequestRefund={onRequestRefund}
+              onReviewRefund={onReviewRefund}
+              onNegotiation={onNegotiation}
             />
           ) : !isMobile ? (
             // On mobile the list is the whole screen when nothing is
@@ -417,22 +601,346 @@ function asCopy(value: string) {
   return { fa: value, en: value };
 }
 
+function CommissionReceiptQueue({
+  onLoad,
+}: {
+  onLoad: (
+    filters: AdminCommissionReceiptFilters,
+  ) => Promise<AdminCommissionPaymentEvidence[]>;
+}) {
+  const [status, setStatus] = useState<
+    "all" | AdminCommissionReceiptFilters["status"]
+  >("pending_review");
+  const [kind, setKind] = useState<
+    "all" | AdminCommissionReceiptFilters["kind"]
+  >("all");
+  const [commissionId, setCommissionId] = useState("");
+  const [rows, setRows] = useState<AdminCommissionPaymentEvidence[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setRows(
+        await onLoad({
+          status: status === "all" ? undefined : status,
+          kind: kind === "all" ? undefined : kind,
+          commissionId: commissionId.trim() || undefined,
+        }),
+      );
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "بارگذاری صف رسیدها ناموفق بود.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [commissionId, kind, onLoad, status]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  return (
+    <section className="commission-operations" aria-label="صف رسیدهای پرداخت">
+      <h3>صف رسیدهای پرداخت</h3>
+      <div className="commission-filters">
+        <label>
+          وضعیت
+          <select
+            aria-label="فیلتر وضعیت رسید"
+            value={status}
+            onChange={(event) => setStatus(event.target.value as typeof status)}
+          >
+            <option value="pending_review">در انتظار بررسی</option>
+            <option value="verified">تأییدشده</option>
+            <option value="rejected">ردشده</option>
+            <option value="all">همه وضعیت‌ها</option>
+          </select>
+        </label>
+        <label>
+          هدف پرداخت
+          <select
+            aria-label="فیلتر هدف پرداخت"
+            value={kind}
+            onChange={(event) => setKind(event.target.value as typeof kind)}
+          >
+            <option value="all">همه</option>
+            <option value="deposit">بیعانه</option>
+            <option value="balance">تسویه</option>
+          </select>
+        </label>
+        <label>
+          شناسه سفارش
+          <input
+            aria-label="فیلتر شناسه سفارش رسید"
+            value={commissionId}
+            onChange={(event) => setCommissionId(event.target.value)}
+          />
+        </label>
+      </div>
+      {loading ? <p role="status">در حال بارگذاری رسیدها…</p> : null}
+      {error ? (
+        <p role="alert" className="admin-inline-error">
+          {error}{" "}
+          <Button variant="ghost" onClick={() => void refresh()}>
+            تلاش دوباره
+          </Button>
+        </p>
+      ) : null}
+      {!loading && !error && rows.length === 0 ? (
+        <p>رسیدی با این فیلترها پیدا نشد.</p>
+      ) : null}
+      {rows.map((row) => (
+        <article className="commission-receipt-card" key={row.id}>
+          <strong>{row.commissionId}</strong>
+          <p>
+            {row.kind === "deposit" ? "بیعانه" : "تسویه"} · {row.status} ·{" "}
+            {toman.format(row.amountToman)} تومان
+          </p>
+          {row.bankReference ? <p>شناسه پیگیری: {row.bankReference}</p> : null}
+          <p>تاریخ ثبت: {paymentDate(row.submittedAt)}</p>
+          {row.receiptPath ? (
+            <a href={row.receiptPath} target="_blank" rel="noreferrer">
+              مشاهده رسید خصوصی
+            </a>
+          ) : null}
+          <a href={`${HASH_PREFIX}${encodeURIComponent(row.commissionId)}`}>
+            بازکردن و بررسی سفارش
+          </a>
+        </article>
+      ))}
+    </section>
+  );
+}
+
+function CommissionReconciliationQueue({
+  onLoad,
+  onResolve,
+}: {
+  onLoad: () => Promise<AdminCommissionReconciliation>;
+  onResolve: Parameters<typeof AdminCommissions>[0]["onResolveAttempt"];
+}) {
+  const [queue, setQueue] = useState<AdminCommissionReconciliation | null>(
+    null,
+  );
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [reasonById, setReasonById] = useState<Record<string, string>>({});
+  const [referenceById, setReferenceById] = useState<Record<string, string>>(
+    {},
+  );
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setQueue(await onLoad());
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "صف تطبیق مالی بارگذاری نشد.",
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [onLoad]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+  async function resolve(
+    attemptId: string,
+    decision: "confirm_payment" | "confirm_not_paid",
+  ) {
+    if (savingId) return;
+    const reason = reasonById[attemptId]?.trim() ?? "";
+    const providerReference = referenceById[attemptId]?.trim() ?? "";
+    if (reason.length < 8) {
+      setError("برای ثبت نتیجه تطبیق، توضیح حداقل ۸ نویسه‌ای لازم است.");
+      return;
+    }
+    if (decision === "confirm_payment" && !providerReference) {
+      setError("برای تأیید تراکنش، شناسه مرجع درگاه را وارد کنید.");
+      return;
+    }
+    const question =
+      decision === "confirm_payment"
+        ? "آیا این تراکنش را پس از تطبیق با سوابق درگاه تأیید می‌کنید؟"
+        : "آیا پس از بررسی سوابق درگاه، عدم دریافت وجه را تأیید می‌کنید؟";
+    if (!window.confirm(question)) return;
+    setSavingId(attemptId);
+    setError("");
+    try {
+      await onResolve({
+        attemptId,
+        expectedRevision:
+          queue?.attempts.find((item) => item.id === attemptId)
+            ?.expectedRevision ?? -1,
+        decision,
+        providerReference: providerReference || undefined,
+        reason,
+      });
+      setReasonById((items) => ({ ...items, [attemptId]: "" }));
+      setReferenceById((items) => ({ ...items, [attemptId]: "" }));
+      await refresh();
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "ثبت نتیجه تطبیق مالی ناموفق بود.",
+      );
+    } finally {
+      setSavingId(null);
+    }
+  }
+  return (
+    <section className="commission-operations" aria-label="صف تطبیق مالی">
+      <h3>صف تطبیق مالی</h3>
+      {loading ? <p role="status">در حال بارگذاری…</p> : null}
+      {error ? (
+        <p role="alert" className="admin-inline-error">
+          {error}{" "}
+          <Button variant="ghost" onClick={() => void refresh()}>
+            تلاش دوباره
+          </Button>
+        </p>
+      ) : null}
+      {!loading &&
+      queue &&
+      queue.attempts.length === 0 &&
+      queue.legacy.length === 0 ? (
+        <p>مورد نیازمند تطبیق ثبت نشده است.</p>
+      ) : null}
+      {queue?.attempts.map((item) => (
+        <article className="commission-receipt-card" key={item.id}>
+          <strong>{item.commissionId}</strong>
+          <p>
+            {item.kind} · {item.status} · {toman.format(item.amountToman)} تومان
+          </p>
+          <p>
+            {item.failureCode ?? "نیازمند بررسی نتیجه درگاه"}
+            {item.providerReference ? ` · ${item.providerReference}` : ""}
+          </p>
+          <a href={`${HASH_PREFIX}${encodeURIComponent(item.commissionId)}`}>
+            بازکردن سفارش
+          </a>
+          {item.method === "zarinpal" &&
+          [
+            "awaiting_gateway",
+            "verification_pending",
+            "requires_reconciliation",
+          ].includes(item.status) ? (
+            <div className="commission-receipt-actions">
+              <p>
+                نتیجه را فقط پس از تطبیق با سوابق پذیرنده درگاه ثبت کنید. تأیید،
+                مبلغ را وارد دفتر مالی می‌کند.
+              </p>
+              <label>
+                شناسه مرجع درگاه
+                <input
+                  value={referenceById[item.id] ?? ""}
+                  onChange={(event) =>
+                    setReferenceById((items) => ({
+                      ...items,
+                      [item.id]: event.target.value,
+                    }))
+                  }
+                  disabled={savingId === item.id}
+                />
+              </label>
+              <label>
+                توضیح تطبیق
+                <input
+                  value={reasonById[item.id] ?? ""}
+                  onChange={(event) =>
+                    setReasonById((items) => ({
+                      ...items,
+                      [item.id]: event.target.value,
+                    }))
+                  }
+                  disabled={savingId === item.id}
+                />
+              </label>
+              <Button
+                loading={savingId === item.id}
+                disabled={Boolean(savingId)}
+                onClick={() => void resolve(item.id, "confirm_payment")}
+              >
+                تأیید تراکنش دریافت‌شده
+              </Button>
+              <Button
+                variant="danger"
+                loading={savingId === item.id}
+                disabled={Boolean(savingId)}
+                onClick={() => void resolve(item.id, "confirm_not_paid")}
+              >
+                ثبت عدم دریافت وجه
+              </Button>
+            </div>
+          ) : null}
+        </article>
+      ))}
+      {queue?.legacy.map((item) => (
+        <article className="commission-receipt-card" key={item.commissionId}>
+          <strong>{item.commissionId}</strong>
+          <p>پرچم پرداخت قدیمی؛ سابقه آن نیازمند تطبیق مالی است.</p>
+          <a href={`${HASH_PREFIX}${encodeURIComponent(item.commissionId)}`}>
+            بازکردن سفارش
+          </a>
+        </article>
+      ))}
+    </section>
+  );
+}
+
 function CommissionDetail({
   commission,
   mobile,
   canWrite,
+  canAssign,
+  canReviewFinance,
+  canRefundFinance,
+  canReconcileFinance,
   noticeFocus,
   onDecide,
   onMessage,
   onClose,
+  onLoadArtists,
+  onAssignArtist,
+  onLoadPaymentEvidence,
+  onReviewPaymentEvidence,
+  onLoadFinancialSummary,
+  onRequestRefund,
+  onReviewRefund,
+  onNegotiation,
 }: {
   commission: AdminCommission;
   mobile: boolean;
   canWrite: boolean;
+  canAssign: boolean;
+  canReviewFinance: boolean;
+  canRefundFinance: boolean;
+  canReconcileFinance: boolean;
   noticeFocus: CommissionHashFocus | null;
   onDecide: Parameters<typeof AdminCommissions>[0]["onDecide"];
   onMessage: Parameters<typeof AdminCommissions>[0]["onMessage"];
   onClose: () => void;
+  onLoadArtists: Parameters<typeof AdminCommissions>[0]["onLoadArtists"];
+  onAssignArtist: Parameters<typeof AdminCommissions>[0]["onAssignArtist"];
+  onLoadPaymentEvidence: Parameters<
+    typeof AdminCommissions
+  >[0]["onLoadPaymentEvidence"];
+  onReviewPaymentEvidence: Parameters<
+    typeof AdminCommissions
+  >[0]["onReviewPaymentEvidence"];
+  onLoadFinancialSummary: Parameters<
+    typeof AdminCommissions
+  >[0]["onLoadFinancialSummary"];
+  onRequestRefund: Parameters<typeof AdminCommissions>[0]["onRequestRefund"];
+  onReviewRefund: Parameters<typeof AdminCommissions>[0]["onReviewRefund"];
+  onNegotiation: Parameters<typeof AdminCommissions>[0]["onNegotiation"];
 }) {
   const open =
     commission.stage === "design_submitted" ||
@@ -492,7 +1000,14 @@ function CommissionDetail({
       : [];
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
 
-  const tabs = commissionDetailTabs(commission);
+  const tabs = commissionDetailTabs({
+    ...commission,
+    canAssign,
+    canReviewFinance,
+    canRefundFinance,
+    canReconcileFinance,
+    canWrite,
+  });
 
   return (
     <div className="commission-detail">
@@ -609,6 +1124,45 @@ function CommissionDetail({
         </div>
       )}
 
+      {tab === "assignment" && canAssign ? (
+        <CommissionAssignment
+          commission={commission}
+          onLoadArtists={onLoadArtists}
+          onAssignArtist={onAssignArtist}
+        />
+      ) : null}
+
+      {tab === "payments" &&
+      (canReviewFinance || canRefundFinance || canReconcileFinance) ? (
+        <CommissionPaymentReview
+          commission={commission}
+          onLoad={onLoadPaymentEvidence}
+          onReview={onReviewPaymentEvidence}
+          canRefund={canRefundFinance}
+          onLoadFinancialSummary={onLoadFinancialSummary}
+          onRequestRefund={onRequestRefund}
+          onReviewRefund={onReviewRefund}
+          canReview={canReviewFinance}
+        />
+      ) : null}
+
+      {tab === "production" ? (
+        <CommissionProductionPanel
+          commissionId={commission.id}
+          canWrite={canWrite}
+        />
+      ) : null}
+
+      {tab === "agreement" && canWrite ? (
+        <CommissionAgreementPanel
+          commission={commission}
+          payload={payload}
+          onSubmit={(command, operationId) =>
+            onNegotiation(commission.id, command, operationId)
+          }
+        />
+      ) : null}
+
       {tab === "files" &&
         (images.length ? (
           <div className="commission-files">
@@ -677,6 +1231,1041 @@ function CommissionDetail({
         </p>
       )}
     </div>
+  );
+}
+
+function CommissionAgreementPanel({
+  commission,
+  payload,
+  onSubmit,
+}: {
+  commission: AdminCommission;
+  payload: CommissionPayloadShape;
+  onSubmit: (
+    command: CommissionNegotiationCommand,
+    operationId: string,
+  ) => Promise<unknown>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const latestSpecification = payload.specifications?.at(-1);
+  const latestQuote = payload.quotes?.at(-1);
+  const submit = async (
+    event: FormEvent<HTMLFormElement>,
+    kind: "specification" | "quote",
+  ) => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setError("");
+    setSuccess("");
+    const form = new FormData(event.currentTarget);
+    try {
+      let command: CommissionNegotiationCommand;
+      if (kind === "specification") {
+        let fields: Record<string, unknown>;
+        try {
+          fields = JSON.parse(String(form.get("fields") ?? "{}")) as Record<
+            string,
+            unknown
+          >;
+        } catch {
+          throw new Error("مشخصات باید JSON معتبر باشد.");
+        }
+        command = { type: "submit_specification", fields };
+      } else {
+        const validUntil = Date.parse(String(form.get("validUntil") ?? ""));
+        command = {
+          type: "submit_quote",
+          specificationRevision: Number(form.get("specificationRevision")),
+          artworkAmount: Number(form.get("artworkAmount")),
+          depositAmount: Number(form.get("depositAmount")),
+          shippingAmount:
+            String(form.get("shippingAmount") ?? "").trim() === ""
+              ? null
+              : Number(form.get("shippingAmount")),
+          shippingTerms: String(form.get("shippingTerms") ?? "").trim() || null,
+          productionDays: Number(form.get("productionDays")),
+          deliveryWindow: String(form.get("deliveryWindow") ?? ""),
+          validUntil,
+          explanation:
+            String(form.get("explanation") ?? "").trim() || undefined,
+        };
+      }
+      await onSubmit(command, crypto.randomUUID());
+      setSuccess("نسخه جدید با موفقیت ثبت شد.");
+    } catch (reason) {
+      setError(
+        (reason as Error).message || "ثبت نسخه ناموفق بود. دوباره تلاش کنید.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+  const canSubmitSpec = commission.lifecycle?.phase === "review";
+  const canSubmitQuote =
+    ["review", "quote"].includes(commission.lifecycle?.phase ?? "") &&
+    Boolean(commission.lifecycle?.acceptedSpecificationRevision);
+  return (
+    <section
+      className="commission-agreement"
+      aria-labelledby="commission-agreement-title"
+    >
+      <h3 id="commission-agreement-title">نسخه مشخصات و پیشنهاد مالی</h3>
+      <p>
+        نسخه‌ها پس از ارسال تغییر نمی‌کنند؛ اصلاحات را در نسخه‌ی تازه ثبت کنید.
+      </p>
+      {latestSpecification ? (
+        <article className="commission-agreement-card">
+          <h4>
+            مشخصات نسخه {latestSpecification.revision} ·{" "}
+            {latestSpecification.status}
+          </h4>
+          <pre dir="auto">
+            {JSON.stringify(latestSpecification.fields, null, 2)}
+          </pre>
+        </article>
+      ) : (
+        <p className="commission-empty-detail inline">
+          هنوز مشخصاتی ارسال نشده است.
+        </p>
+      )}
+      {payload.specifications?.slice(0, -1).map((item) => (
+        <p key={`spec-${item.revision}`}>
+          مشخصات نسخه {item.revision} · {item.status}
+        </p>
+      ))}
+      {canSubmitSpec ? (
+        <form
+          className="commission-agreement-form"
+          onSubmit={(event) => void submit(event, "specification")}
+        >
+          <label htmlFor="agreement-fields">مشخصات ساخت (JSON)</label>
+          <textarea
+            id="agreement-fields"
+            name="fields"
+            defaultValue={JSON.stringify(
+              {
+                category: "",
+                concept: commission.concept,
+                dimensions: "",
+                material: commission.material,
+                colors: [],
+                finish: "",
+                intendedUse: commission.intendedUse,
+                quantity: 1,
+                specialRequirements: "",
+                limitations: "",
+              },
+              null,
+              2,
+            )}
+            required
+          />
+          <Button type="submit" disabled={busy}>
+            {busy ? "در حال ثبت…" : "ارسال مشخصات برای مشتری"}
+          </Button>
+        </form>
+      ) : null}
+      {latestQuote ? (
+        <article className="commission-agreement-card">
+          <h4>
+            پیشنهاد نسخه {latestQuote.revision} · {latestQuote.status}
+          </h4>
+          <p>
+            مبلغ کل: {toman.format(latestQuote.totalAmount)} ریال · بیعانه:{" "}
+            {toman.format(latestQuote.depositAmount)} ریال
+          </p>
+          <p>
+            تحویل: {latestQuote.deliveryWindow} · اعتبار:{" "}
+            {shortDate(latestQuote.validUntil)}
+          </p>
+        </article>
+      ) : (
+        <p className="commission-empty-detail inline">
+          هنوز پیشنهاد مالی ثبت نشده است.
+        </p>
+      )}
+      {payload.quotes?.slice(0, -1).map((item) => (
+        <p key={`quote-${item.revision}`}>
+          پیشنهاد نسخه {item.revision} · {item.status}
+        </p>
+      ))}
+      {canSubmitQuote ? (
+        <form
+          className="commission-agreement-form"
+          onSubmit={(event) => void submit(event, "quote")}
+        >
+          <input
+            type="hidden"
+            name="specificationRevision"
+            value={commission.lifecycle?.acceptedSpecificationRevision ?? 0}
+          />
+          <label htmlFor="quote-artwork">قیمت اثر (ریال)</label>
+          <input
+            id="quote-artwork"
+            name="artworkAmount"
+            type="number"
+            min="1"
+            step="1"
+            required
+          />
+          <label htmlFor="quote-deposit">بیعانه (ریال)</label>
+          <input
+            id="quote-deposit"
+            name="depositAmount"
+            type="number"
+            min="1"
+            step="1"
+            required
+          />
+          <label htmlFor="quote-shipping">
+            هزینه ارسال (ریال؛ خالی برای شرایط توافق‌شده)
+          </label>
+          <input
+            id="quote-shipping"
+            name="shippingAmount"
+            type="number"
+            min="0"
+            step="1"
+          />
+          <label htmlFor="quote-shipping-terms">شرایط ارسال</label>
+          <input id="quote-shipping-terms" name="shippingTerms" />
+          <label htmlFor="quote-days">مدت ساخت (روز)</label>
+          <input
+            id="quote-days"
+            name="productionDays"
+            type="number"
+            min="1"
+            step="1"
+            required
+          />
+          <label htmlFor="quote-window">بازه تحویل</label>
+          <input id="quote-window" name="deliveryWindow" required />
+          <label htmlFor="quote-expiry">اعتبار تا</label>
+          <input
+            id="quote-expiry"
+            name="validUntil"
+            type="datetime-local"
+            required
+          />
+          <label htmlFor="quote-explanation">توضیحات و شرایط</label>
+          <textarea id="quote-explanation" name="explanation" />
+          <Button type="submit" disabled={busy}>
+            {busy ? "در حال ثبت…" : "ارسال پیشنهاد"}
+          </Button>
+        </form>
+      ) : null}
+      {error ? (
+        <p role="alert" className="commission-error">
+          {error}
+        </p>
+      ) : null}
+      {success ? <p role="status">{success}</p> : null}
+    </section>
+  );
+}
+
+function CommissionAssignment({
+  commission,
+  onLoadArtists,
+  onAssignArtist,
+}: {
+  commission: AdminCommission;
+  onLoadArtists: (commissionId?: string) => Promise<AdminCommissionArtist[]>;
+  onAssignArtist: (
+    id: string,
+    artistId: string | null,
+    reason: string,
+  ) => Promise<unknown>;
+}) {
+  const [artists, setArtists] = useState<AdminCommissionArtist[]>([]);
+  const [selectedArtistId, setSelectedArtistId] = useState(
+    commission.lifecycle?.assignedArtistId ?? "",
+  );
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [reason, setReason] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void onLoadArtists(commission.id)
+      .then((result) => {
+        if (active) setArtists(result);
+      })
+      .catch((caught) => {
+        if (active)
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "دریافت فهرست هنرمندان ناموفق بود.",
+          );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [onLoadArtists, commission.id]);
+
+  const assignedId = commission.lifecycle?.assignedArtistId ?? null;
+  const assignedName = artists.find((artist) => artist.id === assignedId)?.name;
+  const currentArtistName =
+    (commission.payload as { artistName?: string } | null)?.artistName ||
+    assignedName;
+
+  async function assign() {
+    if (saving || selectedArtistId === (assignedId ?? "") || !reason.trim())
+      return;
+    setSaving(true);
+    setError("");
+    setSuccess("");
+    try {
+      await onAssignArtist(commission.id, selectedArtistId || null, reason);
+      setSuccess("مسئول سفارش با موفقیت به‌روز شد.");
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "تخصیص هنرمند ناموفق بود.",
+      );
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="commission-operations" aria-label="تخصیص هنرمند">
+      <h4>مسئول سفارش</h4>
+      <p>
+        هنرمند فعلی:{" "}
+        <strong>
+          {assignedId
+            ? currentArtistName || "هنرمند تخصیص‌یافته"
+            : "تعیین‌نشده"}
+        </strong>
+      </p>
+      {commission.lifecycle?.blocked ? (
+        <p className="commission-note">
+          این سفارش برای تطبیق داده‌های قدیمی در حالت بررسی باقی می‌ماند؛ تخصیص،
+          موارد نیازمند تطبیق را حذف نمی‌کند.
+        </p>
+      ) : null}
+      {loading ? <p role="status">در حال دریافت فهرست هنرمندان…</p> : null}
+      {!loading && artists.length === 0 && !error ? (
+        <p className="commission-empty-detail inline">
+          هنرمند فعالی برای تخصیص وجود ندارد.
+        </p>
+      ) : null}
+      {!loading && artists.length ? (
+        <div className="commission-operation-form">
+          <label htmlFor="commission-artist">انتخاب هنرمند</label>
+          <select
+            id="commission-artist"
+            value={selectedArtistId}
+            onChange={(event) => setSelectedArtistId(event.target.value)}
+            disabled={saving}
+          >
+            <option value="">بدون هنرمند</option>
+            {artists.map((artist) => (
+              <option
+                key={artist.id}
+                value={artist.id}
+                disabled={!artist.eligible && artist.id !== assignedId}
+              >
+                {artist.name} — {artist.remainingCapacity ?? 0}/
+                {artist.capacity ?? 0} ظرفیت آزاد
+                {artist.ineligibleReasons?.length
+                  ? ` — ${artist.ineligibleReasons.join("، ")}`
+                  : ""}
+              </option>
+            ))}
+          </select>
+          {artists.some((artist) => !artist.eligible) ? (
+            <ul
+              className="commission-assignment-reasons"
+              aria-label="دلیل در دسترس نبودن هنرمندان"
+            >
+              {artists
+                .filter((artist) => !artist.eligible)
+                .map((artist) => (
+                  <li key={artist.id}>
+                    {artist.name}:{" "}
+                    {artist.ineligibleReasons?.join("، ") ||
+                      "هنرمند واجد شرایط نیست."}
+                  </li>
+                ))}
+            </ul>
+          ) : null}
+          <label htmlFor="commission-assignment-reason">
+            دلیل تخصیص یا واگذاری مجدد
+          </label>
+          <input
+            id="commission-assignment-reason"
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            maxLength={500}
+            required
+          />
+          <Button
+            onClick={() => void assign()}
+            loading={saving}
+            disabled={
+              saving ||
+              selectedArtistId === (assignedId ?? "") ||
+              !reason.trim()
+            }
+          >
+            {assignedId ? "به‌روزرسانی مسئول" : "تخصیص هنرمند"}
+          </Button>
+        </div>
+      ) : null}
+      {error ? (
+        <p className="admin-inline-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      {success ? (
+        <p className="commission-operation-success" role="status">
+          {success}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function CommissionPaymentReview({
+  commission,
+  onLoad,
+  onReview,
+  canReview,
+  canRefund,
+  onLoadFinancialSummary,
+  onRequestRefund,
+  onReviewRefund,
+}: {
+  commission: AdminCommission;
+  canReview: boolean;
+  canRefund: boolean;
+  onLoad: (id: string) => Promise<AdminCommissionPaymentEvidence[]>;
+  onReview: (input: {
+    id: string;
+    evidenceId: string;
+    decision: "approve" | "reject";
+    reason?: { fa: string; en: string };
+  }) => Promise<unknown>;
+  onLoadFinancialSummary: Parameters<
+    typeof AdminCommissions
+  >[0]["onLoadFinancialSummary"];
+  onRequestRefund: Parameters<typeof AdminCommissions>[0]["onRequestRefund"];
+  onReviewRefund: Parameters<typeof AdminCommissions>[0]["onReviewRefund"];
+}) {
+  const [evidence, setEvidence] = useState<AdminCommissionPaymentEvidence[]>(
+    [],
+  );
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
+  const [reason, setReason] = useState("");
+  const [decision, setDecision] = useState<{
+    evidenceId: string;
+    value: "approve" | "reject";
+  } | null>(null);
+  const [reviewingId, setReviewingId] = useState<string | null>(null);
+  const [financeSummary, setFinanceSummary] =
+    useState<AdminCommissionFinancialSummary | null>(null);
+  const [financeLoading, setFinanceLoading] = useState(false);
+  const [refundEventId, setRefundEventId] = useState("");
+  const [refundAmount, setRefundAmount] = useState("");
+  const [refundReason, setRefundReason] = useState("");
+  const [refundDecisionId, setRefundDecisionId] = useState("");
+  const [refundReference, setRefundReference] = useState("");
+  const [refundEvidenceFile, setRefundEvidenceFile] = useState<File | null>(
+    null,
+  );
+  const [refundProgress, setRefundProgress] = useState(0);
+  const [refundPending, setRefundPending] = useState(false);
+
+  const refresh = async () => {
+    setLoading(true);
+    setFinanceLoading(true);
+    setError("");
+    try {
+      const [receipts, summary] = await Promise.all([
+        canReview ? onLoad(commission.id) : Promise.resolve([]),
+        onLoadFinancialSummary(commission.id),
+      ]);
+      setEvidence(receipts);
+      setFinanceSummary(summary);
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "دریافت رسیدها ناموفق بود.",
+      );
+    } finally {
+      setLoading(false);
+      setFinanceLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setFinanceLoading(true);
+    setError("");
+    void Promise.all([
+      canReview ? onLoad(commission.id) : Promise.resolve([]),
+      onLoadFinancialSummary(commission.id),
+    ])
+      .then(([items, summary]) => {
+        if (!active) return;
+        setEvidence(items);
+        setFinanceSummary(summary);
+      })
+      .catch((caught) => {
+        if (active)
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : "دریافت اطلاعات مالی ناموفق بود.",
+          );
+      })
+      .finally(() => {
+        if (active) {
+          setLoading(false);
+          setFinanceLoading(false);
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [commission.id, onLoad, canReview, onLoadFinancialSummary]);
+
+  async function submitRefundRequest(event: FormEvent) {
+    event.preventDefault();
+    if (!refundEventId || !refundReason.trim()) return;
+    const amount = Number(refundAmount);
+    if (!Number.isSafeInteger(amount) || amount <= 0) {
+      setError("مبلغ بازپرداخت باید عدد صحیح مثبت به تومان باشد.");
+      return;
+    }
+    if (!window.confirm("درخواست بازپرداخت با این مبلغ ثبت شود؟")) return;
+    setRefundPending(true);
+    setError("");
+    try {
+      await onRequestRefund({
+        id: commission.id,
+        paymentEventId: refundEventId,
+        amountToman: amount,
+        reason: refundReason.trim(),
+      });
+      setRefundAmount("");
+      setRefundReason("");
+      setSuccess(
+        "درخواست بازپرداخت برای بررسی ثبت شد؛ وجهی هنوز بازگردانده نشده است.",
+      );
+      await refresh();
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "ثبت درخواست بازپرداخت ناموفق بود.",
+      );
+    } finally {
+      setRefundPending(false);
+    }
+  }
+
+  async function decideRefund(
+    refundId: string,
+    decision: "complete" | "reject",
+  ) {
+    if (refundPending) return;
+    if (decision === "reject" && !refundReason.trim()) {
+      setError("برای رد بازپرداخت، دلیل الزامی است.");
+      return;
+    }
+    if (
+      decision === "complete" &&
+      (!refundReference.trim() || !refundEvidenceFile)
+    ) {
+      setError("مرجع بانکی و فایل مدرک خصوصی لازم است.");
+      return;
+    }
+    if (
+      !window.confirm(
+        decision === "complete"
+          ? "بازپرداخت پس از تطبیق مدرک تکمیل شود؟"
+          : "درخواست بازپرداخت رد شود؟",
+      )
+    )
+      return;
+    setRefundPending(true);
+    setError("");
+    try {
+      let evidenceId: string | undefined;
+      if (decision === "complete" && refundEvidenceFile) {
+        evidenceId = await uploadCommissionConversationFile(
+          commission.id,
+          refundEvidenceFile,
+          setRefundProgress,
+          undefined,
+          "refund_evidence",
+        );
+      }
+      await onReviewRefund({
+        id: commission.id,
+        refundId,
+        decision,
+        providerReference: refundReference.trim() || undefined,
+        completionEvidence: evidenceId,
+        reason: refundReason.trim() || undefined,
+      });
+      setRefundDecisionId("");
+      setRefundReference("");
+      setRefundEvidenceFile(null);
+      setRefundReason("");
+      setRefundProgress(0);
+      setSuccess(
+        decision === "complete"
+          ? "بازپرداخت با مدرک و مرجع ثبت شد."
+          : "درخواست بازپرداخت رد شد.",
+      );
+      await refresh();
+    } catch (caught) {
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "بررسی بازپرداخت ناموفق بود.",
+      );
+    } finally {
+      setRefundPending(false);
+    }
+  }
+
+  async function confirmReview() {
+    if (!decision || reviewingId) return;
+    const reasonText = reason.trim();
+    if (decision.value === "reject" && !reasonText) {
+      setError("برای رد رسید، دلیل را بنویسید.");
+      return;
+    }
+    setReviewingId(decision.evidenceId);
+    setError("");
+    setSuccess("");
+    try {
+      await onReview({
+        id: commission.id,
+        evidenceId: decision.evidenceId,
+        decision: decision.value,
+        reason: decision.value === "reject" ? asCopy(reasonText) : undefined,
+      });
+      setSuccess(
+        decision.value === "approve"
+          ? "رسید تأیید شد."
+          : "رسید با ثبت دلیل رد شد.",
+      );
+      setDecision(null);
+      setReason("");
+      await refresh();
+    } catch (caught) {
+      setError(
+        caught instanceof Error ? caught.message : "بررسی رسید ناموفق بود.",
+      );
+    } finally {
+      setReviewingId(null);
+    }
+  }
+
+  const labels = {
+    pending_review: "در انتظار بررسی",
+    verified: "تأییدشده",
+    rejected: "ردشده",
+  } as const;
+
+  return (
+    <section
+      className="commission-operations commission-payment-review"
+      aria-label="بررسی رسید پرداخت"
+    >
+      <h4>رسیدهای پرداخت</h4>
+      {financeSummary?.financial ? (
+        <div className="commission-financial-summary" aria-label="خلاصه مالی">
+          <p>
+            مبلغ توافق‌شده: {toman.format(financeSummary.financial.totalToman)}{" "}
+            تومان
+          </p>
+          <p>
+            بیعانه تأییدشده:{" "}
+            {toman.format(financeSummary.financial.verifiedDepositToman)} تومان
+          </p>
+          <p>
+            مانده: {toman.format(financeSummary.financial.outstandingToman)}{" "}
+            تومان
+          </p>
+          <p>
+            وضعیت ساخت:{" "}
+            {financeSummary.financial.productionAllowed
+              ? "بیعانه تأیید شده"
+              : "هنوز مجاز نیست"}
+          </p>
+          <p>
+            وضعیت ارسال:{" "}
+            {financeSummary.financial.shippingAllowed
+              ? "تسویه شده"
+              : "در انتظار تسویه"}
+          </p>
+          {financeSummary.attempts.map((attempt) => (
+            <p key={attempt.id}>
+              تلاش {attempt.kind === "deposit" ? "بیعانه" : "تسویه"}:{" "}
+              {attempt.status}
+              {attempt.failureCode ? ` · ${attempt.failureCode}` : ""}
+              {attempt.providerReference
+                ? ` · ${attempt.providerReference}`
+                : ""}
+            </p>
+          ))}
+          {financeSummary.events.map((entry) => (
+            <p key={entry.id}>
+              رویداد مالی: {entry.eventType} · {toman.format(entry.amountToman)}{" "}
+              تومان · {entry.providerReference ?? "بدون شناسه"}
+            </p>
+          ))}
+          {financeSummary.refunds.map((refund) => (
+            <article className="commission-receipt-card" key={refund.id}>
+              <p>
+                بازپرداخت {refund.status}: {toman.format(refund.amountToman)}{" "}
+                تومان · {refund.reason}
+              </p>
+              {refund.reviewedBy ? (
+                <p>بررسی‌کننده: {refund.reviewedBy}</p>
+              ) : null}
+              {refund.reviewReason ? <p>دلیل: {refund.reviewReason}</p> : null}
+              {refund.providerReference ? (
+                <p>مرجع بانکی: {refund.providerReference}</p>
+              ) : null}
+              {refund.completionEvidence ? (
+                <a
+                  href={`/backend/commissions/${encodeURIComponent(commission.id)}/payment-attachments/${encodeURIComponent(refund.completionEvidence)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  مشاهده مدرک خصوصی بازپرداخت
+                </a>
+              ) : null}
+              {canRefund && refund.status === "pending" ? (
+                <div className="commission-receipt-actions">
+                  <label>
+                    مرجع بانکی تکمیل بازپرداخت
+                    <input
+                      value={refundReference}
+                      onChange={(event) =>
+                        setRefundReference(event.target.value)
+                      }
+                      disabled={refundPending}
+                    />
+                  </label>
+                  <label>
+                    مدرک خصوصی بازپرداخت
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      onChange={(event) =>
+                        setRefundEvidenceFile(event.target.files?.[0] ?? null)
+                      }
+                      disabled={refundPending}
+                    />
+                  </label>
+                  {refundProgress > 0 ? (
+                    <progress max={100} value={refundProgress}>
+                      {refundProgress}%
+                    </progress>
+                  ) : null}
+                  <label>
+                    دلیل رد (در صورت رد)
+                    <input
+                      value={refundReason}
+                      onChange={(event) => setRefundReason(event.target.value)}
+                      disabled={refundPending}
+                    />
+                  </label>
+                  <Button
+                    loading={refundPending}
+                    disabled={
+                      refundPending ||
+                      !refundReference.trim() ||
+                      !refundEvidenceFile
+                    }
+                    onClick={() => void decideRefund(refund.id, "complete")}
+                  >
+                    ثبت تکمیل دستی
+                  </Button>
+                  <Button
+                    variant="danger"
+                    loading={refundPending}
+                    disabled={refundPending || !refundReason.trim()}
+                    onClick={() => void decideRefund(refund.id, "reject")}
+                  >
+                    رد درخواست
+                  </Button>
+                </div>
+              ) : null}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p role="status">
+          {financeLoading
+            ? "در حال بارگذاری وضعیت مالی…"
+            : financeSummary
+              ? "تا ثبت توافق نهایی، تعهد مالی فعالی وجود ندارد."
+              : "خلاصه مالی در دسترس نیست."}
+        </p>
+      )}
+      {canRefund &&
+      financeSummary?.financial &&
+      financeSummary.events.some(
+        (item) => item.eventType === "payment_verified",
+      ) ? (
+        <form
+          className="commission-receipt-actions"
+          onSubmit={(event) => void submitRefundRequest(event)}
+        >
+          <h5>درخواست بازپرداخت دستی</h5>
+          <label>
+            تراکنش تأییدشده
+            <select
+              required
+              value={refundEventId}
+              onChange={(event) => setRefundEventId(event.target.value)}
+            >
+              <option value="">انتخاب تراکنش</option>
+              {financeSummary.events
+                .filter((item) => item.eventType === "payment_verified")
+                .map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.kind === "deposit" ? "بیعانه" : "تسویه"} ·{" "}
+                    {toman.format(item.amountToman)} تومان ·{" "}
+                    {item.providerReference ?? item.id}
+                  </option>
+                ))}
+            </select>
+          </label>
+          <label>
+            مبلغ به تومان
+            <input
+              type="number"
+              min="1"
+              step="1"
+              required
+              value={refundAmount}
+              onChange={(event) => setRefundAmount(event.target.value)}
+            />
+          </label>
+          <label>
+            دلیل
+            <input
+              required
+              minLength={5}
+              maxLength={500}
+              value={refundReason}
+              onChange={(event) => setRefundReason(event.target.value)}
+            />
+          </label>
+          <Button
+            type="submit"
+            loading={refundPending}
+            disabled={refundPending || !refundEventId}
+          >
+            ثبت درخواست بازپرداخت
+          </Button>
+        </form>
+      ) : null}
+      {loading ? <p role="status">در حال دریافت رسیدها…</p> : null}
+      {error ? (
+        <div className="admin-inline-error" role="alert">
+          {error}
+          <Button variant="ghost" onClick={() => void refresh()}>
+            تلاش دوباره
+          </Button>
+        </div>
+      ) : null}
+      {!loading && !error && evidence.length === 0 ? (
+        <p className="commission-empty-detail inline">
+          هنوز رسیدی برای این سفارش ثبت نشده است.
+        </p>
+      ) : null}
+      {evidence.map((item) => (
+        <article className="commission-receipt-card" key={item.id}>
+          <header>
+            <strong>
+              {item.kind === "deposit" ? "بیعانه" : "مانده پرداخت"}
+            </strong>
+            <span
+              className={`status-badge ${item.status === "verified" ? "green" : item.status === "pending_review" ? "oxide" : "muted"}`}
+            >
+              {labels[item.status]}
+            </span>
+          </header>
+          <p>مبلغ: {toman.format(item.amountToman)} تومان</p>
+          {item.submittedAmountToman !== null &&
+          item.submittedAmountToman !== undefined ? (
+            <p>
+              مبلغ اعلام‌شده: {toman.format(item.submittedAmountToman)} تومان
+            </p>
+          ) : null}
+          {item.bankReference ? (
+            <p>شناسه پیگیری: {item.bankReference}</p>
+          ) : null}
+          {item.transferDate ? (
+            <p>تاریخ انتقال: {paymentDate(item.transferDate)}</p>
+          ) : null}
+          <p>نسخه پیشنهاد: {toman.format(item.quoteRevision)}</p>
+          <p>تاریخ ثبت: {paymentDate(item.submittedAt)}</p>
+          {item.receiptPath || item.receiptImage ? (
+            <a
+              className="commission-receipt-image"
+              href={item.receiptPath || item.receiptImage}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <img
+                src={item.receiptPath || item.receiptImage}
+                alt={`رسید ${item.kind === "deposit" ? "بیعانه" : "مانده پرداخت"}`}
+              />
+              <span>مشاهده تصویر رسید</span>
+            </a>
+          ) : null}
+          {item.reviewedBy ? <p>بررسی‌کننده: {item.reviewedBy}</p> : null}
+          {item.reviewedAt ? (
+            <p>تاریخ بررسی: {paymentDate(item.reviewedAt)}</p>
+          ) : null}
+          {item.rejectionReason ? (
+            <p>دلیل رد: {copy(item.rejectionReason)}</p>
+          ) : null}
+          {item.audit.length ? (
+            <details>
+              <summary>تاریخچه بررسی</summary>
+              <ol>
+                {item.audit.map((entry, index) => (
+                  <li key={`${entry.operationId}-${entry.at}-${index}`}>
+                    {entry.action === "receipt_verified"
+                      ? "تأیید رسید"
+                      : "رد رسید"}{" "}
+                    · {entry.actorKey} · {paymentDate(entry.at)}
+                    {entry.reason?.fa ? ` · ${entry.reason.fa}` : ""}
+                  </li>
+                ))}
+              </ol>
+            </details>
+          ) : null}
+          {item.status === "pending_review" ? (
+            <div className="commission-receipt-actions">
+              <label htmlFor={`receipt-reason-${item.id}`}>
+                دلیل رد (برای رد الزامی است)
+              </label>
+              <textarea
+                id={`receipt-reason-${item.id}`}
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                rows={2}
+                maxLength={500}
+                placeholder="دلیل رد رسید را بنویسید"
+                disabled={reviewingId === item.id}
+              />
+              <Button
+                disabled={reviewingId === item.id}
+                onClick={() =>
+                  setDecision({ evidenceId: item.id, value: "approve" })
+                }
+              >
+                تأیید رسید
+              </Button>
+              <Button
+                variant="danger"
+                disabled={reviewingId === item.id || !reason.trim()}
+                onClick={() =>
+                  setDecision({ evidenceId: item.id, value: "reject" })
+                }
+              >
+                رد رسید
+              </Button>
+            </div>
+          ) : null}
+        </article>
+      ))}
+      {success ? (
+        <p className="commission-operation-success" role="status">
+          {success}
+        </p>
+      ) : null}
+      {decision ? (
+        <ReviewConfirmation
+          title={decision.value === "approve" ? "تأیید رسید؟" : "رد رسید؟"}
+          description={
+            decision.value === "approve"
+              ? "این رسید به‌عنوان مدرک پرداخت تأیید و در تاریخچه ثبت می‌شود."
+              : `رسید با این دلیل رد می‌شود: ${reason.trim()}`
+          }
+          confirmLabel={
+            decision.value === "approve" ? "تأیید پرداخت" : "ثبت رد رسید"
+          }
+          rejecting={decision.value === "reject"}
+          pending={reviewingId === decision.evidenceId}
+          error={error}
+          onCancel={() => setDecision(null)}
+          onConfirm={() => void confirmReview()}
+        />
+      ) : null}
+    </section>
+  );
+}
+
+function ReviewConfirmation({
+  title,
+  description,
+  confirmLabel,
+  rejecting,
+  pending,
+  error,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  rejecting: boolean;
+  pending: boolean;
+  error: string;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <DialogShell
+      title={title}
+      description={description}
+      onClose={onCancel}
+      compact
+    >
+      {error ? (
+        <p className="admin-inline-error" role="alert">
+          {error}
+        </p>
+      ) : null}
+      <div className="dialog-actions">
+        <Button variant="secondary" onClick={onCancel} disabled={pending}>
+          انصراف
+        </Button>
+        <Button
+          variant={rejecting ? "danger" : "primary"}
+          loading={pending}
+          onClick={onConfirm}
+        >
+          {confirmLabel}
+        </Button>
+      </div>
+    </DialogShell>
   );
 }
 
@@ -919,6 +2508,39 @@ function CommissionMessageItem({
       {unread ? <span className="sr-only">پیام خوانده‌نشده</span> : null}
       <span>{date(item.createdAt)}</span>
       <p>{copy(item.body)}</p>
+      {item.attachments?.length ? (
+        <ul className="commission-message-attachments">
+          {item.attachments.map((file) => (
+            <li key={file.id}>
+              {file.mediaKind === "image" ? (
+                <a
+                  href={file.downloadPath}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={`نمایش تصویر ${file.fileName}`}
+                >
+                  <span
+                    role="img"
+                    aria-label={file.fileName}
+                    style={{ backgroundImage: `url("${file.downloadPath}")` }}
+                  />
+                </a>
+              ) : null}
+              {file.mediaKind === "audio" ? (
+                <audio
+                  controls
+                  preload="none"
+                  src={file.downloadPath}
+                  aria-label={file.fileName}
+                />
+              ) : null}
+              <a href={file.downloadPath} download={file.fileName}>
+                {file.fileName} · {Math.ceil(file.sizeBytes / 1024)} KB
+              </a>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </li>
   );
 }
@@ -937,26 +2559,76 @@ export function CommissionMessages({
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [files, setFiles] = useState<File[]>([]);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [recording, setRecording] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [recordingError, setRecordingError] = useState("");
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
+  const mediaRecorder = useRef<MediaRecorder | null>(null);
+  const mediaStream = useRef<MediaStream | null>(null);
+  const abortUpload = useRef<AbortController | null>(null);
+  const uploadedAttachmentIds = useRef<string[]>([]);
+  useEffect(() => {
+    const urls = files.map((file) => URL.createObjectURL(file));
+    setPreviewUrls(urls);
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, [files]);
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(
+      () => setRecordingSeconds((seconds) => seconds + 1),
+      1000,
+    );
+    return () => window.clearInterval(timer);
+  }, [recording]);
 
   const send = () => {
     const body = message.trim();
-    if (!body || !canWrite || inFlight.current) return;
+    if ((!body && !files.length) || !canWrite || inFlight.current) return;
     const operationId = pending.current ?? crypto.randomUUID();
     pending.current = operationId;
     inFlight.current = true;
     setSending(true);
     setError("");
+    abortUpload.current = new AbortController();
     void Promise.resolve()
-      .then(() => onMessage(commission.id, asCopy(body), false, operationId))
+      .then(async () => {
+        const ids = [...uploadedAttachmentIds.current];
+        for (let index = 0; index < files.length; index += 1) {
+          if (ids[index]) continue;
+          ids[index] = await uploadCommissionConversationFile(
+            commission.id,
+            files[index]!,
+            (value) =>
+              setUploadProgress(
+                Math.round(((index + value / 100) / files.length) * 100),
+              ),
+            abortUpload.current?.signal,
+          );
+          uploadedAttachmentIds.current = ids;
+        }
+        await onMessage(
+          commission.id,
+          asCopy(body || "فایل پیوست"),
+          false,
+          operationId,
+          ids,
+        );
+      })
       .then(() => {
         pending.current = null;
+        uploadedAttachmentIds.current = [];
         setMessage("");
+        setFiles([]);
       })
       .catch((err) =>
         setError((err as Error).message || "ارسال پیام ناموفق بود."),
       )
       .finally(() => {
         inFlight.current = false;
+        abortUpload.current = null;
+        setUploadProgress(null);
         setSending(false);
       });
   };
@@ -988,6 +2660,7 @@ export function CommissionMessages({
           id="studio-message"
           placeholder="پیام کارگاه را بنویسید"
           value={message}
+          canSendWhenEmpty={files.length > 0}
           onChange={(next) => {
             pending.current = null;
             setMessage(next);
@@ -1001,6 +2674,144 @@ export function CommissionMessages({
             error ? { label: "تلاش دوباره", onClick: send } : undefined
           }
         />
+        <div className="commission-message-media">
+          {files.map((file, index) => (
+            <span key={`${file.name}-${index}`}>
+              {file.type.startsWith("image/") ? (
+                <span
+                  role="img"
+                  aria-label={file.name}
+                  style={{
+                    backgroundImage: `url("${previewUrls[index] ?? ""}")`,
+                    display: "inline-block",
+                    width: 48,
+                    height: 48,
+                    backgroundSize: "cover",
+                  }}
+                />
+              ) : null}
+              {file.type.startsWith("audio/") ? (
+                <audio controls src={previewUrls[index]} />
+              ) : null}
+              {file.name} · {Math.ceil(file.size / 1024)} KB{" "}
+              <button
+                type="button"
+                disabled={sending}
+                onClick={() => {
+                  uploadedAttachmentIds.current = [];
+                  setFiles((items) =>
+                    items.filter((_, current) => current !== index),
+                  );
+                }}
+              >
+                حذف
+              </button>
+            </span>
+          ))}
+          <label>
+            افزودن تصویر، صدا یا فایل
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp,audio/webm,audio/wav,audio/mpeg,audio/mp4,audio/ogg,application/pdf,text/plain"
+              multiple
+              disabled={sending || !canWrite}
+              onChange={(event) => {
+                const selected = Array.from(event.currentTarget.files ?? []);
+                uploadedAttachmentIds.current = [];
+                setFiles((items) => [...items, ...selected].slice(0, 8));
+                event.currentTarget.value = "";
+              }}
+            />
+          </label>
+          <button
+            type="button"
+            disabled={sending || recording || !canWrite}
+            onClick={async () => {
+              setRecordingError("");
+              if (
+                !navigator.mediaDevices?.getUserMedia ||
+                typeof MediaRecorder === "undefined"
+              ) {
+                setRecordingError(
+                  "ضبط صدا پشتیبانی نمی‌شود؛ فایل صوتی انتخاب کنید.",
+                );
+                return;
+              }
+              try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                  audio: true,
+                });
+                mediaStream.current = stream;
+                const mime = ["audio/webm", "audio/mp4", "audio/ogg"].find(
+                  (type) => MediaRecorder.isTypeSupported(type),
+                );
+                const recorder = new MediaRecorder(
+                  stream,
+                  mime ? { mimeType: mime } : undefined,
+                );
+                const chunks: BlobPart[] = [];
+                recorder.ondataavailable = (event) => {
+                  if (event.data.size) chunks.push(event.data);
+                };
+                recorder.onstop = () => {
+                  const type = (recorder.mimeType || "audio/webm").split(
+                    ";",
+                  )[0]!;
+                  setFiles((items) => [
+                    ...items,
+                    new File(
+                      [new Blob(chunks, { type })],
+                      `voice-${Date.now()}.${type.includes("mp4") ? "m4a" : type.includes("ogg") ? "ogg" : "webm"}`,
+                      { type },
+                    ),
+                  ]);
+                  stream.getTracks().forEach((track) => track.stop());
+                  mediaStream.current = null;
+                  mediaRecorder.current = null;
+                };
+                recorder.start();
+                mediaRecorder.current = recorder;
+                setRecordingSeconds(0);
+                setRecording(true);
+              } catch {
+                setRecordingError(
+                  "دسترسی میکروفون داده نشد. مجوز مرورگر را بررسی کنید.",
+                );
+              }
+            }}
+          >
+            {recording ? "در حال ضبط" : "ضبط پیام صوتی"}
+          </button>
+          {recording ? (
+            <>
+              <span role="timer">
+                {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:
+                {String(recordingSeconds % 60).padStart(2, "0")}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  mediaRecorder.current?.stop();
+                  setRecording(false);
+                }}
+              >
+                پایان ضبط
+              </button>
+            </>
+          ) : null}
+          {uploadProgress !== null ? (
+            <span role="status">
+              بارگذاری {uploadProgress}%{" "}
+              <button
+                type="button"
+                onClick={() => abortUpload.current?.abort()}
+              >
+                لغو
+              </button>
+            </span>
+          ) : null}
+          {recordingError ? <p role="alert">{recordingError}</p> : null}
+        </div>
       </div>
     </div>
   );

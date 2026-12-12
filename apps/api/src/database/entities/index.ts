@@ -1,6 +1,17 @@
 import { ArtistApplication } from "./artist-application.entity";
 import { CartItem } from "./cart-item.entity";
 import { Commission } from "./commission.entity";
+import { CommissionCommandReceipt } from "./commission-command-receipt.entity";
+import { CommissionPaymentEvidence } from "./commission-payment-evidence.entity";
+import { CommissionPaymentAttempt } from "./commission-payment-attempt.entity";
+import { CommissionFinancialEvent } from "./commission-financial-event.entity";
+import { CommissionRefund } from "./commission-refund.entity";
+import { CommissionAttachment } from "./commission-attachment.entity";
+import { CommissionProductionTemplate } from "./commission-production-template.entity";
+import { CommissionProductionState } from "./commission-production-state.entity";
+import { CommissionProductionEvent } from "./commission-production-event.entity";
+import { CommissionAmendment } from "./commission-amendment.entity";
+import { CommissionCase } from "./commission-case.entity";
 import { ContactMessage } from "./contact-message.entity";
 import { CustomerAddress } from "./customer-address.entity";
 import { DamageReport } from "./damage-report.entity";
@@ -51,6 +62,17 @@ export const entities = [
   OtpRequestLog,
   Notice,
   Commission,
+  CommissionCommandReceipt,
+  CommissionPaymentEvidence,
+  CommissionPaymentAttempt,
+  CommissionFinancialEvent,
+  CommissionRefund,
+  CommissionAttachment,
+  CommissionProductionTemplate,
+  CommissionProductionState,
+  CommissionProductionEvent,
+  CommissionAmendment,
+  CommissionCase,
   PaymentIntent,
   ContactMessage,
   CustomerAddress,
@@ -66,6 +88,17 @@ export {
   ArtistApplication,
   CartItem,
   Commission,
+  CommissionCommandReceipt,
+  CommissionPaymentEvidence,
+  CommissionPaymentAttempt,
+  CommissionFinancialEvent,
+  CommissionRefund,
+  CommissionAttachment,
+  CommissionProductionTemplate,
+  CommissionProductionState,
+  CommissionProductionEvent,
+  CommissionAmendment,
+  CommissionCase,
   ContactMessage,
   CustomerAddress,
   DamageReport,

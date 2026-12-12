@@ -36,6 +36,19 @@ type SubmitFailure = "session" | "network" | "failed" | null;
 // except navigating to /account/making themselves. Same storage pattern
 // as the draft autosave in hooks/use-designer-draft.ts.
 const sentIdStorageKey = "rad-studio-sent-v1";
+const registrationOperationStorageKey = "rad-studio-registration-op-v1";
+
+function registrationOperationId() {
+  try {
+    const stored = window.localStorage.getItem(registrationOperationStorageKey);
+    if (stored) return stored;
+    const id = crypto.randomUUID();
+    window.localStorage.setItem(registrationOperationStorageKey, id);
+    return id;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
 
 function readSentId(): string {
   try {
@@ -169,12 +182,18 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
         const titleText =
           designer.prompt.trim().slice(0, 42) || c.fallbackTitle;
         const commission = await submitDesign({
+          operationId: registrationOperationId(),
           customerName: user.name,
           title: { fa: titleText, en: titleText },
           brief: buildBrief(),
           acceptedPolicies: currentPolicyVersions(COMMISSION_POLICY_SLUGS),
         });
         draftStore.clear();
+        try {
+          window.localStorage.removeItem(registrationOperationStorageKey);
+        } catch {
+          /* local storage can be unavailable */
+        }
         setSentId(commission.id);
         writeSentId(commission.id);
         keepInView();

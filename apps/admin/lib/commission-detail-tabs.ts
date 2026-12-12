@@ -1,5 +1,13 @@
 export type CommissionDetailTabId =
-  "summary" | "files" | "messages" | "history" | "decision";
+  | "summary"
+  | "files"
+  | "messages"
+  | "history"
+  | "decision"
+  | "assignment"
+  | "payments"
+  | "agreement"
+  | "production";
 
 export type CommissionDetailTab = {
   id: CommissionDetailTabId;
@@ -11,11 +19,24 @@ const BASE_TABS: CommissionDetailTab[] = [
   { id: "files", label: "فایل‌ها" },
   { id: "messages", label: "پیام‌ها" },
   { id: "history", label: "تاریخچه مراحل" },
+  { id: "production", label: "تولید و ارسال" },
 ];
 
 const DECISION_TAB: CommissionDetailTab = {
   id: "decision",
   label: "تصمیم",
+};
+const ASSIGNMENT_TAB: CommissionDetailTab = {
+  id: "assignment",
+  label: "مسئول سفارش",
+};
+const PAYMENTS_TAB: CommissionDetailTab = {
+  id: "payments",
+  label: "بررسی رسید",
+};
+const AGREEMENT_TAB: CommissionDetailTab = {
+  id: "agreement",
+  label: "مشخصات و پیشنهاد",
 };
 
 /** Same gate the decision pane already uses — do not widen permissions here. */
@@ -32,11 +53,25 @@ export function commissionDecisionTabVisible(input: {
 export function commissionDetailTabs(input: {
   stage: string;
   nextActor: string;
+  canAssign?: boolean;
+  canReviewFinance?: boolean;
+  canRefundFinance?: boolean;
+  canReconcileFinance?: boolean;
+  canWrite?: boolean;
 }): CommissionDetailTab[] {
+  const tabs = [...BASE_TABS];
   if (commissionDecisionTabVisible(input)) {
-    return [...BASE_TABS, DECISION_TAB];
+    tabs.push(DECISION_TAB);
   }
-  return [...BASE_TABS];
+  if (input.canAssign) tabs.push(ASSIGNMENT_TAB);
+  if (
+    input.canReviewFinance ||
+    input.canRefundFinance ||
+    input.canReconcileFinance
+  )
+    tabs.push(PAYMENTS_TAB);
+  if (input.canWrite) tabs.push(AGREEMENT_TAB);
+  return tabs;
 }
 
 export function defaultCommissionDetailTab(input: {

@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import Image from "next/image";
-import Link from "next/link";
 import { useLocale } from "@/components/i18n";
 import { orderMedia } from "../const";
 import { StudioIcon, readingArrow } from "../studio-icon";
@@ -42,13 +41,13 @@ export function SentNotice({
       </h3>
       <p>{c.sentBody}</p>
       <div className={styles.sentNoticeActions}>
-        <Link
+        <a
           className={`${btn.csBtn} ${btn.csBtnSolid}`}
           href={href(`/making/${commissionId}`)}
         >
           <span>{c.sentFollow}</span>
           <StudioIcon name={readingArrow(locale, "forward")} size={20} />
-        </Link>
+        </a>
         <button
           type="button"
           className={`${btn.csBtn} ${btn.csBtnPaper}`}
@@ -57,10 +56,10 @@ export function SentNotice({
           <StudioIcon name="plus" size={18} />
           <span>{c.sentAnother}</span>
         </button>
-        <Link className={styles.sentNoticeHome} href={href("/")}>
+        <a className={styles.sentNoticeHome} href={href("/")}>
           <StudioIcon name="home" size={18} />
           <span>{c.sentHome}</span>
-        </Link>
+        </a>
       </div>
     </div>
   );

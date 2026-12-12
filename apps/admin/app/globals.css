@@ -3218,6 +3218,70 @@ button.commission-card {
   direction: ltr;
   text-align: start;
 }
+.commission-agreement {
+  display: grid;
+  gap: 1rem;
+}
+.commission-agreement-card,
+.commission-agreement-form {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--line, #dedbd4);
+  border-radius: var(--radius-md, 12px);
+}
+.commission-agreement-card pre {
+  max-width: 100%;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  direction: ltr;
+  text-align: left;
+}
+.commission-agreement-form label {
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+.commission-agreement-form input,
+.commission-agreement-form textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 0.7rem;
+  border: 1px solid var(--line, #dedbd4);
+  border-radius: var(--radius-sm, 8px);
+  background: var(--paper, #fff);
+  color: inherit;
+}
+.commission-agreement-form textarea {
+  min-height: 10rem;
+  resize: vertical;
+}
+.commission-error {
+  color: var(--danger, #a3312c);
+}
+
+.commission-assignment-status {
+  border-radius: 999px;
+  display: inline-flex;
+  font-size: 11px;
+  justify-self: start;
+  padding: 4px 9px;
+}
+.commission-assignment-status.unassigned {
+  background: #fff0df;
+  color: #874919;
+}
+.commission-assignment-status.assigned {
+  background: #e7f2eb;
+  color: #285d3b;
+}
+.commission-assignment-reasons {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+  margin: -4px 0 0;
+  padding-inline-start: 1.2rem;
+}
 .commission-card p {
   margin: 0;
   color: var(--muted);
@@ -3342,6 +3406,97 @@ button.commission-detail-close {
   color: var(--mineral);
   border-bottom-color: var(--mineral);
   font-weight: var(--font-weight-medium);
+}
+.commission-operations {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--canvas) 54%, white);
+}
+.commission-operations h4,
+.commission-operations p {
+  margin: 0;
+}
+.commission-operation-form,
+.commission-receipt-actions {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.commission-operation-form select,
+.commission-receipt-actions textarea {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: #fffaf2;
+  color: var(--ink);
+  font: inherit;
+  font-size: 16px;
+  padding: 9px 12px;
+}
+.commission-receipt-actions textarea {
+  resize: vertical;
+}
+.commission-operation-success {
+  color: var(--success);
+  font-weight: var(--font-weight-medium);
+}
+.commission-receipt-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+.commission-receipt-card > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.commission-receipt-image {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  width: fit-content;
+  max-width: 100%;
+  color: var(--mineral);
+  text-decoration: underline;
+}
+.commission-receipt-image img {
+  display: block;
+  width: min(100%, 360px);
+  max-height: 320px;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: white;
+}
+.commission-receipt-card details summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-weight: var(--font-weight-medium);
+}
+.commission-receipt-card details ol {
+  display: grid;
+  gap: 6px;
+  padding-inline-start: 22px;
+  overflow-wrap: anywhere;
+}
+.commission-receipt-actions > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .commission-facts {
   display: grid;
@@ -4329,4 +4484,55 @@ th {
 
 .member-row small {
   overflow-wrap: anywhere;
+}
+
+.commission-message-media {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 0.75rem;
+}
+.commission-message-media label {
+  display: grid;
+  gap: 0.35rem;
+}
+.commission-message-media input[type="file"] {
+  max-width: 100%;
+}
+.commission-message-attachments {
+  display: grid;
+  gap: 0.5rem;
+  padding-inline-start: 1.25rem;
+}
+.commission-message-attachments li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.commission-message-attachments [role="img"] {
+  display: block;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 0.5rem;
+  background-size: cover;
+  background-position: center;
+}
+.commission-message-attachments audio {
+  max-width: min(100%, 24rem);
+}
+
+[data-testid="admin-production-panel"] {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="admin-production-panel"]
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+[data-testid="admin-production-panel"] textarea,
+[data-testid="admin-production-panel"] select,
+[data-testid="admin-production-panel"] button {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
 }
