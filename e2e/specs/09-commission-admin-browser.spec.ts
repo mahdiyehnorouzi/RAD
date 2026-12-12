@@ -986,9 +986,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
         response.ok(),
     );
     await customer.page.reload({ waitUntil: "domcontentloaded" });
-    const persisted = await (await detailStillVisible).text();
-    expect(persisted).toContain("پیام هنرمند از کارگاه آزمایشی");
-    expect(persisted).toContain("پاسخ مشتری از مرورگر آزمایشی");
+    const reloadedDetail = await (await detailStillVisible).text();
+    expect(reloadedDetail).toContain("پیام هنرمند از کارگاه آزمایشی");
+    expect(reloadedDetail).toContain("پاسخ مشتری از مرورگر آزمایشی");
     await expect(
       customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),
     ).toBeVisible();
