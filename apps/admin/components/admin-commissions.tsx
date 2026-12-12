@@ -8,6 +8,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { api } from "../lib/api";
 import {
   Boxes,
   Calendar,
@@ -27,6 +28,7 @@ import {
   X,
 } from "lucide-react";
 import { AdminMessageComposer, AdminSearchField, Button } from "@rad/ui";
+import { CommissionProductionPanel } from "./commission-production-panel";
 import {
   commissionStageLabels,
   commissionStageOrder,
@@ -275,9 +277,31 @@ export function AdminCommissions({
     readCommissionFocus(),
   );
   const [query, setQuery] = useState("");
+  const [queueBucket, setQueueBucket] = useState("all");
+  const [queueIds, setQueueIds] = useState<string[] | null>(null);
   const [stageFilter, setStageFilter] = useState<AdminCommissionStage | "all">(
     "all",
   );
+  useEffect(() => {
+    if (queueBucket === "all") {
+      setQueueIds(null);
+      return;
+    }
+    let cancelled = false;
+    void api<{ items: Array<{ id: string }> }>(
+      `/commissions/production/queue?bucket=${encodeURIComponent(queueBucket)}`,
+    )
+      .then((result) => {
+        if (!cancelled) setQueueIds(result.items.map((item) => item.id));
+      })
+      .catch(() => {
+        if (!cancelled) setQueueIds([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [queueBucket]);
+
   const inputRef = useRef<HTMLInputElement>(null);
   const isMobile = useIsMobileViewport(1100);
 
@@ -324,8 +348,9 @@ export function AdminCommissions({
           `${item.customerName} ${item.concept} ${item.id}`.includes(
             query.trim(),
           ),
-        ),
-    [commissions, query, stageFilter],
+        )
+        .filter((item) => !queueIds || queueIds.includes(item.id)),
+    [commissions, query, stageFilter, queueIds],
   );
 
   const selectCommission = (id: string) => {
@@ -393,6 +418,31 @@ export function AdminCommissions({
         <CommissionReceiptQueue onLoad={onLoadFinanceReceipts} />
       ) : null}
       <div className="toolbar">
+        <label>
+          صف عملیاتی
+          <select
+            value={queueBucket}
+            aria-label="صف عملیاتی سفارش اختصاصی"
+            onChange={(event) => setQueueBucket(event.target.value)}
+          >
+            <option value="all">همه</option>
+            <option value="awaiting_production_start">منتظر شروع تولید</option>
+            <option value="in_production">در حال ساخت</option>
+            <option value="awaiting_customer_decision">
+              منتظر تصمیم مشتری
+            </option>
+            <option value="delayed">تأخیر</option>
+            <option value="paused">متوقف</option>
+            <option value="requires_manager">نیاز به رسیدگی</option>
+            <option value="ready_for_reveal">آماده رونمایی</option>
+            <option value="awaiting_settlement">منتظر تسویه</option>
+            <option value="ready_for_packaging">آماده بسته‌بندی</option>
+            <option value="ready_for_dispatch">آماده ارسال</option>
+            <option value="dispatched">ارسال‌شده</option>
+            <option value="delivery_issue">مشکل تحویل</option>
+            <option value="completed">تکمیل‌شده</option>
+          </select>
+        </label>
         <AdminSearchField
           ref={inputRef}
           icon={<Search />}
@@ -1093,6 +1143,13 @@ function CommissionDetail({
           onRequestRefund={onRequestRefund}
           onReviewRefund={onReviewRefund}
           canReview={canReviewFinance}
+        />
+      ) : null}
+
+      {tab === "production" ? (
+        <CommissionProductionPanel
+          commissionId={commission.id}
+          canWrite={canWrite}
         />
       ) : null}
 

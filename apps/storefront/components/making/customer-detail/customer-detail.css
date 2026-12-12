@@ -4,6 +4,13 @@ html[dir="rtl"] .making-brief {
   text-align: right !important;
 }
 
+.making-page,
+.workshop-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .making-page.section h2,
 .workshop-page.section h2 {
   font-size: 1.12rem;
@@ -30,9 +37,17 @@ html[dir="rtl"] .making-brief {
 
 .making-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(1.5rem, 4vw, 3rem);
   align-items: start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 901px) {
+  .making-layout {
+    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  }
 }
 
 .making-main {
@@ -46,6 +61,8 @@ html[dir="rtl"] .making-brief {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.7rem;
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
   padding: 1rem;
   background: var(--paper);
   border: 1px solid var(--line);
@@ -55,6 +72,7 @@ html[dir="rtl"] .making-brief {
 .making-brief div {
   display: grid;
   gap: 0.28rem;
+  min-width: 0;
   padding: 0.8rem 0.9rem;
   background: color-mix(in srgb, var(--canvas) 70%, var(--paper));
   border-radius: 8px;
@@ -69,6 +87,8 @@ html[dir="rtl"] .making-brief {
 
 .making-brief dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.95rem;
   font-weight: 600;
   line-height: 1.55;
@@ -79,12 +99,23 @@ html[dir="rtl"] .making-brief {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
   padding: 0;
   list-style: none;
 }
 
+.making-brief-images li,
+.making-brief-images a {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .making-brief-images img {
+  display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   aspect-ratio: 4 / 5;
   object-fit: cover;
   border-radius: 8px;
@@ -191,10 +222,6 @@ html[dir="rtl"] .making-brief {
 }
 
 @media (--tablet) {
-  .making-layout {
-    grid-template-columns: 1fr !important;
-  }
-
   .making-brief,
   .making-brief-images {
     grid-template-columns: 1fr 1fr;

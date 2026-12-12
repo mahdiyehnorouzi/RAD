@@ -29,6 +29,7 @@ import {
   CustomerKilnAction,
 } from "./customer-actions";
 import { CommissionPaymentPanel } from "./commission-payment-panel";
+import { CommissionProductionPanel } from "./commission-production-panel";
 
 export function CustomerMakingDetail({ id }: { id: string }) {
   const { get, ready, refreshCommission } = useMaking();
@@ -135,6 +136,12 @@ export function CustomerMakingDetail({ id }: { id: string }) {
             </>
           ) : null}
           <PreKilnCard commission={commission} />
+          {demo ? null : (
+            <CommissionProductionPanel
+              commissionId={commission.id}
+              role="customer"
+            />
+          )}
           {demo ? null : <CustomerKilnAction commission={commission} />}
           {demo ? null : <CustomerFiringResolution commission={commission} />}
           {showRecord ? <RecordOfMaking commission={commission} /> : null}

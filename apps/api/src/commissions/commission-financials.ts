@@ -93,13 +93,19 @@ export function calculateCommissionFinancialSummary(
   }
   const refunded = depositRefunded + balanceRefunded;
   const netPaid = depositPaid + balancePaid - refunded;
-  const outstanding = Math.max(0, agreement.totalToman - netPaid + adjustment);
+  // Accepted amendments adjust what is collectible. The approved quote snapshot stays unchanged.
+  const contractualTotal = agreement.totalToman + adjustment;
+  const balanceCapacity = contractualTotal - agreement.depositToman;
+  const outstanding = Math.max(0, contractualTotal - netPaid);
   const verifiedDeposit = Math.max(0, depositPaid - depositRefunded);
   const verifiedBalance = Math.max(0, balancePaid - balanceRefunded);
   const requiresReconciliation =
-    netPaid > agreement.totalToman ||
+    !Number.isSafeInteger(contractualTotal) ||
+    contractualTotal <= 0 ||
+    balanceCapacity < 0 ||
+    netPaid > contractualTotal ||
     depositPaid > agreement.depositToman ||
-    balancePaid > agreement.totalToman - agreement.depositToman;
+    balancePaid > balanceCapacity;
   return {
     currency: "TOMAN",
     totalToman: agreement.totalToman,

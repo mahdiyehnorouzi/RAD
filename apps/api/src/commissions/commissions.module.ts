@@ -4,6 +4,7 @@ import { CommissionsController } from "./commissions.controller";
 import { CommissionsService } from "./commissions.service";
 import { CommissionAttachmentStorageService } from "./commission-attachment-storage.service";
 import { CommissionPaymentsService } from "./commission-payments.service";
+import { CommissionProductionService } from "./commission-production.service";
 
 @Module({
   imports: [NoticesModule],
@@ -12,6 +13,7 @@ import { CommissionPaymentsService } from "./commission-payments.service";
     CommissionsService,
     CommissionAttachmentStorageService,
     CommissionPaymentsService,
+    CommissionProductionService,
   ],
   exports: [CommissionsService],
 })

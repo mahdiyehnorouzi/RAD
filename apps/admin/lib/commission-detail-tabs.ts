@@ -6,7 +6,8 @@ export type CommissionDetailTabId =
   | "decision"
   | "assignment"
   | "payments"
-  | "agreement";
+  | "agreement"
+  | "production";
 
 export type CommissionDetailTab = {
   id: CommissionDetailTabId;
@@ -18,6 +19,7 @@ const BASE_TABS: CommissionDetailTab[] = [
   { id: "files", label: "فایل‌ها" },
   { id: "messages", label: "پیام‌ها" },
   { id: "history", label: "تاریخچه مراحل" },
+  { id: "production", label: "تولید و ارسال" },
 ];
 
 const DECISION_TAB: CommissionDetailTab = {

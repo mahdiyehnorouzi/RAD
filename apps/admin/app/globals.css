@@ -4520,3 +4520,19 @@ th {
 .commission-message-attachments audio {
   max-width: min(100%, 24rem);
 }
+
+[data-testid="admin-production-panel"] {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="admin-production-panel"]
+  input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
+[data-testid="admin-production-panel"] textarea,
+[data-testid="admin-production-panel"] select,
+[data-testid="admin-production-panel"] button {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}

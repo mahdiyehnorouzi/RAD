@@ -13,6 +13,7 @@ export type CommissionDetailTab =
   | "files"
   | "messages"
   | "history"
+  | "production"
   | "decision"
   | "assignment"
   | "payments"

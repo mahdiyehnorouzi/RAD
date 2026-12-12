@@ -7,6 +7,11 @@ import { CommissionPaymentAttempt } from "./commission-payment-attempt.entity";
 import { CommissionFinancialEvent } from "./commission-financial-event.entity";
 import { CommissionRefund } from "./commission-refund.entity";
 import { CommissionAttachment } from "./commission-attachment.entity";
+import { CommissionProductionTemplate } from "./commission-production-template.entity";
+import { CommissionProductionState } from "./commission-production-state.entity";
+import { CommissionProductionEvent } from "./commission-production-event.entity";
+import { CommissionAmendment } from "./commission-amendment.entity";
+import { CommissionCase } from "./commission-case.entity";
 import { ContactMessage } from "./contact-message.entity";
 import { CustomerAddress } from "./customer-address.entity";
 import { DamageReport } from "./damage-report.entity";
@@ -63,6 +68,11 @@ export const entities = [
   CommissionFinancialEvent,
   CommissionRefund,
   CommissionAttachment,
+  CommissionProductionTemplate,
+  CommissionProductionState,
+  CommissionProductionEvent,
+  CommissionAmendment,
+  CommissionCase,
   PaymentIntent,
   ContactMessage,
   CustomerAddress,
@@ -84,6 +94,11 @@ export {
   CommissionFinancialEvent,
   CommissionRefund,
   CommissionAttachment,
+  CommissionProductionTemplate,
+  CommissionProductionState,
+  CommissionProductionEvent,
+  CommissionAmendment,
+  CommissionCase,
   ContactMessage,
   CustomerAddress,
   DamageReport,

@@ -261,6 +261,9 @@ async function prepareSettlementReady(databaseUrl: string, id: string) {
       depositStatus: "verified",
       balanceStatus: "pending",
       revision: 2,
+      // This helper stands in for a commission accepted before the production
+      // contract. New registrations are "required" and cannot use this path.
+      productionContract: "legacy",
     };
     await client.query("BEGIN");
     await client.query("SET LOCAL rad.commission_lifecycle_writer = 'v2'");
@@ -343,8 +346,10 @@ async function submitReceipt(
 }
 
 async function openAdminCommission(page: Page, adminUrl: string, id: string) {
+  // A second visit to the identical hash does not reload the document, so the
+  // admin keeps the commission it loaded before later negotiation writes.
   await page.goto(
-    `${adminUrl}/commissions#commissions/${encodeURIComponent(id)}`,
+    `${adminUrl}/commissions?opened=${Date.now()}#commissions/${encodeURIComponent(id)}`,
     {
       waitUntil: "domcontentloaded",
     },

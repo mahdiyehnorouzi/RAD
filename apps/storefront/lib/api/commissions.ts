@@ -283,7 +283,11 @@ export async function uploadCommissionAttachment(
   onProgress: (percent: number) => void,
   signal?: AbortSignal,
   purpose:
-    "conversation" | "payment_receipt" | "refund_evidence" = "conversation",
+    | "conversation"
+    | "payment_receipt"
+    | "refund_evidence"
+    | "production_media"
+    | "dispute_evidence" = "conversation",
 ) {
   const signed = await api<SignedCommissionUpload>(
     `/commissions/${commissionId}/attachments/sign`,

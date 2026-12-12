@@ -41,6 +41,24 @@ test("excess collection remains visible and requires reconciliation", () => {
   assert.equal(summary.shippingAllowed, false);
 });
 
+test("an accepted price increase is collectible without treating the extra balance as overpayment", () => {
+  const summary = calculateCommissionFinancialSummary(agreement, [
+    { eventType: "payment_verified", kind: "deposit", amountToman: 3_000_000 },
+    {
+      eventType: "adjustment",
+      kind: "adjustment",
+      amountToman: 1_000_000,
+      details: { direction: "increase_outstanding" },
+    },
+    { eventType: "payment_verified", kind: "balance", amountToman: 8_000_000 },
+  ]);
+  assert.equal(summary.totalToman, 10_000_000);
+  assert.equal(summary.outstandingToman, 0);
+  assert.equal(summary.requiresReconciliation, false);
+  assert.equal(summary.fullySettled, true);
+  assert.equal(summary.shippingAllowed, true);
+});
+
 test("card settlement amount follows the ledger after a deposit refund", () => {
   const summary = calculateCommissionFinancialSummary(agreement, [
     { eventType: "payment_verified", kind: "deposit", amountToman: 3_000_000 },

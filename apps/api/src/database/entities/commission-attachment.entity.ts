@@ -15,7 +15,11 @@ export class CommissionAttachment {
   @Column("text") commissionId!: string;
   @Column("text") ownerKey!: string;
   @Column("text", { default: "conversation" }) purpose!:
-    "conversation" | "payment_receipt" | "refund_evidence";
+    | "conversation"
+    | "payment_receipt"
+    | "refund_evidence"
+    | "production_media"
+    | "dispute_evidence";
   @Column("text") objectKey!: string;
   @Column("text") fileName!: string;
   @Column("text") mimeType!: string;
