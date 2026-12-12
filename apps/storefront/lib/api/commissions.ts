@@ -40,21 +40,27 @@ export function slimCommissionBrief(
 }
 
 export async function fetchMyCommissions() {
-  return api<MakingCommission[]>("/commissions", { timeoutMs: 12_000 });
+  return api<MakingCommission[]>("/commissions", {
+    timeoutMs: 12_000,
+    cache: "no-store",
+  });
 }
 
 export async function fetchWorkshopCommissions() {
   return api<MakingCommission[]>("/commissions/workshop", {
     timeoutMs: 12_000,
+    cache: "no-store",
   });
 }
 
 export async function fetchWorkshopCommission(id: string) {
-  return api<MakingCommission>(`/commissions/workshop/${id}`);
+  return api<MakingCommission>(`/commissions/workshop/${id}`, {
+    cache: "no-store",
+  });
 }
 
 export async function fetchCommission(id: string) {
-  return api<MakingCommission>(`/commissions/${id}`);
+  return api<MakingCommission>(`/commissions/${id}`, { cache: "no-store" });
 }
 
 export async function executeCommissionCommand(

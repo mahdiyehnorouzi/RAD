@@ -190,6 +190,8 @@ export default async function globalSetup() {
   const apiUrl = `http://127.0.0.1:${apiPort}`;
   const storefrontPort = await freePort();
   const storefrontUrl = `http://127.0.0.1:${storefrontPort}`;
+  const adminPort = await freePort();
+  const adminUrl = `http://127.0.0.1:${adminPort}`;
   await new Promise<void>((resolve, reject) => {
     const build = spawn("npm", ["run", "build"], {
       cwd: API_DIR,
@@ -228,6 +230,11 @@ export default async function globalSetup() {
       ZARINPAL_SANDBOX: "true",
       ZARINPAL_BASE_URL: gateway.baseUrl,
       STOREFRONT_ORIGIN: storefrontUrl,
+      RAD_ADMIN_ORIGIN: adminUrl,
+      RAD_COMMISSION_SMS_MODE: "test",
+      RAD_COMMISSION_SMS_CALLBACK_SECRET: "e2e-callback-secret",
+      RAD_COMMISSION_SMS_MANAGER_USER_IDS: "e2e-manager",
+      RAD_COMMISSION_SMS_FINANCE_USER_IDS: "e2e-finance",
       RAD_ALLOW_REMOTE_DB_WRITE: "",
     },
   });
@@ -258,8 +265,6 @@ export default async function globalSetup() {
   await waitForHttp(storefrontUrl, 120_000, "storefront");
 
   // 6. The real Admin app, connected through its same-origin API proxy.
-  const adminPort = await freePort();
-  const adminUrl = `http://127.0.0.1:${adminPort}`;
   adminProcess = spawnLogged(
     "npx",
     ["next", "dev", "--webpack", "-H", "127.0.0.1", "-p", String(adminPort)],

@@ -11,7 +11,7 @@ import {
 import { InjectDataSource } from "@nestjs/typeorm";
 import { ConfigService } from "@nestjs/config";
 import { createHash } from "node:crypto";
-import { DataSource, In, Not } from "typeorm";
+import { DataSource, EntityManager, In, Not } from "typeorm";
 import type { CommissionLifecycle } from "@rad/types";
 import { Commission } from "../database/entities/commission.entity";
 import { CommissionCase } from "../database/entities/commission-case.entity";
@@ -27,6 +27,8 @@ import type { ResolveCommissionPaymentAttemptDto } from "./dto";
 import { IdentityService } from "../common/identity.service";
 import { canAdmin } from "../admin/permissions";
 import { NoticesService } from "../notices/notices.service";
+import { CommissionNotificationsService } from "../commission-notifications/commission-notifications.service";
+import { recipientsForNotice } from "../commission-notifications/notice-map";
 import type { CommissionNoticeKind } from "../notices/notice-kinds";
 import {
   requestZarinpalPayment,
@@ -68,7 +70,46 @@ export class CommissionPaymentsService {
     private readonly identity: IdentityService,
     private readonly config: ConfigService,
     @Optional() private readonly notices?: NoticesService,
+    @Optional()
+    private readonly smsNotifications?: CommissionNotificationsService,
   ) {}
+
+  private async enqueueSms(
+    manager: EntityManager,
+    input: {
+      commissionId: string;
+      operationId: string;
+      kind: string;
+      targets: {
+        customer?: boolean;
+        artist?: boolean;
+        finance?: boolean;
+        managers?: boolean;
+      };
+      variant?: "refund_completed" | "refund_failed" | "refund_pending";
+    },
+  ) {
+    if (!this.smsNotifications) return;
+    const commission = await manager
+      .getRepository(Commission)
+      .findOne({ where: { id: input.commissionId } });
+    if (!commission) return;
+    await this.smsNotifications.persist(manager, {
+      commissionId: input.commissionId,
+      eventType: input.kind,
+      operationId: input.operationId,
+      lifecycleRevision: commission.lifecycle?.revision ?? null,
+      recipients: recipientsForNotice({
+        kind: input.kind,
+        targets: input.targets,
+        ownerUserId: commission.ownerKey.startsWith("user:")
+          ? commission.ownerKey.slice(5)
+          : null,
+        artistId: commission.lifecycle?.assignedArtistId ?? null,
+        variant: input.variant,
+      }),
+    });
+  }
 
   private async notifyFinancial(
     commissionId: string,
@@ -721,6 +762,20 @@ export class CommissionPaymentsService {
           await manager
             .getRepository(Commission)
             .update({ id: commissionId }, { lifecycle: next });
+          await this.enqueueSms(manager, {
+            commissionId,
+            operationId: `gateway:${current.id}`,
+            kind: financial.requiresReconciliation
+              ? "commission_payment_reconciliation"
+              : currentKindNotice(current.kind),
+            targets: {
+              customer: !financial.requiresReconciliation,
+              artist:
+                !financial.requiresReconciliation &&
+                (current.kind === "deposit" || current.kind === "balance"),
+              finance: true,
+            },
+          });
           return financial.requiresReconciliation;
         },
       );
@@ -864,6 +919,12 @@ export class CommissionPaymentsService {
           { id: commissionId },
           { lifecycle: { ...lifecycle, revision: lifecycle.revision + 1 } },
         );
+      await this.enqueueSms(manager, {
+        commissionId,
+        operationId,
+        kind: "commission_settlement_requested",
+        targets: { customer: true, finance: true },
+      });
       return result;
     });
     await this.notifyFinancial(
@@ -1126,6 +1187,23 @@ export class CommissionPaymentsService {
       await manager
         .getRepository(Commission)
         .update({ id: attempt.commissionId }, { lifecycle: nextLifecycle });
+      if (input.decision === "confirm_payment") {
+        const verified = !reconciliationRequired;
+        await this.enqueueSms(manager, {
+          commissionId: attempt.commissionId,
+          operationId: input.operationId,
+          kind: verified
+            ? currentKindNotice(attempt.kind)
+            : "commission_payment_reconciliation",
+          targets: {
+            customer: verified,
+            artist:
+              verified &&
+              (attempt.kind === "deposit" || attempt.kind === "balance"),
+            finance: true,
+          },
+        });
+      }
       return { result: response, duplicate: false };
     });
     if (!outcome.duplicate && outcome.result.decision === "confirm_payment")
@@ -1231,7 +1309,17 @@ export class CommissionPaymentsService {
           },
         ],
       });
-      return manager.getRepository(CommissionRefund).save(refund);
+      const savedRefund = await manager
+        .getRepository(CommissionRefund)
+        .save(refund);
+      await this.enqueueSms(manager, {
+        commissionId,
+        operationId: input.operationId,
+        kind: "commission_refund_updated",
+        targets: { customer: true, finance: true },
+        variant: "refund_pending",
+      });
+      return savedRefund;
     });
     await this.notifyFinancial(commissionId, "commission_refund_updated", {
       customer: true,
@@ -1371,6 +1459,14 @@ export class CommissionPaymentsService {
           }),
         );
       }
+      await this.enqueueSms(manager, {
+        commissionId,
+        operationId: input.operationId,
+        kind: "commission_refund_updated",
+        targets: { customer: true, finance: true },
+        variant:
+          input.decision === "complete" ? "refund_completed" : "refund_failed",
+      });
       return refund;
     });
     await this.notifyFinancial(commissionId, "commission_refund_updated", {

@@ -30,6 +30,7 @@ import {
 } from "./customer-actions";
 import { CommissionPaymentPanel } from "./commission-payment-panel";
 import { CommissionProductionPanel } from "./commission-production-panel";
+import { selectCommissionDetail } from "./select-commission-detail";
 
 export function CustomerMakingDetail({ id }: { id: string }) {
   const { get, ready, refreshCommission } = useMaking();
@@ -37,7 +38,7 @@ export function CustomerMakingDetail({ id }: { id: string }) {
   const { locale, t } = useLocale();
   const demo = isDemoCommission(id);
   const [remote, setRemote] = useState<MakingCommission | undefined>();
-  const commission = get(id) ?? remote;
+  const commission = selectCommissionDetail(get(id), remote);
   const wrap = (children: ReactNode) =>
     demo ? children : <AccountShell requireAuth>{children}</AccountShell>;
 

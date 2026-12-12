@@ -12,6 +12,10 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { readRuntimeState, type E2eRuntimeState } from "../support/state";
+import {
+  expectNoNotification,
+  expectNotification,
+} from "../support/commission-notifications";
 
 const widths = [375, 390, 768, 1024, 1280, 1440];
 const pngPath = path.join(tmpdir(), "rad-phase5-production.png");
@@ -483,6 +487,12 @@ test.describe("@commission Phase 5 production browser", () => {
     await artist.page.reload({ waitUntil: "domcontentloaded" });
     await artist.page.getByTestId("production-start").click();
     await expect(artist.page.getByTestId("production-timeline")).toBeVisible();
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.production.started",
+      "customer",
+    );
     await expect(
       artist.page.getByTestId("production-stage").first(),
     ).toHaveAttribute("data-state", "current");
@@ -506,12 +516,23 @@ test.describe("@commission Phase 5 production browser", () => {
     await expect(customer.page.getByText("یادداشت داخلی کارگاه")).toHaveCount(
       0,
     );
+    await expectNoNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.production.progress",
+    );
     await expect(
       customer.page.getByTestId("production-timeline"),
     ).toBeVisible();
 
     await artist.page.reload({ waitUntil: "domcontentloaded" });
     await walkStages(artist.page);
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.production.progress",
+      "customer",
+    );
     await shots(artist.page, testInfo, "production-stages");
     const quality = artist.page.locator('[data-testid="quality-control"]');
     await expect(quality).toBeVisible();
@@ -528,6 +549,12 @@ test.describe("@commission Phase 5 production browser", () => {
     await expect(customer.page.getByTestId("artwork-reveal")).toContainText(
       "اثر نهایی آماده است.",
     );
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.artwork.ready",
+      "customer",
+    );
     await shots(customer.page, testInfo, "artwork-reveal");
 
     await artist.page.reload({ waitUntil: "domcontentloaded" });
@@ -540,6 +567,12 @@ test.describe("@commission Phase 5 production browser", () => {
         return (await payments.json()).settlementRequested;
       })
       .toBe(true);
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.settlement.requested",
+      "customer",
+    );
     await customer.page.goto(
       `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
       { waitUntil: "domcontentloaded" },
@@ -551,6 +584,18 @@ test.describe("@commission Phase 5 production browser", () => {
     );
     await customer.page.locator("#mock-pay").click();
     await expect(customer.page).toHaveURL(/payment=verified/);
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.settlement.verified",
+      "customer",
+    );
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.settlement.verified",
+      "artist",
+    );
 
     await ensureAddress(
       customer.page,
@@ -611,6 +656,17 @@ test.describe("@commission Phase 5 production browser", () => {
     expect(dispatchedBody.lifecycle.phase).toBe("fulfillment");
     expect(dispatchedBody.lifecycle.shipmentStatus).toBe("dispatched");
     expect(dispatchedBody.lifecycle.phase).not.toBe("delivered");
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.dispatched",
+      "customer",
+    );
+    await expectNoNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.completed",
+    );
     await customer.page.reload({ waitUntil: "domcontentloaded" });
     await expect(customer.page.getByTestId("shipment-tracking")).toContainText(
       "RAD1234",
@@ -828,6 +884,20 @@ test.describe("@commission Phase 5 production browser", () => {
     await customer.page.reload({ waitUntil: "domcontentloaded" });
 
     await customer.page.getByTestId("confirm-delivery").click();
+    await expect
+      .poll(async () => {
+        const delivered = await customer.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}`,
+        );
+        return (await delivered.json()).lifecycle.shipmentStatus;
+      })
+      .toBe("delivered");
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.delivery.confirmed",
+      "customer",
+    );
     await expect(customer.page.getByTestId("damage-report")).toBeVisible();
     await shots(customer.page, testInfo, "delivery-confirmation");
     const damage = customer.page.locator('[data-testid="damage-report"]');
@@ -836,6 +906,12 @@ test.describe("@commission Phase 5 production browser", () => {
     await damage.getByRole("button", { name: "گزارش آسیب" }).click();
     await expect(customer.page.getByTestId("production-cases")).toContainText(
       "لبه کار در حمل آسیب دیده است.",
+    );
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.damage.reported",
+      "manager",
     );
     await shots(customer.page, testInfo, "damage-report");
     const blockedComplete = await manager.context.request.post(
@@ -875,6 +951,18 @@ test.describe("@commission Phase 5 production browser", () => {
     expect(Number(activeBefore.rows[0].count)).toBeGreaterThan(0);
     await manager.page.getByTestId("complete-commission").click();
     await expect(manager.page.getByText("completed")).toBeVisible();
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.completed",
+      "customer",
+    );
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.completed.artist",
+      "artist",
+    );
     const activeAfter = await sql(
       state.databaseUrl,
       `SELECT count(*)::int AS count FROM "Commission" WHERE id=$1 AND lifecycle->>'phase'='delivered'`,
@@ -930,7 +1018,17 @@ test.describe("@commission Phase 5 production browser", () => {
       "اثر همان توافق بود.",
       { timeout: 30_000 },
     );
+    const revealLoaded = customer.page.waitForResponse(
+      (response) =>
+        response.url().includes(`/commissions/${commissionId}/production`) &&
+        response.ok(),
+    );
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    const revealResponse = await revealLoaded;
+    const revealBody = (await revealResponse.json()) as {
+      reveals?: unknown[];
+    };
+    expect(revealBody.reveals?.length ?? 0).toBeGreaterThan(0);
     await expect(customer.page.getByTestId("artwork-reveal")).toBeVisible();
     await expect(
       customer.page.getByTestId("production-timeline"),
@@ -1023,6 +1121,18 @@ test.describe("@commission Phase 5 production browser", () => {
     await delay.locator('[name="date"]').fill(later);
     await delay.getByRole("button", { name: "ثبت تأخیر" }).click();
     await expect(artist.page.getByText("خشک شدن طولانی‌تر شد")).toBeVisible();
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.delay.reported",
+      "customer",
+    );
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.delay.reported.manager",
+      "manager",
+    );
     await shots(artist.page, testInfo, "delay-report");
     await customer.page.goto(
       `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
@@ -1041,6 +1151,12 @@ test.describe("@commission Phase 5 production browser", () => {
     await amendment.getByRole("button", { name: "پیشنهاد تغییر" }).click();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
     await expect(customer.page.getByTestId("amendment-reject")).toBeEnabled();
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.amendment.requested",
+      "customer",
+    );
     await customer.page.getByTestId("amendment-reject").click();
     await expect(
       customer.page
@@ -1398,6 +1514,22 @@ test.describe("@commission Phase 5 production browser", () => {
         return (await shipped.json()).lifecycle.shipmentStatus;
       })
       .toBe("dispatched");
+    await expectNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.handoff",
+      "customer",
+    );
+    await expectNoNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.dispatched",
+    );
+    await expectNoNotification(
+      state.databaseUrl,
+      commissionId,
+      "commission.completed",
+    );
     const shippedBody = await (
       await customer.context.request.get(
         `${state.apiUrl}/commissions/${commissionId}`,

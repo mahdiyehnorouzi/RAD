@@ -7,7 +7,8 @@ export type CommissionDetailTabId =
   | "assignment"
   | "payments"
   | "agreement"
-  | "production";
+  | "production"
+  | "notifications";
 
 export type CommissionDetailTab = {
   id: CommissionDetailTabId;
@@ -58,6 +59,7 @@ export function commissionDetailTabs(input: {
   canRefundFinance?: boolean;
   canReconcileFinance?: boolean;
   canWrite?: boolean;
+  canReadNotifications?: boolean;
 }): CommissionDetailTab[] {
   const tabs = [...BASE_TABS];
   if (commissionDecisionTabVisible(input)) {
@@ -71,6 +73,8 @@ export function commissionDetailTabs(input: {
   )
     tabs.push(PAYMENTS_TAB);
   if (input.canWrite) tabs.push(AGREEMENT_TAB);
+  if (input.canReadNotifications)
+    tabs.push({ id: "notifications", label: "اعلان‌ها" });
   return tabs;
 }
 

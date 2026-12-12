@@ -3337,6 +3337,23 @@ button.commission-card {
   border-radius: var(--radius-md);
   padding: 22px;
 }
+.commission-notification-scroll {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.commission-notification-scroll table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+}
+.commission-notification-scroll th,
+.commission-notification-scroll td {
+  padding: 8px 10px;
+  text-align: start;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--line);
+}
 /* Scoped to the element for the same reason as `button.commission-card`
    above: this is a <button> (@rad/ui's Button), and `display: none` here
    must deterministically beat `.rad-button`'s `display: inline-flex`
