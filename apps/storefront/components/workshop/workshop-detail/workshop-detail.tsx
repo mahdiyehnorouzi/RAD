@@ -2,6 +2,7 @@
 import "./workshop-detail.css";
 
 import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { copy, deadlineWarning } from "@/lib/making";
 import { useMaking } from "@/hooks/use-making-workspace";
 import { useLocale } from "@/components/i18n";
@@ -12,11 +13,13 @@ import { CommissionNegotiationPanel } from "@/components/making/negotiation-pane
 import { CommissionProductionPanel } from "@/components/making/customer-detail/commission-production-panel";
 import { useCommerce } from "@/components/commerce";
 import { CardListSkeleton } from "@/components/ui/skeleton";
+import { AccountLogin } from "@/components/account/account-page/account-login";
 
 export function ArtistWorkshopDetail({ id }: { id: string }) {
   const making = useMaking();
   const { locale, t } = useLocale();
   const { user } = useCommerce();
+  const pathname = usePathname();
   const commission = making.get(id);
   const [tab, setTab] = useState<"work" | "audit">("work");
 
@@ -27,6 +30,8 @@ export function ArtistWorkshopDetail({ id }: { id: string }) {
       </section>
     );
   }
+
+  if (!user) return <AccountLogin returnTo={pathname} />;
 
   if (!commission) {
     return (

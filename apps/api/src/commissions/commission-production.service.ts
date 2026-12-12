@@ -39,6 +39,11 @@ import {
 } from "../database/entities";
 import { newDbId } from "../database/ids";
 import { NoticesService } from "../notices/notices.service";
+import { CommissionNotificationsService } from "../commission-notifications/commission-notifications.service";
+import {
+  recipientsForNotice,
+  dispatchTemplateKey,
+} from "../commission-notifications/notice-map";
 import type { CommissionNoticeKind } from "../notices/notice-kinds";
 import { CommissionAttachmentStorageService } from "./commission-attachment-storage.service";
 import {
@@ -114,6 +119,8 @@ export class CommissionProductionService {
     private readonly notices: NoticesService,
     @Optional()
     private readonly attachmentStorage?: CommissionAttachmentStorageService,
+    @Optional()
+    private readonly smsNotifications?: CommissionNotificationsService,
   ) {}
 
   async view(
@@ -277,6 +284,45 @@ export class CommissionProductionService {
           result,
         }),
       );
+      if (
+        notice &&
+        this.smsNotifications &&
+        !(
+          notice.kind === "commission_production_started" &&
+          (next.depositStatus !== "verified" || next.blocked)
+        )
+      ) {
+        const ownerUserId = row.ownerKey.startsWith("user:")
+          ? row.ownerKey.slice(5)
+          : null;
+        const kind = notice.kind;
+        const recipients = recipientsForNotice({
+          kind,
+          targets: notice,
+          ownerUserId,
+          artistId: next.assignedArtistId,
+        }).map((recipient) =>
+          kind === "commission_dispatched"
+            ? {
+                ...recipient,
+                templateKey: dispatchTemplateKey({
+                  methodId: state?.shipment?.methodId ?? null,
+                  trackingNumber: state?.shipment?.trackingNumber ?? null,
+                }),
+              }
+            : recipient,
+        );
+        await this.smsNotifications.persist(manager, {
+          commissionId,
+          eventType: kind,
+          operationId: request.operationId,
+          lifecycleRevision: next.revision,
+          variables: {
+            trackingCode: state?.shipment?.trackingNumber ?? "",
+          },
+          recipients,
+        });
+      }
       ownerKey = row.ownerKey;
       artistId = next.assignedArtistId;
       return { result, duplicate: false };

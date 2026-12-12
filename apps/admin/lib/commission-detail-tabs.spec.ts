@@ -146,3 +146,26 @@ test("mobile CSS keeps the tab strip a real scrollport instead of clipping it on
   );
   assert.match(css, /\.commission-tabs[\s\S]{0,400}overflow-x:\s*auto/);
 });
+
+test("notification monitoring is a separate tab and does not replace the base tabs", () => {
+  const without = commissionDetailTabs({
+    stage: "in_production",
+    nextActor: "studio",
+    canWrite: true,
+  }).map((tab) => tab.id);
+  assert.equal(without.includes("notifications"), false);
+  const withAccess = commissionDetailTabs({
+    stage: "in_production",
+    nextActor: "studio",
+    canWrite: true,
+    canReadNotifications: true,
+  }).map((tab) => tab.id);
+  assert.ok(withAccess.includes("notifications"));
+  assert.deepEqual(withAccess.slice(0, 5), [
+    "summary",
+    "files",
+    "messages",
+    "history",
+    "production",
+  ]);
+});

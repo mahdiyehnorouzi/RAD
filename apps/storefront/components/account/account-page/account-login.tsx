@@ -23,7 +23,25 @@ type AuthMethod = "otp" | "password";
 type PasswordMode = "signin" | "signup" | "forgot" | "reset";
 
 function safeReturnTo(value?: string | null) {
-  if (!value || !value.startsWith("/") || value.startsWith("//"))
+  if (
+    !value ||
+    !value.startsWith("/") ||
+    value.startsWith("//") ||
+    value.includes("\\")
+  )
+    return "/account";
+  let decoded = value;
+  try {
+    decoded = decodeURIComponent(value);
+  } catch {
+    return "/account";
+  }
+  if (
+    !decoded.startsWith("/") ||
+    decoded.startsWith("//") ||
+    decoded.includes("\\") ||
+    decoded.includes("://")
+  )
     return "/account";
   return value;
 }
