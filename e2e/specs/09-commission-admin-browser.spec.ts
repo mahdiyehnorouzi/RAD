@@ -770,7 +770,16 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
         return JSON.stringify(await response.json());
       })
       .toContain("پیام هنرمند از کارگاه آزمایشی");
+    const detailAfterReload = customer.page.waitForResponse(
+      (response) =>
+        response.url().includes(`/commissions/${commissionId}`) &&
+        response.request().method() === "GET" &&
+        response.ok(),
+    );
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    expect(await (await detailAfterReload).text()).toContain(
+      "پیام هنرمند از کارگاه آزمایشی",
+    );
     await expect(
       customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),
     ).toBeVisible();
@@ -970,7 +979,16 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       editor.context.close(),
       viewer.context.close(),
     ]);
+    const detailStillVisible = customer.page.waitForResponse(
+      (response) =>
+        response.url().includes(`/commissions/${commissionId}`) &&
+        response.request().method() === "GET" &&
+        response.ok(),
+    );
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    const persisted = await (await detailStillVisible).text();
+    expect(persisted).toContain("پیام هنرمند از کارگاه آزمایشی");
+    expect(persisted).toContain("پاسخ مشتری از مرورگر آزمایشی");
     await expect(
       customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),
     ).toBeVisible();

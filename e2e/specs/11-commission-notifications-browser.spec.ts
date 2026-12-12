@@ -287,9 +287,14 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
     viewport: { width: 390, height: 900 },
   });
   const loggedOutPage = await loggedOut.newPage();
-  await loggedOutPage.goto(`${state.storefrontUrl}/fa/making/${commission.id}`);
+  await loggedOutPage.goto(
+    `${state.storefrontUrl}/fa/making/${commission.id}`,
+    { waitUntil: "domcontentloaded" },
+  );
   await expect(loggedOutPage.locator("form")).toBeVisible();
-  await loggedOutPage.goto(`${state.storefrontUrl}/fa/account/notifications`);
+  await loggedOutPage.goto(`${state.storefrontUrl}/fa/account/notifications`, {
+    waitUntil: "domcontentloaded",
+  });
   for (const width of widths)
     await shot(
       loggedOutPage,
@@ -298,7 +303,9 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
       width,
       "rtl",
     );
-  await loggedOutPage.goto(`${state.storefrontUrl}/en/account/notifications`);
+  await loggedOutPage.goto(`${state.storefrontUrl}/en/account/notifications`, {
+    waitUntil: "domcontentloaded",
+  });
   for (const width of widths)
     await shot(
       loggedOutPage,

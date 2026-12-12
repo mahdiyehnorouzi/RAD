@@ -31,13 +31,23 @@ import {
 import { CommissionPaymentPanel } from "./commission-payment-panel";
 import { CommissionProductionPanel } from "./commission-production-panel";
 
+function newerCommission(
+  remote: MakingCommission | undefined,
+  cached: MakingCommission | undefined,
+) {
+  if (!remote) return cached;
+  if (!cached || remote.updatedAt > cached.updatedAt) return remote;
+  if (cached.updatedAt > remote.updatedAt) return cached;
+  return remote.messages.length >= cached.messages.length ? remote : cached;
+}
+
 export function CustomerMakingDetail({ id }: { id: string }) {
   const { get, ready, refreshCommission } = useMaking();
   const { user } = useCommerce();
   const { locale, t } = useLocale();
   const demo = isDemoCommission(id);
   const [remote, setRemote] = useState<MakingCommission | undefined>();
-  const commission = get(id) ?? remote;
+  const commission = newerCommission(remote, get(id));
   const wrap = (children: ReactNode) =>
     demo ? children : <AccountShell requireAuth>{children}</AccountShell>;
 
