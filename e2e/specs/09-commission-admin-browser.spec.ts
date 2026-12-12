@@ -761,6 +761,15 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       manager.page.getByText("پیام مدیر از مرورگر آزمایشی"),
     ).toBeVisible();
 
+    await expect
+      .poll(async () => {
+        const response = await customer.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}`,
+        );
+        if (!response.ok()) return "";
+        return JSON.stringify(await response.json());
+      })
+      .toContain("پیام هنرمند از کارگاه آزمایشی");
     await customer.page.reload({ waitUntil: "domcontentloaded" });
     await expect(
       customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),

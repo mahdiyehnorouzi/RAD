@@ -12,6 +12,7 @@ import { CommissionProductionState } from "./commission-production-state.entity"
 import { CommissionProductionEvent } from "./commission-production-event.entity";
 import { CommissionAmendment } from "./commission-amendment.entity";
 import { CommissionCase } from "./commission-case.entity";
+import { CommissionNotification } from "./commission-notification.entity";
 import { ContactMessage } from "./contact-message.entity";
 import { CustomerAddress } from "./customer-address.entity";
 import { DamageReport } from "./damage-report.entity";
@@ -73,6 +74,7 @@ export const entities = [
   CommissionProductionEvent,
   CommissionAmendment,
   CommissionCase,
+  CommissionNotification,
   PaymentIntent,
   ContactMessage,
   CustomerAddress,
@@ -99,6 +101,7 @@ export {
   CommissionProductionEvent,
   CommissionAmendment,
   CommissionCase,
+  CommissionNotification,
   ContactMessage,
   CustomerAddress,
   DamageReport,

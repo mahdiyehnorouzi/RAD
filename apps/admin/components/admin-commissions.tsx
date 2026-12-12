@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 import { AdminMessageComposer, AdminSearchField, Button } from "@rad/ui";
 import { CommissionProductionPanel } from "./commission-production-panel";
+import { CommissionNotificationPanel } from "./commission-notification-panel";
 import {
   commissionStageLabels,
   commissionStageOrder,
@@ -1007,6 +1008,7 @@ function CommissionDetail({
     canRefundFinance,
     canReconcileFinance,
     canWrite,
+    canReadNotifications: canWrite || canReviewFinance || canAssign,
   });
 
   return (
@@ -1150,6 +1152,15 @@ function CommissionDetail({
         <CommissionProductionPanel
           commissionId={commission.id}
           canWrite={canWrite}
+        />
+      ) : null}
+
+      {tab === "notifications" &&
+      (canWrite || canReviewFinance || canAssign) ? (
+        <CommissionNotificationPanel
+          commissionId={commission.id}
+          canWrite={canWrite}
+          canReviewFinance={canReviewFinance}
         />
       ) : null}
 

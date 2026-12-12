@@ -39,6 +39,8 @@ import {
 } from "../database/entities";
 import { newDbId } from "../database/ids";
 import { NoticesService } from "../notices/notices.service";
+import { CommissionNotificationsService } from "../commission-notifications/commission-notifications.service";
+import { recipientsForNotice } from "../commission-notifications/notice-map";
 import type { CommissionNoticeKind } from "../notices/notice-kinds";
 import { CommissionAttachmentStorageService } from "./commission-attachment-storage.service";
 import {
@@ -114,6 +116,8 @@ export class CommissionProductionService {
     private readonly notices: NoticesService,
     @Optional()
     private readonly attachmentStorage?: CommissionAttachmentStorageService,
+    @Optional()
+    private readonly smsNotifications?: CommissionNotificationsService,
   ) {}
 
   async view(
@@ -277,6 +281,33 @@ export class CommissionProductionService {
           result,
         }),
       );
+      if (
+        notice &&
+        this.smsNotifications &&
+        !(
+          notice.kind === "commission_production_started" &&
+          (next.depositStatus !== "verified" || next.blocked)
+        )
+      ) {
+        const ownerUserId = row.ownerKey.startsWith("user:")
+          ? row.ownerKey.slice(5)
+          : null;
+        await this.smsNotifications.persist(manager, {
+          commissionId,
+          eventType: notice.kind,
+          operationId: request.operationId,
+          lifecycleRevision: next.revision,
+          variables: {
+            trackingCode: state?.shipment?.trackingNumber ?? "",
+          },
+          recipients: recipientsForNotice({
+            kind: notice.kind,
+            targets: notice,
+            ownerUserId,
+            artistId: next.assignedArtistId,
+          }),
+        });
+      }
       ownerKey = row.ownerKey;
       artistId = next.assignedArtistId;
       return { result, duplicate: false };

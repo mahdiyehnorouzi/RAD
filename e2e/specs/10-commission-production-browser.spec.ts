@@ -930,7 +930,17 @@ test.describe("@commission Phase 5 production browser", () => {
       "اثر همان توافق بود.",
       { timeout: 30_000 },
     );
+    const revealLoaded = customer.page.waitForResponse(
+      (response) =>
+        response.url().includes(`/commissions/${commissionId}/production`) &&
+        response.ok(),
+    );
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    const revealResponse = await revealLoaded;
+    const revealBody = (await revealResponse.json()) as {
+      reveals?: unknown[];
+    };
+    expect(revealBody.reveals?.length ?? 0).toBeGreaterThan(0);
     await expect(customer.page.getByTestId("artwork-reveal")).toBeVisible();
     await expect(
       customer.page.getByTestId("production-timeline"),

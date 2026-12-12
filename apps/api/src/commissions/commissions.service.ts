@@ -24,6 +24,9 @@ import {
 } from "../database/entities";
 import { IdentityService } from "../common/identity.service";
 import { NoticesService } from "../notices/notices.service";
+import { CommissionNotificationsService } from "../commission-notifications/commission-notifications.service";
+import type { NotificationRecipient } from "../commission-notifications/commission-notifications.service";
+import { recipientsForNotice } from "../commission-notifications/notice-map";
 import { noticeForStageChange } from "../notices/notice-kinds";
 import type { Actor } from "../common/identity";
 import { COMMISSION_POLICY_SLUGS } from "../policies/const";
@@ -167,7 +170,25 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     private readonly attachmentRows?: Repository<CommissionAttachment>,
     @Optional()
     private readonly attachmentStorage?: CommissionAttachmentStorageService,
+    @Optional()
+    private readonly smsNotifications?: CommissionNotificationsService,
   ) {}
+
+  private async enqueueSms(
+    manager: EntityManager,
+    input: {
+      commissionId: string;
+      operationId: string;
+      eventType: string;
+      recipients: NotificationRecipient[];
+      variables?: Record<string, string>;
+      aggregate?: boolean;
+      lifecycleRevision?: number | null;
+    },
+  ) {
+    if (!this.smsNotifications || !input.recipients.length) return;
+    await this.smsNotifications.persist(manager, input);
+  }
 
   private async notifyFinancialEvent(
     id: string,
@@ -937,6 +958,43 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
           randomUUID(),
         ],
       );
+      if (!wasDuplicate && this.smsNotifications) {
+        const ownerUserId = ownerKey.startsWith("user:")
+          ? ownerKey.slice(5)
+          : null;
+        const recipients: NotificationRecipient[] = [
+          {
+            userId: null,
+            role: "manager",
+            templateKey: "commission.registered.manager",
+          },
+        ];
+        if (ownerUserId)
+          recipients.push({
+            userId: ownerUserId,
+            role: "customer",
+            templateKey: "commission.registered.customer",
+          });
+        if (assignedArtistId)
+          recipients.push({
+            userId: assignedArtistId,
+            role: "artist",
+            templateKey: "commission.assigned.artist",
+          });
+        else
+          recipients.push({
+            userId: null,
+            role: "manager",
+            templateKey: "commission.unassigned.manager",
+          });
+        await this.enqueueSms(manager, {
+          commissionId: payload.id,
+          operationId,
+          eventType: "commission.registered",
+          recipients,
+          lifecycleRevision: lifecycle.revision,
+        });
+      }
     });
     if (assignedArtistId && !wasDuplicate) {
       void this.notices
@@ -1003,6 +1061,23 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
           operationId,
         }),
       (currentRow) => this.requireOwnedActor(actor, currentRow),
+      async (manager, _current, changed, locked) => {
+        const artistId = this.lifecycle(locked).assignedArtistId;
+        if (!artistId) return;
+        await this.enqueueSms(manager, {
+          commissionId: id,
+          operationId: operationId ?? changed.messages.at(-1)?.id ?? "message",
+          eventType: "commission.message",
+          aggregate: true,
+          recipients: [
+            {
+              userId: artistId,
+              role: "artist",
+              templateKey: "commission.message.artist",
+            },
+          ],
+        });
+      },
     );
     const assignedArtistId = this.lifecycle(row).assignedArtistId;
     if (previous !== next && assignedArtistId) {
@@ -1504,6 +1579,20 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
           revision: lifecycle.revision + 1,
         };
         await commissions.update({ id }, { lifecycle: nextLifecycle });
+        await this.enqueueSms(manager, {
+          commissionId: id,
+          operationId: input.operationId,
+          eventType: "commission_receipt_submitted",
+          lifecycleRevision: nextLifecycle.revision,
+          recipients: recipientsForNotice({
+            kind: "commission_receipt_submitted",
+            targets: { finance: true },
+            ownerUserId: row.ownerKey.startsWith("user:")
+              ? row.ownerKey.slice(5)
+              : null,
+            artistId: lifecycle.assignedArtistId,
+          }),
+        });
         return { result: this.toEvidenceSummary(evidence), duplicate: false };
       },
     );
@@ -1833,6 +1922,30 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
             result,
           }),
         );
+        const approved = input.decision === "approve";
+        const kind = approved
+          ? evidence.kind === "deposit"
+            ? "commission_receipt_approved"
+            : "commission_settlement_verified"
+          : "commission_receipt_rejected";
+        await this.enqueueSms(manager, {
+          commissionId: id,
+          operationId: input.operationId,
+          eventType: kind,
+          lifecycleRevision: nextLifecycle.revision,
+          recipients: recipientsForNotice({
+            kind,
+            targets: {
+              customer: true,
+              artist: approved && evidence.kind === "deposit",
+              finance: true,
+            },
+            ownerUserId: row.ownerKey.startsWith("user:")
+              ? row.ownerKey.slice(5)
+              : null,
+            artistId: nextLifecycle.assignedArtistId,
+          }),
+        });
         return { result, duplicate: false };
       },
     );
@@ -1883,13 +1996,36 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     operationId?: string,
   ) {
     this.requireAdminPermission(actor, "commission.write");
-    const { row, previous, next } = await this.mutateCommission(id, (current) =>
-      addCommissionMessage(current, {
-        author: "artist",
-        body,
-        internal,
-        operationId,
-      }),
+    const { row, previous, next } = await this.mutateCommission(
+      id,
+      (current) =>
+        addCommissionMessage(current, {
+          author: "artist",
+          body,
+          internal,
+          operationId,
+        }),
+      undefined,
+      async (manager, _current, _changed, locked) => {
+        if (internal) return;
+        const ownerUserId = locked.ownerKey.startsWith("user:")
+          ? locked.ownerKey.slice(5)
+          : null;
+        if (!ownerUserId) return;
+        await this.enqueueSms(manager, {
+          commissionId: id,
+          operationId: operationId ?? "message",
+          eventType: "commission.message",
+          aggregate: true,
+          recipients: [
+            {
+              userId: ownerUserId,
+              role: "customer",
+              templateKey: "commission.message.customer",
+            },
+          ],
+        });
+      },
     );
     if (!internal && previous !== next) {
       try {
@@ -1942,6 +2078,25 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
           operationId,
         }),
       (currentRow) => this.assertAssignedArtist(actor, currentRow),
+      async (manager, _current, _changed, locked) => {
+        const ownerUserId = locked.ownerKey.startsWith("user:")
+          ? locked.ownerKey.slice(5)
+          : null;
+        if (!ownerUserId) return;
+        await this.enqueueSms(manager, {
+          commissionId: id,
+          operationId: operationId ?? "message",
+          eventType: "commission.message",
+          aggregate: true,
+          recipients: [
+            {
+              userId: ownerUserId,
+              role: "customer",
+              templateKey: "commission.message.customer",
+            },
+          ],
+        });
+      },
     );
     if (!internal && previous !== next) {
       try {
@@ -2230,6 +2385,43 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
             result: saved,
           }),
         );
+        if (command.type === "assign") {
+          const previousArtistId = lifecycle.assignedArtistId;
+          if (previousArtistId && previousArtistId !== command.artistId)
+            await this.smsNotifications?.suppressPendingForUser(
+              manager,
+              id,
+              previousArtistId,
+            );
+          const recipients: NotificationRecipient[] = [];
+          if (command.artistId)
+            recipients.push({
+              userId: command.artistId,
+              role: "artist",
+              templateKey: previousArtistId
+                ? "commission.reassigned.artist"
+                : "commission.assigned.artist",
+            });
+          else
+            recipients.push({
+              userId: null,
+              role: "manager",
+              templateKey: "commission.unassigned.manager",
+            });
+          if (previousArtistId && previousArtistId !== command.artistId)
+            recipients.push({
+              userId: previousArtistId,
+              role: "artist_former",
+              templateKey: "commission.reassigned.previous",
+            });
+          await this.enqueueSms(manager, {
+            commissionId: id,
+            operationId: request.operationId,
+            eventType: "commission.assign",
+            lifecycleRevision: nextLifecycle.revision,
+            recipients,
+          });
+        }
         return saved;
       },
     );
@@ -2578,6 +2770,59 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
             ? `user:${lifecycle.assignedArtistId}`
             : null
           : row.ownerKey;
+        const ownerUserId = row.ownerKey.startsWith("user:")
+          ? row.ownerKey.slice(5)
+          : null;
+        const artistId = lifecycle.assignedArtistId;
+        const recipients: NotificationRecipient[] = [];
+        if (command.type === "submit_specification" && ownerUserId)
+          recipients.push({
+            userId: ownerUserId,
+            role: "customer",
+            templateKey: "commission.specification.submitted",
+          });
+        if (command.type === "decide_specification" && artistId)
+          recipients.push({
+            userId: artistId,
+            role: "artist",
+            templateKey:
+              command.decision === "accept"
+                ? "commission.specification.accepted"
+                : "commission.specification.changes",
+          });
+        if (command.type === "submit_quote" && ownerUserId)
+          recipients.push({
+            userId: ownerUserId,
+            role: "customer",
+            templateKey: "commission.quote.submitted",
+          });
+        if (command.type === "decide_quote") {
+          if (expiredQuote && ownerUserId)
+            recipients.push({
+              userId: ownerUserId,
+              role: "customer",
+              templateKey: "commission.quote.expired",
+            });
+          else if (command.decision === "accept" && ownerUserId)
+            recipients.push({
+              userId: ownerUserId,
+              role: "customer",
+              templateKey: "commission.quote.accepted",
+            });
+          else if (artistId)
+            recipients.push({
+              userId: artistId,
+              role: "artist",
+              templateKey: "commission.quote.changes",
+            });
+        }
+        await this.enqueueSms(manager, {
+          commissionId: id,
+          operationId: request.operationId,
+          eventType: command.type,
+          lifecycleRevision: nextLifecycle.revision,
+          recipients,
+        });
         return result;
       },
     );
@@ -2674,6 +2919,12 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     id: string,
     mutate: (current: MakingCommission, row: Commission) => MakingCommission,
     guard?: (row: Commission) => void,
+    after?: (
+      manager: EntityManager,
+      current: MakingCommission,
+      next: MakingCommission,
+      row: Commission,
+    ) => Promise<void>,
   ): Promise<{
     row: Commission;
     previous: MakingCommission;
@@ -2707,6 +2958,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
             lifecycle: row.lifecycle ?? this.lifecycle(row),
           },
         );
+        if (after) await after(manager, current, next, row);
       }
       return { row, previous: current, next };
     });
