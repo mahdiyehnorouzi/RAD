@@ -884,13 +884,21 @@ test.describe("@commission Phase 5 production browser", () => {
     await customer.page.reload({ waitUntil: "domcontentloaded" });
 
     await customer.page.getByTestId("confirm-delivery").click();
-    await expect(customer.page.getByTestId("damage-report")).toBeVisible();
+    await expect
+      .poll(async () => {
+        const delivered = await customer.context.request.get(
+          `${state.apiUrl}/commissions/${commissionId}`,
+        );
+        return (await delivered.json()).lifecycle.shipmentStatus;
+      })
+      .toBe("delivered");
     await expectNotification(
       state.databaseUrl,
       commissionId,
       "commission.delivery.confirmed",
       "customer",
     );
+    await expect(customer.page.getByTestId("damage-report")).toBeVisible();
     await shots(customer.page, testInfo, "delivery-confirmation");
     const damage = customer.page.locator('[data-testid="damage-report"]');
     await damage.locator("textarea").fill("لبه کار در حمل آسیب دیده است.");
