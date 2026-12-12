@@ -1149,14 +1149,14 @@ test.describe("@commission Phase 5 production browser", () => {
     await amendment.locator('[name="summary"]').fill("لعاب تیره‌تر");
     await amendment.locator('[name="amount"]').fill("12000");
     await amendment.getByRole("button", { name: "پیشنهاد تغییر" }).click();
+    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(customer.page.getByTestId("amendment-reject")).toBeEnabled();
     await expectNotification(
       state.databaseUrl,
       commissionId,
       "commission.amendment.requested",
       "customer",
     );
-    await customer.page.reload({ waitUntil: "domcontentloaded" });
-    await expect(customer.page.getByTestId("amendment-reject")).toBeEnabled();
     await customer.page.getByTestId("amendment-reject").click();
     await expect(
       customer.page
