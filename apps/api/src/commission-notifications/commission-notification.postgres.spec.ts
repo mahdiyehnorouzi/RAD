@@ -122,52 +122,42 @@ before(async () => {
     undefined,
     notifications,
   );
-  await source
-    .getRepository(User)
-    .save([
-      source
-        .getRepository(User)
-        .create({
-          id: "customer-1",
-          name: "Customer",
-          email: "c@example.test",
-          phone: "09120000001",
-          role: "customer",
-          status: "active",
-        }),
-      source
-        .getRepository(User)
-        .create({
-          id: "artist-1",
-          name: "Artist",
-          email: "a@example.test",
-          phone: "09120000004",
-          role: "artist",
-          status: "active",
-        }),
-      source
-        .getRepository(User)
-        .create({
-          id: "manager-1",
-          name: "Manager",
-          email: "m@example.test",
-          phone: "09120000002",
-          role: "admin",
-          adminRole: "manager",
-          status: "active",
-        }),
-      source
-        .getRepository(User)
-        .create({
-          id: "finance-1",
-          name: "Finance",
-          email: "f@example.test",
-          phone: "09120000003",
-          role: "admin",
-          adminRole: "finance",
-          status: "active",
-        }),
-    ]);
+  await source.getRepository(User).save([
+    source.getRepository(User).create({
+      id: "customer-1",
+      name: "Customer",
+      email: "c@example.test",
+      phone: "09120000001",
+      role: "customer",
+      status: "active",
+    }),
+    source.getRepository(User).create({
+      id: "artist-1",
+      name: "Artist",
+      email: "a@example.test",
+      phone: "09120000004",
+      role: "artist",
+      status: "active",
+    }),
+    source.getRepository(User).create({
+      id: "manager-1",
+      name: "Manager",
+      email: "m@example.test",
+      phone: "09120000002",
+      role: "admin",
+      adminRole: "manager",
+      status: "active",
+    }),
+    source.getRepository(User).create({
+      id: "finance-1",
+      name: "Finance",
+      email: "f@example.test",
+      phone: "09120000003",
+      role: "admin",
+      adminRole: "finance",
+      status: "active",
+    }),
+  ]);
   await source.getRepository(Commission).save(
     source.getRepository(Commission).create({
       id: "commission-1",

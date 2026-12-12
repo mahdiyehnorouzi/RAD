@@ -209,29 +209,51 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
   );
   expect(customerSms.rows[0].count).toBe(0);
 
-  await manager.context.request.post(
+  const testResult = await manager.context.request.post(
     `${state.apiUrl}/admin/commission-notifications/test-result`,
     {
       data: { outcome: "transient", category: "timeout" },
     },
   );
-  await manager.context.request.post(
-    `${state.apiUrl}/admin/commission-notifications/process`,
-  );
+  expect(testResult.status(), await testResult.text()).toBeLessThan(400);
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const pending = await db.query(
+      `SELECT count(*)::int AS count FROM "CommissionNotification" WHERE "commissionId"=$1 AND status IN ('pending','processing')`,
+      [commission.id],
+    );
+    if (pending.rows[0].count === 0) break;
+    const processed = await manager.context.request.post(
+      `${state.apiUrl}/admin/commission-notifications/process`,
+    );
+    expect(processed.status(), await processed.text()).toBeLessThan(400);
+  }
   const retrying = await db.query(
     `SELECT status FROM "CommissionNotification" WHERE "commissionId"=$1 AND status='retry_scheduled'`,
     [commission.id],
   );
   expect(retrying.rowCount).toBeGreaterThan(0);
-  await manager.context.request.post(
+  const restored = await manager.context.request.post(
     `${state.apiUrl}/admin/commission-notifications/test-result`,
     {
       data: { outcome: "submitted", reference: "4242" },
     },
   );
-  await manager.context.request.post(
-    `${state.apiUrl}/admin/commission-notifications/process`,
+  expect(restored.status(), await restored.text()).toBeLessThan(400);
+  await db.query(
+    `UPDATE "CommissionNotification" SET "nextAttemptAt"=now() WHERE "commissionId"=$1 AND status='retry_scheduled'`,
+    [commission.id],
   );
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const waiting = await db.query(
+      `SELECT count(*)::int AS count FROM "CommissionNotification" WHERE "commissionId"=$1 AND status='retry_scheduled' AND "nextAttemptAt"<=now()`,
+      [commission.id],
+    );
+    if (waiting.rows[0].count === 0) break;
+    const processed = await manager.context.request.post(
+      `${state.apiUrl}/admin/commission-notifications/process`,
+    );
+    expect(processed.status(), await processed.text()).toBeLessThan(400);
+  }
   const submitted = await db.query(
     `SELECT count(*)::int AS count FROM "CommissionNotification" WHERE "commissionId"=$1 AND "providerReference"='4242'`,
     [commission.id],
