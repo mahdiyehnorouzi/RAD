@@ -21,6 +21,15 @@ let source: DataSource;
 let dir: string;
 let notifications: CommissionNotificationsService;
 let commissions: CommissionsService;
+const env: Record<string, string> = {
+  RAD_COMMISSION_SMS_MODE: "test",
+  STOREFRONT_ORIGIN: "https://shop.example",
+  RAD_ADMIN_ORIGIN: "https://admin.example",
+  RAD_COMMISSION_SMS_CALLBACK_SECRET: "callback-secret-value",
+  RAD_COMMISSION_SLA_RESPONSE_HOURS: "24",
+  RAD_COMMISSION_SLA_REMINDER_COOLDOWN_HOURS: "24",
+  RAD_COMMISSION_SMS_MAX_ATTEMPTS: "5",
+};
 
 const customer: Actor = {
   user: {
@@ -102,17 +111,7 @@ before(async () => {
   await runner.connect();
   await new AddArtistAssignment1794700000000().up(runner);
   await runner.release();
-  const config = {
-    get: (key: string) =>
-      ({
-        RAD_COMMISSION_SMS_MODE: "test",
-        STOREFRONT_ORIGIN: "https://shop.example",
-        RAD_ADMIN_ORIGIN: "https://admin.example",
-        RAD_COMMISSION_SMS_CALLBACK_SECRET: "callback-secret-value",
-        RAD_COMMISSION_SLA_RESPONSE_HOURS: "24",
-        RAD_COMMISSION_SLA_REMINDER_COOLDOWN_HOURS: "24",
-      })[key],
-  };
+  const config = { get: (key: string) => env[key] };
   notifications = new CommissionNotificationsService(source, config as never);
   commissions = new CommissionsService(
     source.getRepository(Commission),
@@ -430,6 +429,16 @@ test("a validated callback marks delivery and a bad secret does not", async () =
     `SELECT status FROM "CommissionNotification" WHERE "providerReference"='2002'`,
   );
   assert.equal(row[0].status, "delivered");
+  await notifications.markDelivered({
+    secret: "callback-secret-value",
+    providerReference: "2002",
+    delivered: true,
+  });
+  const again = await source.query(
+    `SELECT status, count(*)::int AS count FROM "CommissionNotification" WHERE "providerReference"='2002' GROUP BY status`,
+  );
+  assert.equal(again.length, 1);
+  assert.equal(again[0].status, "delivered");
 });
 
 test("SLA reminders stop after the phase changes and do not rewrite quote expiry", async () => {
@@ -478,4 +487,157 @@ test("SLA reminders stop after the phase changes and do not rewrite quote expiry
   const quotes = (stored.payload as { quotes?: Array<{ validUntil?: number }> })
     .quotes;
   assert.equal(quotes?.[0]?.validUntil, validUntil);
+});
+
+test("disabled SMS mode keeps the outbox row and does not send", async () => {
+  env.RAD_COMMISSION_SMS_MODE = "off";
+  try {
+    await source.transaction((manager) =>
+      notifications.persist(manager, {
+        commissionId: "commission-1",
+        eventType: "commission.message",
+        operationId: "mode-off",
+        recipients: [
+          {
+            userId: "customer-1",
+            role: "customer",
+            templateKey: "commission.message.customer",
+          },
+        ],
+      }),
+    );
+    const processed = await notifications.processBatch();
+    assert.deepEqual(processed, { processed: 0, skipped: true });
+    const row = await source.query(
+      `SELECT status FROM "CommissionNotification" WHERE "dedupKey" LIKE '%mode-off%'`,
+    );
+    assert.equal(row[0].status, "pending");
+    assert.equal((await notifications.evaluateSlas()).created, 0);
+  } finally {
+    env.RAD_COMMISSION_SMS_MODE = "test";
+  }
+});
+
+test("a permanent provider rejection is not retried and the attempt limit fails closed", async () => {
+  notifications.memoryGateway.result = {
+    outcome: "permanent",
+    category: "provider_rejected",
+  };
+  await source.transaction((manager) =>
+    notifications.persist(manager, {
+      commissionId: "commission-1",
+      eventType: "commission.production.progress",
+      operationId: "permanent-1",
+      recipients: [
+        {
+          userId: "customer-1",
+          role: "customer",
+          templateKey: "commission.production.progress",
+        },
+      ],
+    }),
+  );
+  await notifications.processBatch();
+  const failed = await source.query(
+    `SELECT status,"errorCategory" FROM "CommissionNotification" WHERE "eventType"='commission.production.progress'`,
+  );
+  assert.equal(failed[0].status, "failed");
+  assert.equal(failed[0].errorCategory, "provider_rejected");
+
+  env.RAD_COMMISSION_SMS_MAX_ATTEMPTS = "2";
+  notifications.memoryGateway.result = {
+    outcome: "transient",
+    category: "timeout",
+  };
+  try {
+    await source.transaction((manager) =>
+      notifications.persist(manager, {
+        commissionId: "commission-1",
+        eventType: "commission.feedback.requested",
+        operationId: "limit-1",
+        recipients: [
+          {
+            userId: "customer-1",
+            role: "customer",
+            templateKey: "commission.feedback.requested",
+          },
+        ],
+      }),
+    );
+    await notifications.processBatch();
+    await source.query(
+      `UPDATE "CommissionNotification" SET "nextAttemptAt"=now() WHERE "eventType"='commission.feedback.requested'`,
+    );
+    await notifications.processBatch();
+    const limited = await source.query(
+      `SELECT status,"attemptCount" FROM "CommissionNotification" WHERE "eventType"='commission.feedback.requested'`,
+    );
+    assert.equal(limited[0].status, "failed");
+    assert.equal(Number(limited[0].attemptCount), 2);
+  } finally {
+    env.RAD_COMMISSION_SMS_MAX_ATTEMPTS = "5";
+    notifications.memoryGateway.result = {
+      outcome: "submitted",
+      reference: "test-receipt",
+    };
+  }
+});
+
+test("a verified deposit stays verified when the provider later fails, and the callback key is not duplicated", async () => {
+  await source.transaction(async (manager) => {
+    await manager.query(
+      `UPDATE "Commission" SET lifecycle = jsonb_set(lifecycle, '{depositStatus}', '"verified"') WHERE id='commission-1'`,
+    );
+    await notifications.persist(manager, {
+      commissionId: "commission-1",
+      eventType: "commission_deposit_verified",
+      operationId: "gateway:attempt-1",
+      recipients: [
+        {
+          userId: "customer-1",
+          role: "customer",
+          templateKey: "commission.deposit.verified",
+        },
+      ],
+    });
+    await notifications.persist(manager, {
+      commissionId: "commission-1",
+      eventType: "commission_deposit_verified",
+      operationId: "gateway:attempt-1",
+      recipients: [
+        {
+          userId: "customer-1",
+          role: "customer",
+          templateKey: "commission.deposit.verified",
+        },
+      ],
+    });
+  });
+  const count = await source.query(
+    `SELECT count(*)::int AS count FROM "CommissionNotification" WHERE "dedupKey" LIKE '%gateway:attempt-1%'`,
+  );
+  assert.equal(count[0].count, 1);
+  notifications.memoryGateway.send = async () => {
+    throw new Error("provider down");
+  };
+  try {
+    await notifications.processBatch();
+  } finally {
+    notifications.memoryGateway.send = async (input) => {
+      notifications.memoryGateway.calls.push({
+        to: input.to,
+        templateKey: input.templateKey,
+        variables: [...input.variables],
+      });
+      return notifications.memoryGateway.result;
+    };
+  }
+  const deposit = await source.query(
+    `SELECT lifecycle->>'depositStatus' AS status FROM "Commission" WHERE id='commission-1'`,
+  );
+  assert.equal(deposit[0].status, "verified");
+  const notice = await source.query(
+    `SELECT status FROM "CommissionNotification" WHERE "dedupKey" LIKE '%gateway:attempt-1%'`,
+  );
+  assert.notEqual(notice[0].status, "delivered");
 });

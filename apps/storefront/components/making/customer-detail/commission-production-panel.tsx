@@ -74,6 +74,7 @@ export function CommissionProductionPanel({
       setView(
         await api<CommissionProductionView>(
           `/commissions/${commissionId}/production`,
+          { cache: "no-store" },
         ),
       );
     } catch (reason) {

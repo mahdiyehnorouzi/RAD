@@ -11,6 +11,11 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { readRuntimeState } from "../support/state";
+import {
+  expectNoNotification,
+  expectNotification,
+  notificationTemplates,
+} from "../support/commission-notifications";
 
 const widths = [375, 390, 768, 1024, 1280, 1440];
 async function tinyPng(color: { r: number; g: number; b: number }) {
@@ -1361,6 +1366,23 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     );
     expect(receiptA.status()).toBe(201);
     expect(receiptB.status(), await receiptB.text()).toBe(201);
+    await expectNotification(
+      state.databaseUrl,
+      approved.id,
+      "commission.receipt.submitted.customer",
+      "customer",
+    );
+    await expectNotification(
+      state.databaseUrl,
+      approved.id,
+      "commission.receipt.submitted",
+      "finance",
+    );
+    await expectNoNotification(
+      state.databaseUrl,
+      approved.id,
+      "commission.deposit.verified",
+    );
     const evidenceA = await receiptA.json();
     const evidenceB = await receiptB.json();
 
@@ -1547,9 +1569,22 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     const approvedCommission = await finance.context.request.get(
       `${state.apiUrl}/admin/commissions/${approved.id}`,
     );
-    expect((await approvedCommission.json()).lifecycle.depositStatus).toBe(
-      "verified",
+    const approvedBody = await approvedCommission.json();
+    expect(approvedBody.lifecycle.depositStatus).toBe("verified");
+    await expectNotification(
+      state.databaseUrl,
+      approved.id,
+      "commission.receipt.approved",
+      "customer",
     );
+    if (approvedBody.lifecycle.assignedArtistId) {
+      await expectNotification(
+        state.databaseUrl,
+        approved.id,
+        "commission.deposit.verified.artist",
+        "artist",
+      );
+    }
     for (const width of widths)
       await shot(
         finance.page,
@@ -1599,6 +1634,17 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     expect(rejectedEvidence.rejectionReason.fa).toBe("تصویر رسید خوانا نیست.");
     expect(rejectedEvidence.audit.at(-1).action).toBe("receipt_rejected");
     expect(rejectedEvidence.reviewedBy).toBe("user:e2e-finance");
+    await expectNotification(
+      state.databaseUrl,
+      rejected.id,
+      "commission.receipt.rejected",
+      "customer",
+    );
+    await expectNoNotification(
+      state.databaseUrl,
+      rejected.id,
+      "commission.deposit.verified",
+    );
     for (const width of widths)
       await shot(
         finance.page,
@@ -2272,6 +2318,14 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.apiUrl}/commissions/${commission.id}/payments`,
     );
     expect((await once.json()).financial.verifiedDepositToman).toBe(4000);
+    const depositNotices = await notificationTemplates(
+      state.databaseUrl,
+      commission.id,
+      "commission.deposit.verified",
+    );
+    expect(
+      depositNotices.filter((row) => row.recipientRole === "customer"),
+    ).toHaveLength(1);
 
     const late = await createOrderByApi(
       customer.context,
@@ -2300,6 +2354,17 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     ).json();
     expect(lateSummary.financial.requiresReconciliation).toBe(true);
     expect(lateSummary.financial.shippingAllowed).toBe(false);
+    await expectNotification(
+      state.databaseUrl,
+      late.id,
+      "commission.payment.reconciliation",
+      "finance",
+    );
+    await expectNoNotification(
+      state.databaseUrl,
+      late.id,
+      "commission.deposit.verified",
+    );
 
     await openAdminCommission(finance.page, state.adminUrl, commission.id);
     await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
@@ -2416,6 +2481,12 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     expect(afterSummary.financial.verifiedDepositToman).toBe(3000);
     expect(afterSummary.financial.productionAllowed).toBe(false);
     expect(afterSummary.refunds[0].status).toBe("completed");
+    await expectNotification(
+      state.databaseUrl,
+      commission.id,
+      "commission.refund.completed",
+      "customer",
+    );
     expect(afterSummary.refunds[0].completionEvidence).toBeUndefined();
     await customer.page.goto(
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,

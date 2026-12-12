@@ -1586,7 +1586,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
           lifecycleRevision: nextLifecycle.revision,
           recipients: recipientsForNotice({
             kind: "commission_receipt_submitted",
-            targets: { finance: true },
+            targets: { customer: true, finance: true },
             ownerUserId: row.ownerKey.startsWith("user:")
               ? row.ownerKey.slice(5)
               : null,
@@ -1937,7 +1937,7 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
             kind,
             targets: {
               customer: true,
-              artist: approved && evidence.kind === "deposit",
+              artist: approved,
               finance: true,
             },
             ownerUserId: row.ownerKey.startsWith("user:")

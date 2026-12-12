@@ -1459,6 +1459,9 @@ function CommissionAgreementPanel({
             id="quote-expiry"
             name="validUntil"
             type="datetime-local"
+            defaultValue={new Date(Date.now() + 72 * 60 * 60 * 1000)
+              .toISOString()
+              .slice(0, 16)}
             required
           />
           <label htmlFor="quote-explanation">توضیحات و شرایط</label>

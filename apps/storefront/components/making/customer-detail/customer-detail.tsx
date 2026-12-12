@@ -30,16 +30,7 @@ import {
 } from "./customer-actions";
 import { CommissionPaymentPanel } from "./commission-payment-panel";
 import { CommissionProductionPanel } from "./commission-production-panel";
-
-function newerCommission(
-  remote: MakingCommission | undefined,
-  cached: MakingCommission | undefined,
-) {
-  if (!remote) return cached;
-  if (!cached || remote.updatedAt > cached.updatedAt) return remote;
-  if (cached.updatedAt > remote.updatedAt) return cached;
-  return remote.messages.length >= cached.messages.length ? remote : cached;
-}
+import { selectCommissionDetail } from "./select-commission-detail";
 
 export function CustomerMakingDetail({ id }: { id: string }) {
   const { get, ready, refreshCommission } = useMaking();
@@ -47,7 +38,7 @@ export function CustomerMakingDetail({ id }: { id: string }) {
   const { locale, t } = useLocale();
   const demo = isDemoCommission(id);
   const [remote, setRemote] = useState<MakingCommission | undefined>();
-  const commission = newerCommission(remote, get(id));
+  const commission = selectCommissionDetail(get(id), remote);
   const wrap = (children: ReactNode) =>
     demo ? children : <AccountShell requireAuth>{children}</AccountShell>;
 

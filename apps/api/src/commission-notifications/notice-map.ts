@@ -17,7 +17,10 @@ const KIND_TEMPLATES: Record<
     artist: "commission.deposit.verified.artist",
     finance: "commission.deposit.verified",
   },
-  commission_receipt_submitted: { finance: "commission.receipt.submitted" },
+  commission_receipt_submitted: {
+    customer: "commission.receipt.submitted.customer",
+    finance: "commission.receipt.submitted",
+  },
   commission_receipt_approved: {
     customer: "commission.receipt.approved",
     artist: "commission.deposit.verified.artist",
@@ -51,7 +54,10 @@ const KIND_TEMPLATES: Record<
   commission_feedback_requested: {
     customer: "commission.feedback.requested",
   },
-  commission_delay_reported: { customer: "commission.delay.reported" },
+  commission_delay_reported: {
+    customer: "commission.delay.reported",
+    manager: "commission.delay.reported.manager",
+  },
   commission_change_proposed: {
     customer: "commission.amendment.requested",
   },
@@ -67,11 +73,15 @@ const KIND_TEMPLATES: Record<
   commission_dispute_updated: {
     manager: "commission.discrepancy.reported",
     customer: "commission.discrepancy.reported",
+    artist: "commission.discrepancy.reported",
   },
   commission_artwork_ready: { customer: "commission.artwork.ready" },
   commission_artwork_revealed: { customer: "commission.artwork.ready" },
   commission_packaging_completed: {},
-  commission_dispatched: { customer: "commission.dispatched" },
+  commission_dispatched: {
+    customer: "commission.dispatched",
+    artist: "commission.dispatched",
+  },
   commission_delivery_confirmed: {
     customer: "commission.delivery.confirmed",
     artist: "commission.delivery.confirmed",
@@ -80,7 +90,10 @@ const KIND_TEMPLATES: Record<
     manager: "commission.damage.reported",
     customer: "commission.damage.reported",
   },
-  commission_completed: { customer: "commission.completed" },
+  commission_completed: {
+    customer: "commission.completed",
+    artist: "commission.completed.artist",
+  },
   commission_approved: { customer: "commission.specification.accepted" },
   commission_declined: { customer: "commission.quote.expired" },
 };
@@ -129,4 +142,13 @@ export function recipientsForNotice(input: {
       templateKey: templates.manager,
     });
   return recipients;
+}
+
+export function dispatchTemplateKey(input: {
+  methodId: string | null;
+  trackingNumber: string | null;
+}) {
+  if (input.methodId === "studio_handoff") return "commission.handoff";
+  if (input.trackingNumber) return "commission.dispatched";
+  return "commission.dispatched.untracked";
 }

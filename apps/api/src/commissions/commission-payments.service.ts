@@ -771,7 +771,8 @@ export class CommissionPaymentsService {
             targets: {
               customer: !financial.requiresReconciliation,
               artist:
-                !financial.requiresReconciliation && current.kind === "deposit",
+                !financial.requiresReconciliation &&
+                (current.kind === "deposit" || current.kind === "balance"),
               finance: true,
             },
           });
@@ -1196,7 +1197,7 @@ export class CommissionPaymentsService {
             : "commission_payment_reconciliation",
           targets: {
             customer: verified,
-            artist: verified && attempt.kind === "deposit",
+            artist: verified && (attempt.kind === "deposit" || attempt.kind === "balance"),
             finance: true,
           },
         });

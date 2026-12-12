@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { absoluteLink, commissionPath } from "./commission-notification.links";
-import { dueSlaActions } from "./commission-sla";
+import { DEFAULT_QUOTE_VALID_HOURS, dueSlaActions } from "./commission-sla";
 import { COMMISSION_TEMPLATES, templateByKey } from "./const/templates";
-import { recipientsForNotice } from "./notice-map";
+import { dispatchTemplateKey, recipientsForNotice } from "./notice-map";
 
 const lifecycle = {
   version: 1 as const,
@@ -140,7 +140,7 @@ test("quote expiry uses the stored deadline and a pause sends nothing", () => {
   assert.deepEqual(paused, []);
 });
 
-test("receipt review reaches finance and not the customer", () => {
+test("receipt submission tells the customer it is not verified and alerts finance", () => {
   const recipients = recipientsForNotice({
     kind: "commission_receipt_submitted",
     targets: { customer: true, artist: true, finance: true },
@@ -148,8 +148,119 @@ test("receipt review reaches finance and not the customer", () => {
     artistId: "artist-1",
   });
   assert.deepEqual(
-    recipients.map((item) => item.role),
-    ["finance"],
+    recipients.map((item) => item.templateKey),
+    ["commission.receipt.submitted.customer", "commission.receipt.submitted"],
+  );
+  assert.equal(
+    templateByKey("commission.receipt.submitted.customer")?.financial,
+    false,
+  );
+  assert.match(
+    templateByKey("commission.receipt.submitted.customer")?.text ?? "",
+    /تأیید پرداخت نیست/,
+  );
+});
+
+test("verified deposit reaches the artist and receipt upload does not", () => {
+  const verified = recipientsForNotice({
+    kind: "commission_deposit_verified",
+    targets: { customer: true, artist: true, finance: true },
+    ownerUserId: "customer-1",
+    artistId: "artist-1",
+  });
+  assert.ok(
+    verified.some(
+      (item) => item.templateKey === "commission.deposit.verified.artist",
+    ),
+  );
+  const uploaded = recipientsForNotice({
+    kind: "commission_receipt_submitted",
+    targets: { customer: true, finance: true },
+    ownerUserId: "customer-1",
+    artistId: "artist-1",
+  });
+  assert.equal(
+    uploaded.some((item) => item.role === "artist"),
+    false,
+  );
+});
+
+test("delay and dispute notify the manager, and completion notifies the artist", () => {
+  const delay = recipientsForNotice({
+    kind: "commission_delay_reported",
+    targets: { customer: true, managers: true },
+    ownerUserId: "customer-1",
+    artistId: "artist-1",
+  });
+  assert.ok(
+    delay.some(
+      (item) => item.templateKey === "commission.delay.reported.manager",
+    ),
+  );
+  const dispute = recipientsForNotice({
+    kind: "commission_dispute_updated",
+    targets: { customer: true, artist: true, managers: true },
+    ownerUserId: "customer-1",
+    artistId: "artist-1",
+  });
+  assert.equal(dispute.filter((item) => item.role === "manager").length, 1);
+  const completed = recipientsForNotice({
+    kind: "commission_completed",
+    targets: { customer: true, artist: true },
+    ownerUserId: "customer-1",
+    artistId: "artist-1",
+  });
+  assert.deepEqual(
+    completed.map((item) => item.templateKey),
+    ["commission.completed", "commission.completed.artist"],
+  );
+});
+
+test("handoff and untracked shipment do not require a tracking code", () => {
+  assert.equal(
+    dispatchTemplateKey({ methodId: "studio_handoff", trackingNumber: null }),
+    "commission.handoff",
+  );
+  assert.equal(
+    dispatchTemplateKey({ methodId: "agreed_post", trackingNumber: null }),
+    "commission.dispatched.untracked",
+  );
+  assert.equal(
+    dispatchTemplateKey({
+      methodId: "agreed_post",
+      trackingNumber: "RAD1234",
+    }),
+    "commission.dispatched",
+  );
+  assert.equal(
+    templateByKey("commission.handoff")?.variables.includes("trackingCode"),
+    false,
+  );
+  assert.equal(
+    templateByKey("commission.completed")?.key === "commission.dispatched",
+    false,
+  );
+});
+
+test("a stored quote deadline is not replaced by the 72 hour default", () => {
+  assert.equal(DEFAULT_QUOTE_VALID_HOURS, 72);
+  const custom = 10 * 24 * 60 * 60 * 1000;
+  const due = dueSlaActions({
+    now: 73 * 60 * 60 * 1000,
+    lifecycle: { ...lifecycle, phase: "quote" },
+    createdAt: 0,
+    ownerUserId: "customer-1",
+    quoteValidUntil: custom,
+    quoteStatus: "pending",
+    productionStarted: false,
+    completionAt: null,
+    blockingDispute: false,
+    paused: false,
+    config: { responseMs: 24 * 60 * 60 * 1000, cooldownMs: 1, escalationMs: 1 },
+  });
+  assert.equal(
+    due.some((item) => item.templateKey === "commission.quote.expired"),
+    false,
   );
 });
 

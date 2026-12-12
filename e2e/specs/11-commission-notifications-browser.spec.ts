@@ -331,6 +331,82 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
   );
   expect([403, 404]).toContain(artistDenied.status());
 
+  await loggedOutPage.goto(
+    `${state.storefrontUrl}/fa/account/login?returnTo=${encodeURIComponent("https://evil.example")}`,
+    { waitUntil: "domcontentloaded" },
+  );
+  expect(await loggedOutPage.locator('a[href*="evil.example"]').count()).toBe(
+    0,
+  );
+  await loggedOutPage.goto(
+    `${state.storefrontUrl}/en/making/${commission.id}`,
+    { waitUntil: "domcontentloaded" },
+  );
+  await expect(loggedOutPage.locator("html")).toHaveAttribute("dir", "ltr");
+  await expect(loggedOutPage.locator("form")).toBeVisible();
+  await loggedOut.addCookies([
+    {
+      name: "rad.auth",
+      value: token("e2e-customer", "customer", null, state.jwtSecret),
+      url: state.storefrontUrl,
+      httpOnly: true,
+      sameSite: "Lax",
+    },
+  ]);
+  await loggedOutPage.goto(
+    `${state.storefrontUrl}/fa/making/${commission.id}`,
+    { waitUntil: "domcontentloaded" },
+  );
+  await expect(
+    loggedOutPage.getByRole("heading", { name: "اعلان آزمایشی" }),
+  ).toBeVisible();
+
+  const listedAgain = await manager.context.request.get(
+    `${state.apiUrl}/admin/commission-notifications?commissionId=${commission.id}`,
+  );
+  const notificationId = (await listedAgain.json()).items[0]?.id as string;
+  const viewerRetry = await viewer.context.request.post(
+    `${state.apiUrl}/admin/commission-notifications/${notificationId}/retry`,
+    { data: { reason: "تلاش غیرمجاز" } },
+  );
+  expect(viewerRetry.status()).toBe(403);
+
+  if (assignedArtistId) {
+    const current = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commission.id}`,
+    );
+    const revision = (await current.json()).lifecycle.revision as number;
+    const moved = await manager.context.request.post(
+      `${state.apiUrl}/admin/commissions/${commission.id}/commands`,
+      {
+        data: {
+          operationId: randomUUID(),
+          expectedRevision: revision,
+          type: "assign",
+          data: {
+            artistId: strangerId,
+            reason: {
+              fa: "انتقال آزمایشی اعلان",
+              en: "notification reassignment",
+            },
+          },
+        },
+      },
+    );
+    expect(moved.status(), await moved.text()).toBeLessThan(400);
+    const former = await openAs(browser, assignedArtistId, "artist", null);
+    const formerDenied = await former.context.request.get(
+      `${state.apiUrl}/commissions/workshop/${commission.id}`,
+    );
+    expect([403, 404]).toContain(formerDenied.status());
+    const stale = await db.query(
+      `SELECT count(*)::int AS count FROM "CommissionNotification" WHERE "commissionId"=$1 AND "recipientUserId"=$2 AND status IN ('pending','retry_scheduled') AND "templateKey" IN ('commission.assigned.artist','commission.reassigned.artist','commission.message.artist')`,
+      [commission.id, assignedArtistId],
+    );
+    expect(stale.rows[0].count).toBe(0);
+    await former.context.close();
+  }
+
   await db.end();
   await customer.context.close();
   await manager.context.close();

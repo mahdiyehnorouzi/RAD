@@ -1,5 +1,7 @@
 import type { CommissionLifecycle } from "@rad/types";
 
+export const DEFAULT_QUOTE_VALID_HOURS = 72;
+
 export type SlaConfig = {
   responseMs: number;
   cooldownMs: number;
