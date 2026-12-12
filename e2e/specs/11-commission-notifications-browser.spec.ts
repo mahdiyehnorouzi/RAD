@@ -319,7 +319,7 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
   const denied = await other.context.request.get(
     `${state.apiUrl}/commissions/${commission.id}`,
   );
-  expect(denied.status()).toBe(403);
+  expect(denied.status()).toBe(404);
   const artistDenied = await artist.context.request.get(
     `${state.apiUrl}/commissions/workshop/${commission.id}`,
   );
