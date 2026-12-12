@@ -1,10 +1,12 @@
 import {
   PRODUCT_STATUSES,
+  ADMIN_ROLE_PERMISSIONS,
   STORE_ORDER_PROGRESS,
   canTransitionProductStatus,
   effectiveProductStatus,
   isTerminalStoreOrderStatus,
   type ContactMessageStatus,
+  type CommissionLifecycle,
   type ContactSource,
   type ContactTopic,
   type DamageReport,
@@ -37,7 +39,7 @@ export type {
 } from "@rad/types";
 export { PRODUCT_ATTRIBUTE_INPUT_TYPES } from "@rad/types";
 
-export type AdminRole = "owner" | "manager" | "editor" | "viewer";
+export type AdminRole = import("@rad/types").AdminRole;
 export type AdminSection =
   | "overview"
   | "products"
@@ -293,6 +295,14 @@ export interface AdminCommissionMessage {
   createdAt: number;
   internal?: boolean;
   stageId: string;
+  attachments?: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    mediaKind: "image" | "audio" | "document";
+    downloadPath: string;
+  }>;
 }
 
 export interface AdminCommission {
@@ -309,7 +319,139 @@ export interface AdminCommission {
   messages: AdminCommissionMessage[];
   createdAt: number;
   updatedAt: number;
+  lifecycle?: CommissionLifecycle;
+  categoryId?: string | null;
   payload: unknown;
+}
+
+export interface AdminCommissionArtist {
+  id: string;
+  name: string;
+  status?: string;
+  available?: boolean;
+  unavailableUntil?: string | null;
+  capacity?: number;
+  autoAssignEnabled?: boolean;
+  workload?: number;
+  remainingCapacity?: number;
+  eligible?: boolean;
+  ineligibleReasons?: string[];
+  specialties?: Array<{
+    id: string;
+    slug: string;
+    name: { fa: string; en: string };
+  }>;
+}
+
+export interface AdminArtist extends AdminCommissionArtist {
+  status: string;
+  available: boolean;
+  unavailableUntil: string | null;
+  capacity: number;
+  autoAssignEnabled: boolean;
+  workload: number;
+  commissions: Array<{
+    id: string;
+    title: { fa?: string; en?: string } | null;
+  }>;
+}
+
+export interface AdminCommissionPaymentEvidence {
+  id: string;
+  commissionId: string;
+  kind: "deposit" | "balance";
+  amountToman: number;
+  quoteRevision: number;
+  status: "pending_review" | "verified" | "rejected";
+  submittedAt: string | number;
+  submittedBy: string;
+  receiptImage: string;
+  receiptPath?: string | null;
+  receiptAttachmentId?: string | null;
+  submittedAmountToman?: number | null;
+  bankReference?: string | null;
+  transferDate?: string | null;
+  reviewedBy: string | null;
+  reviewedAt: string | number | null;
+  rejectionReason: { fa: string; en: string } | null;
+  audit: Array<{
+    action: string;
+    actorKey: string;
+    at: string;
+    operationId: string;
+    reason?: { fa: string; en: string };
+  }>;
+}
+
+export interface AdminCommissionReceiptFilters {
+  status?: "pending_review" | "verified" | "rejected";
+  kind?: "deposit" | "balance";
+  commissionId?: string;
+}
+
+export interface AdminCommissionFinancialSummary {
+  financial: {
+    totalToman: number;
+    requiredDepositToman: number;
+    verifiedDepositToman: number;
+    verifiedBalanceToman: number;
+    refundedToman: number;
+    outstandingToman: number;
+    depositSettled: boolean;
+    fullySettled: boolean;
+    productionAllowed: boolean;
+    shippingAllowed: boolean;
+    requiresReconciliation: boolean;
+  } | null;
+  attempts: Array<{
+    id: string;
+    kind: "deposit" | "balance";
+    method: string;
+    amountToman: number;
+    status: string;
+    failureCode?: string | null;
+    providerReference?: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  events: Array<{
+    id: string;
+    eventType: string;
+    kind: "deposit" | "balance";
+    amountToman: number;
+    providerReference: string | null;
+    createdAt: string;
+  }>;
+  refunds: Array<{
+    id: string;
+    paymentEventId: string;
+    amountToman: number;
+    reason: string;
+    status: string;
+    reviewedBy: string | null;
+    providerReference: string | null;
+    completionEvidence?: string | null;
+    reviewReason?: string | null;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+}
+
+export interface AdminCommissionReconciliation {
+  attempts: Array<{
+    id: string;
+    commissionId: string;
+    kind: string;
+    method: string;
+    amountToman: number;
+    status: string;
+    failureCode: string | null;
+    providerReference: string | null;
+    expectedRevision: number;
+    createdAt: string;
+    updatedAt: string;
+  }>;
+  legacy: Array<{ commissionId: string; reason: string }>;
 }
 
 export const commissionStageOrder: AdminCommissionStage[] = [
@@ -390,6 +532,7 @@ export const roleLabels: Record<AdminRole, string> = {
   manager: "مدیر",
   editor: "ویرایشگر",
   viewer: "مشاهده‌گر",
+  finance: "مالی",
 };
 
 export const orderStatusLabels: Record<AdminOrderStatus, string> = {
@@ -515,20 +658,9 @@ export function productStatusOptions(current?: AdminProductStatus) {
   );
 }
 
-export const permissions = {
-  owner: [
-    "product.write",
-    "product.delete",
-    "order.write",
-    "member.write",
-    "content.write",
-  ],
-  manager: ["product.write", "order.write", "member.write", "content.write"],
-  editor: ["product.write", "content.write"],
-  viewer: [],
-} as const;
+export const permissions = ADMIN_ROLE_PERMISSIONS;
 
-export type AdminPermission = (typeof permissions)[AdminRole][number];
+export type AdminPermission = import("@rad/types").AdminPermission;
 
 export const shapeTraitLabels: Record<ShapeTrait, string> = {
   crooked: "صاف یا کج",

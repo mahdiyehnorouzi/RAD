@@ -4,6 +4,13 @@ html[dir="rtl"] .making-brief {
   text-align: right !important;
 }
 
+.making-page,
+.workshop-page {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
 .making-page.section h2,
 .workshop-page.section h2 {
   font-size: 1.12rem;
@@ -30,9 +37,17 @@ html[dir="rtl"] .making-brief {
 
 .making-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(1.5rem, 4vw, 3rem);
   align-items: start;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (min-width: 901px) {
+  .making-layout {
+    grid-template-columns: minmax(0, 1.2fr) minmax(280px, 0.8fr);
+  }
 }
 
 .making-main {
@@ -46,6 +61,8 @@ html[dir="rtl"] .making-brief {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.7rem;
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
   padding: 1rem;
   background: var(--paper);
   border: 1px solid var(--line);
@@ -55,6 +72,7 @@ html[dir="rtl"] .making-brief {
 .making-brief div {
   display: grid;
   gap: 0.28rem;
+  min-width: 0;
   padding: 0.8rem 0.9rem;
   background: color-mix(in srgb, var(--canvas) 70%, var(--paper));
   border-radius: 8px;
@@ -69,6 +87,8 @@ html[dir="rtl"] .making-brief {
 
 .making-brief dd {
   margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 0.95rem;
   font-weight: 600;
   line-height: 1.55;
@@ -79,12 +99,23 @@ html[dir="rtl"] .making-brief {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 0.75rem;
   margin: 0;
+  min-width: 0;
+  max-width: 100%;
   padding: 0;
   list-style: none;
 }
 
+.making-brief-images li,
+.making-brief-images a {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .making-brief-images img {
+  display: block;
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   aspect-ratio: 4 / 5;
   object-fit: cover;
   border-radius: 8px;
@@ -191,10 +222,6 @@ html[dir="rtl"] .making-brief {
 }
 
 @media (--tablet) {
-  .making-layout {
-    grid-template-columns: 1fr !important;
-  }
-
   .making-brief,
   .making-brief-images {
     grid-template-columns: 1fr 1fr;
@@ -203,6 +230,183 @@ html[dir="rtl"] .making-brief {
 
 @media (--phone) {
   .making-brief {
+    grid-template-columns: 1fr;
+  }
+}
+
+.commission-payment-panel {
+  display: grid;
+  gap: 1rem;
+  min-width: 0;
+  padding: clamp(1rem, 3vw, 1.4rem);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+}
+
+.commission-payment-panel > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.commission-payment-panel h2,
+.commission-payment-panel h3,
+.commission-payment-panel p {
+  margin: 0;
+}
+
+.commission-payment-status {
+  padding: 0.35rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--canvas);
+  font-size: 0.78rem;
+}
+
+.commission-payment-status.verified {
+  color: #27563d;
+  border-color: #9ab8a0;
+}
+.commission-payment-status.under_review,
+.commission-payment-status.processing,
+.commission-payment-status.verification_pending {
+  color: #765628;
+  border-color: #cfb47d;
+}
+.commission-payment-status.rejected,
+.commission-payment-status.requires_reconciliation {
+  color: #8a4938;
+  border-color: #d3a196;
+}
+
+.commission-payment-breakdown {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.commission-payment-breakdown > div {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  padding: 0.75rem;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--canvas) 75%, var(--paper));
+}
+
+.commission-payment-breakdown dt {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.commission-payment-breakdown dd {
+  margin: 0;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+.commission-payment-breakdown .outstanding {
+  grid-column: 1 / -1;
+  border: 1px solid var(--clay);
+}
+
+.commission-payment-start,
+.commission-payment-instructions,
+.commission-payment-receipts {
+  display: grid;
+  gap: 0.8rem;
+  min-width: 0;
+}
+.commission-payment-start fieldset {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.commission-payment-start label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+.commission-payment-instructions {
+  padding: 0.9rem;
+  border-radius: 10px;
+  background: var(--canvas);
+}
+.commission-payment-instructions p {
+  line-height: 1.65;
+}
+.commission-payment-instructions p span {
+  display: inline-block;
+  margin-inline-start: 0.4rem;
+  font-variant-numeric: tabular-nums;
+}
+.commission-payment-instructions form {
+  display: grid;
+  gap: 0.75rem;
+}
+.commission-payment-instructions form label {
+  display: grid;
+  gap: 0.35rem;
+}
+.commission-payment-instructions input:not([type="file"]) {
+  min-height: 44px;
+  padding: 0.65rem 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+}
+.commission-payment-instructions input[type="file"] {
+  max-width: 100%;
+}
+.commission-payment-preview {
+  display: block;
+  width: min(100%, 22rem);
+  max-height: 24rem;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.commission-payment-receipts article {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.35rem 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+.commission-payment-receipts article p,
+.commission-payment-receipts article a {
+  grid-column: 1 / -1;
+}
+.commission-payment-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  color: #8a4938;
+}
+.commission-payment-notice {
+  padding: 0.65rem 0.75rem;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--moss) 10%, var(--paper));
+}
+
+@media (--phone) {
+  .commission-payment-breakdown {
+    grid-template-columns: 1fr;
+  }
+  .commission-payment-breakdown .outstanding {
+    grid-column: auto;
+  }
+  .commission-payment-receipts article {
     grid-template-columns: 1fr;
   }
 }

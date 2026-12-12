@@ -63,6 +63,52 @@ export const en = {
   noticeCommissionFiring:
     "Firing was recorded. The balance is due on the making path.",
   noticeCommissionBalance: "Balance paid—your order is moving to shipping.",
+  noticeCommissionDepositVerified:
+    "Your custom order deposit was verified by the server.",
+  noticeCommissionReceiptSubmitted:
+    "Your custom order payment receipt was submitted for finance review.",
+  noticeCommissionReceiptApproved:
+    "Your custom order payment receipt was approved.",
+  noticeCommissionReceiptRejected:
+    "Your custom order payment receipt was rejected. See the reason on the order.",
+  noticeCommissionPaymentReconciliation:
+    "Your custom order payment needs finance review.",
+  noticeCommissionSettlementRequested:
+    "Final settlement was requested for your custom order.",
+  noticeCommissionSettlementVerified:
+    "Final settlement for your custom order was verified by the server.",
+  noticeCommissionRefundUpdated:
+    "The refund status for your custom order was updated.",
+  noticeCommissionProductionStarted:
+    "Production has started on your custom order.",
+  noticeCommissionProductionProgress:
+    "A new production update was published for your custom order.",
+  noticeCommissionFeedbackRequested:
+    "The artist needs your decision before production continues.",
+  noticeCommissionDelayReported:
+    "The delivery date for your custom order was revised. The original date is kept.",
+  noticeCommissionChangeProposed:
+    "A change to your accepted agreement is ready for review.",
+  noticeCommissionChangeDecided:
+    "Your decision on the proposed change was recorded.",
+  noticeCommissionProductionSuspended:
+    "Production of your custom order is paused.",
+  noticeCommissionRemakeRequested:
+    "A remake was recorded for your custom order.",
+  noticeCommissionDisputeUpdated: "The case on your custom order was updated.",
+  noticeCommissionArtworkReady:
+    "Quality control for your custom order was recorded.",
+  noticeCommissionArtworkRevealed:
+    "Photographs of the finished artwork were published.",
+  noticeCommissionPackagingCompleted:
+    "Packaging for your custom order was completed.",
+  noticeCommissionDispatched:
+    "Your custom order was dispatched. Shipment details are on the order.",
+  noticeCommissionDeliveryConfirmed:
+    "Delivery of your custom order was confirmed.",
+  noticeCommissionDamageReported:
+    "A damage report was filed for your custom order.",
+  noticeCommissionCompleted: "Your custom order is complete.",
   noticeCommissionShipped:
     "Your custom order shipped. Tracking is on the making path.",
   home: "RAD home",

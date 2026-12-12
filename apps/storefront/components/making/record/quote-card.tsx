@@ -38,17 +38,19 @@ export function QuoteCard({
     ],
     [
       locale === "fa" ? "پنجره تکمیل" : "Completion window",
-      copy(quote.completionWindow, locale),
+      quote.completionWindow ? copy(quote.completionWindow, locale) : null,
     ],
     [
       locale === "fa" ? "بازبینی‌های شامل" : "Included revisions",
-      String(quote.includedRevisions),
+      quote.includedRevisions === undefined
+        ? null
+        : String(quote.includedRevisions),
     ],
     [
       locale === "fa" ? "لغو و استرداد" : "Cancellation and refunds",
-      copy(quote.cancellationRules, locale),
+      quote.cancellationRules ? copy(quote.cancellationRules, locale) : null,
     ],
-  ];
+  ].filter((row) => row[1] !== null);
   return (
     <article className={`making-quote${snapshot ? " snapshot" : ""}`}>
       <header>

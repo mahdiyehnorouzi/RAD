@@ -53,6 +53,8 @@ export function WorkshopWorkTab({
         <StageMessages commission={commission} />
         <MessageComposer
           key={`${commission.id}-message`}
+          commissionId={commission.id}
+          onRefresh={making.refreshCommission}
           onSend={(body, operationId) =>
             making.addMessage(commission.id, {
               author: "artist",
