@@ -816,7 +816,7 @@ test("current commission journey screenshots", async ({ browser }) => {
   await customer.page.locator("#address-postal").fill("1234567890");
   const addressSaved = customer.page.waitForResponse(
     (response) =>
-      /\/backend\/addresses(?:\?.*)?$/.test(response.url()) &&
+      new URL(response.url()).pathname === "/backend/account/addresses" &&
       response.request().method() === "POST",
   );
   await customer.page.getByRole("button", { name: "ذخیره نشانی" }).click();
