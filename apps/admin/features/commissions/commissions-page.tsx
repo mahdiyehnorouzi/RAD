@@ -58,7 +58,7 @@ export function CommissionsPage() {
       onMessage={async (id, body, internal, operationId) => {
         try {
           await workspace.messageCommission(id, body, internal, operationId);
-          announce("پیام برای مشتری ارسال شد.");
+          announce(internal ? "یادداشت داخلی ثبت شد." : "پیام برای مشتری ارسال شد.");
         } catch (error) {
           announce((error as Error).message);
           throw error;
