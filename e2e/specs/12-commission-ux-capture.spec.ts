@@ -814,7 +814,14 @@ test("current commission journey screenshots", async ({ browser }) => {
   await city.selectOption({ index: 1 });
   await customer.page.locator("#address-line").fill("خیابان آزمایش ۱");
   await customer.page.locator("#address-postal").fill("1234567890");
+  const addressSaved = customer.page.waitForResponse(
+    (response) =>
+      /\/backend\/addresses(?:\?.*)?$/.test(response.url()) &&
+      response.request().method() === "POST",
+  );
   await customer.page.getByRole("button", { name: "ذخیره نشانی" }).click();
+  const savedAddress = await addressSaved;
+  expect(savedAddress.ok(), await savedAddress.text()).toBe(true);
   await customer.page.goto(
     `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
     { waitUntil: "domcontentloaded" },
@@ -825,7 +832,13 @@ test("current commission journey screenshots", async ({ browser }) => {
   ).toBeEnabled({
     timeout: 30_000,
   });
-  await customer.page.getByTestId("address-select").selectOption({ index: 0 });
+  await customer.page.getByTestId("address-select").selectOption({
+    label: await customer.page
+      .getByTestId("address-select")
+      .locator("option")
+      .filter({ hasText: "خیابان آزمایش ۱" })
+      .innerText(),
+  });
   await save(
     customer.page,
     "customer",
