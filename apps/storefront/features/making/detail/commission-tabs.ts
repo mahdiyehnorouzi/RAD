@@ -26,7 +26,7 @@ export function readCommissionTab(
 }
 
 export function writeCommissionTabHash(tab: CustomerDetailTab) {
-  window.location.hash = tab === "summary" ? "" : tab;
+  window.location.hash = tab;
 }
 
 export function commissionDetailFetchKey(id: string, userId: string) {
