@@ -281,6 +281,11 @@ export function AdminCommissions({
   const [categoryFilter, setCategoryFilter] = useState("");
   const [artistFilter, setArtistFilter] = useState("");
   const [paymentFilter, setPaymentFilter] = useState("");
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [actionOnly, setActionOnly] = useState(false);
+  const chrome = useOptionalAdminChrome();
+  const noticeKeys = chrome?.noticeKeys;
+  const noticeKeysReady = Boolean(chrome?.noticeKeysReady);
   const categories = [...new Set(commissions.map((item) => readPayload(item.payload).brief?.category).filter((value): value is string => Boolean(value)))].sort();
   const artists = [...new Map(commissions.flatMap((item) => {
     const id = item.lifecycle?.assignedArtistId;
@@ -361,8 +366,13 @@ export function AdminCommissions({
         .filter((item) => !queueIds || queueIds.includes(item.id))
         .filter((item) => !categoryFilter || readPayload(item.payload).brief?.category === categoryFilter)
         .filter((item) => !artistFilter || (artistFilter === "unassigned" ? !item.lifecycle?.assignedArtistId : item.lifecycle?.assignedArtistId === artistFilter))
-        .filter((item) => !paymentFilter || (item.lifecycle && [item.lifecycle.depositStatus, item.lifecycle.balanceStatus].some((status) => status === paymentFilter))),
-    [commissions, query, stageFilter, queueIds, categoryFilter, artistFilter, paymentFilter],
+        .filter((item) => !paymentFilter || (item.lifecycle && [item.lifecycle.depositStatus, item.lifecycle.balanceStatus].some((status) => status === paymentFilter)))
+        .filter((item) => !unreadOnly || (noticeKeysReady && item.messages.some((message) => message.author !== "artist" && !message.internal && !noticeKeys?.has(commissionMessageNoticeKey(item.id, message.id)))))
+        .filter((item) => !actionOnly ||
+          (canAssign && item.lifecycle && !item.lifecycle.assignedArtistId && ["submitted", "review", "quote"].includes(item.lifecycle.phase)) ||
+          (canReviewFinance && item.lifecycle && [item.lifecycle.depositStatus, item.lifecycle.balanceStatus].includes("under_review")) ||
+          (canWrite && item.lifecycle?.blocked)),
+    [commissions, query, stageFilter, queueIds, categoryFilter, artistFilter, paymentFilter, unreadOnly, actionOnly, noticeKeys, noticeKeysReady, canAssign, canReviewFinance, canWrite],
   );
 
   const selectCommission = (id: string) => {
@@ -490,7 +500,9 @@ export function AdminCommissions({
             <option value="refunded">بازپرداخت شده</option>
           </select>
         </label>
-        <Button variant="ghost" size="sm" onClick={() => { setCategoryFilter(""); setArtistFilter(""); setPaymentFilter(""); setStageFilter("all"); setQueueBucket("all"); setQuery(""); }}>پاک کردن فیلترها</Button>
+        <label><input type="checkbox" checked={unreadOnly} disabled={!noticeKeysReady} onChange={(event) => setUnreadOnly(event.target.checked)} /> پیام خوانده‌نشده</label>
+        <label><input type="checkbox" checked={actionOnly} onChange={(event) => setActionOnly(event.target.checked)} /> نیازمند اقدام مجاز من</label>
+        <Button variant="ghost" size="sm" onClick={() => { setUnreadOnly(false); setActionOnly(false); setCategoryFilter(""); setArtistFilter(""); setPaymentFilter(""); setStageFilter("all"); setQueueBucket("all"); setQuery(""); }}>پاک کردن فیلترها</Button>
       </div>
       <p role="status">{toman.format(filtered.length)} سفارش</p>
       <div className="commission-filters">
@@ -527,8 +539,8 @@ export function AdminCommissions({
       ) : loading ? (
         <p className="admin-loading">در حال بارگذاری سفارش‌های اختصاصی…</p>
       ) : (
-        <div className="commission-layout">
-          <div className="commission-list">
+        <div className="commission-layout" style={!selected ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined}>
+          <div className="commission-list" style={!selected && !isMobile ? { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))", alignItems: "start" } : undefined}>
             {filtered.length ? (
               filtered.map((item) => {
                 const meter = commissionMeter(item);
@@ -609,14 +621,6 @@ export function AdminCommissions({
               onReviewRefund={onReviewRefund}
               onNegotiation={onNegotiation}
             />
-          ) : !isMobile ? (
-            // On mobile the list is the whole screen when nothing is
-            // selected — an empty placeholder panel would just be dead
-            // space under it, so it only renders on desktop's two-column
-            // layout, where it fills the second column.
-            <div className="commission-empty-detail">
-              یک سفارش را از فهرست انتخاب کنید.
-            </div>
           ) : null}
         </div>
       )}
