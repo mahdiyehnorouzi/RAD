@@ -482,6 +482,10 @@ export const en = {
   makingTitle: "Making path of my work",
   makingEmpty: "You have not started making a work yet.",
   makingEmptyBody: "Describe your idea so the artist can review it.",
+  makingListError: "The order list could not be loaded.",
+  makingListErrorBody:
+    "The connection failed. Orders already loaded stay on screen.",
+  makingRetry: "Try again",
   makingBack: "Back to custom orders",
   makingMissing: "This making path was not found.",
   workshopEyebrow: "ARTIST WORKSHOP",

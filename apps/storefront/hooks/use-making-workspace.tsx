@@ -37,6 +37,8 @@ import { logRecovered } from "@/lib/log";
 
 type MakingContextValue = Omit<MakingActions, "submitDesign"> & {
   ready: boolean;
+  loadError: boolean;
+  reload: () => Promise<void>;
   mode: "customer" | "maker";
   commissions: MakingCommission[];
   get: (id: string) => MakingCommission | undefined;
@@ -88,6 +90,7 @@ function MakingSession({
 }) {
   const [commissions, setCommissions] = useState<MakingCommission[]>([]);
   const [ready, setReady] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const loadRemote = useCallback(async () => {
     try {
@@ -96,8 +99,10 @@ function MakingSession({
         : await fetchMyCommissions();
       if (Array.isArray(remote)) {
         setCommissions((current) => mergeCommissions(current, remote));
+        setLoadError(false);
       }
     } catch (error) {
+      setLoadError(true);
       logRecovered("commissions", error);
     }
   }, [maker]);
@@ -268,6 +273,8 @@ function MakingSession({
   const value = useMemo<MakingContextValue>(
     () => ({
       ready,
+      loadError,
+      reload: loadRemote,
       mode: maker ? "maker" : "customer",
       commissions,
       get: (id) =>
@@ -285,6 +292,8 @@ function MakingSession({
       actions,
       commissions,
       decideArtistCommission,
+      loadError,
+      loadRemote,
       maker,
       ready,
       refreshCommission,

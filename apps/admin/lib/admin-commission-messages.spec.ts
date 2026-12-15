@@ -33,7 +33,9 @@ const commission: AdminCommission = {
 };
 
 function findTextarea(host: DomNode) {
-  return elements(host, "textarea")[0];
+  return elements(host, "textarea").find(
+    (node) => node.getAttribute("id") === "studio-message",
+  );
 }
 function findSendButton(host: DomNode) {
   return elements(host, "button").find(

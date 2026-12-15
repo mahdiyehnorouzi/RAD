@@ -437,3 +437,22 @@ test("terminal commission phases release workload capacity", async () => {
   const next = await service.create(customer, input());
   assert.equal(next.lifecycle.assignedArtistId, "artist-capacity");
 });
+
+test("workshop capacity is scoped to the current artist and excludes terminal orders", async () => {
+  const artist = {
+    ...customer,
+    user: { ...customer.user!, id: "artist-capacity", role: "artist" },
+  } as Actor;
+  const capacity = await service.ownWorkshopCapacity(artist);
+  assert.ok(capacity);
+  assert.equal(capacity.capacity, 1);
+  assert.equal(capacity.workload, 1);
+  assert.equal(capacity.remainingCapacity, 0);
+  await assert.rejects(() => service.ownWorkshopCapacity(customer), /دسترسی لازم/);
+  await assert.rejects(() => service.ownWorkshopCapacity(manager), /دسترسی لازم/);
+  const missing = {
+    ...artist,
+    user: { ...artist.user!, id: "missing-artist" },
+  } as Actor;
+  assert.equal(await service.ownWorkshopCapacity(missing), null);
+});
