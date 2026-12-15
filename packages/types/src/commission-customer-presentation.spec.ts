@@ -226,3 +226,37 @@ test("address confirmation is separate from dispatch", () => {
   assert.equal(packing.primaryAction, "confirm_address");
   assert.equal(packing.notices.includes("dispatched"), false);
 });
+
+test("blocked or disputed orders do not advertise prohibited customer actions", () => {
+  for (const phase of ["deposit", "balance", "fulfillment"] as const) {
+    const view = presentCustomerCommission({
+      lifecycle: life({
+        phase,
+        blocked: true,
+        depositStatus: "pending",
+        balanceStatus: "pending",
+      }),
+    });
+    assert.equal(view.primaryAction, null);
+    assert.ok(view.notices.includes("reconciliation"));
+  }
+  const disputed = presentCustomerCommission({
+    lifecycle: life({ phase: "balance", balanceStatus: "pending" }),
+    dispute: true,
+  });
+  assert.equal(disputed.primaryAction, null);
+  assert.equal(disputed.index, 6);
+});
+
+test("cancelled and legacy completed orders have truthful terminal copy", () => {
+  const cancelled = presentCustomerCommission({
+    lifecycle: life({ phase: "cancelled" }),
+  });
+  assert.equal(cancelled.primaryAction, null);
+  assert.equal(cancelled.responsible, "none");
+  assert.equal(cancelled.heading.en, "This order was cancelled");
+
+  const completed = presentCustomerCommission({ legacyStage: "complete" });
+  assert.equal(completed.primaryAction, null);
+  assert.ok(completed.notices.includes("completed"));
+});
