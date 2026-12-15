@@ -1,7 +1,8 @@
 "use client";
 import "./workshop-board.css";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "@/lib/api/client";
 import { useMaking } from "@/hooks/use-making-workspace";
 import { useLocale } from "@/components/i18n";
 import { useCommerce } from "@/components/commerce";
@@ -9,6 +10,16 @@ import { groupWorkshopCommissions } from "./group-commissions";
 import { WorkshopCard } from "./workshop-card";
 import type {MakingCommission} from "@/components/making/type";
 import { CardListSkeleton } from "@/components/ui/skeleton";
+
+type WorkshopCapacity = {
+  status: string;
+  available: boolean;
+  unavailableUntil: string | null;
+  capacity: number;
+  autoAssignEnabled: boolean;
+  workload: number;
+  remainingCapacity: number;
+};
 
 function WorkshopColumn({
   title,
@@ -36,6 +47,35 @@ export function ArtistWorkshopBoard() {
   const { user } = useCommerce();
   const { t, href, locale, number } = useLocale();
   const grouped = useMemo(() => groupWorkshopCommissions(commissions), [commissions]);
+  const activeCount = commissions.length - grouped.archive.length;
+  const artistId = user?.role === "artist" ? user.id : null;
+  const [capacity, setCapacity] = useState<WorkshopCapacity | null>(null);
+  const [capacityFailed, setCapacityFailed] = useState(false);
+  useEffect(() => {
+    if (!artistId) return;
+    let cancelled = false;
+    const load = () => {
+      void api<WorkshopCapacity | null>("/commissions/workshop/capacity", { cache: "no-store" })
+        .then((profile) => {
+          if (!cancelled) {
+            setCapacity(profile);
+            setCapacityFailed(false);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setCapacity(null);
+            setCapacityFailed(true);
+          }
+        });
+    };
+    load();
+    window.addEventListener("focus", load);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("focus", load);
+    };
+  }, [artistId, activeCount]);
 
   if (!user) {
     return (
@@ -82,9 +122,22 @@ export function ArtistWorkshopBoard() {
         <h1>{t("workshopTitle")}</h1>
         <p>{t("workshopBody")}</p>
       </header>
-      <p role="status">
-        {locale === "fa" ? "سفارش‌های فعال" : "Active orders"}: {number(commissions.length - grouped.archive.length)}
-      </p>
+      <section className="workshop-capacity" aria-label={locale === "fa" ? "ظرفیت کارگاه" : "Workshop capacity"}>
+        <p>{locale === "fa" ? "سفارش‌های فعال" : "Active orders"}: {number(capacity?.workload ?? activeCount)}</p>
+        {artistId && capacity ? (
+          <>
+            <p>{locale === "fa" ? "ظرفیت هم‌زمان" : "Concurrent capacity"}: {number(capacity.capacity)}</p>
+            <p>{locale === "fa" ? "ظرفیت باقی‌مانده" : "Available capacity"}: {number(capacity.remainingCapacity)}</p>
+            <p>{capacity.status === "active" && capacity.available && (!capacity.unavailableUntil || Date.parse(capacity.unavailableUntil) <= Date.now()) ? (locale === "fa" ? "در دسترس" : "Available") : (locale === "fa" ? "در دسترس نیست" : "Unavailable")}</p>
+            {capacity.unavailableUntil && Date.parse(capacity.unavailableUntil) > Date.now() ? (
+              <p>{locale === "fa" ? "عدم دسترسی تا" : "Unavailable until"}: {new Date(capacity.unavailableUntil).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</p>
+            ) : null}
+            <p>{capacity.autoAssignEnabled ? (locale === "fa" ? "تخصیص خودکار فعال" : "Auto-assignment on") : (locale === "fa" ? "تخصیص خودکار متوقف" : "Auto-assignment off")}</p>
+          </>
+        ) : artistId ? (
+          <p role="status">{capacityFailed ? (locale === "fa" ? "ظرفیت بارگذاری نشد." : "Capacity could not be loaded.") : (locale === "fa" ? "اطلاعات ظرفیت هنوز در دسترس نیست." : "Capacity information is not available yet.")}</p>
+        ) : null}
+      </section>
       <div className="workshop-columns">
         {[
           { title: t("workshopNeeds"), items: grouped.needs },
