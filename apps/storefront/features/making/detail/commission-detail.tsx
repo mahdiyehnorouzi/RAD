@@ -3,7 +3,6 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
 import {
   CUSTOMER_MILESTONES,
-  customerMoney,
   presentCustomerCommission,
   type CustomerAction,
 } from "@rad/types";
@@ -13,6 +12,10 @@ import { useCommerce } from "@/components/commerce";
 import { useLocale } from "@/components/i18n";
 import { ButtonLink } from "@/components/ui/button-link";
 import { ApiError, fetchCommission, isNetworkError } from "@/lib/api";
+import {
+  fetchCommissionPaymentSummary,
+  type CommissionPaymentSummary,
+} from "@/lib/api/commissions";
 import { AccountShell } from "@/components/account/account-shell";
 import { CardListSkeleton } from "@/components/ui/skeleton";
 import type { MakingCommission } from "@/components/making/type";
@@ -74,6 +77,10 @@ export function CustomerMakingDetail({ id }: { id: string }) {
   const [detailError, setDetailError] = useState<
     "missing" | "denied" | "failed" | null
   >(null);
+  const [paymentSummary, setPaymentSummary] = useState<{
+    key: string;
+    data: CommissionPaymentSummary;
+  } | null>(null);
   const [tab, setTab] = useState<CustomerDetailTab>("summary");
   const [seen, setSeen] = useState<Record<CustomerDetailTab, boolean>>({
     summary: true,
@@ -83,6 +90,27 @@ export function CustomerMakingDetail({ id }: { id: string }) {
   });
   const commission = selectCommissionDetail(get(id), remote);
   const fa = locale === "fa";
+  const paymentKey = commission?.lifecycle && commission.approvedSnapshot?.quote
+    ? `${user?.id ?? ""}:${id}:${commission.lifecycle.revision}`
+    : null;
+  const paymentData = paymentSummary?.key === paymentKey
+    ? paymentSummary?.data
+    : undefined;
+
+  useEffect(() => {
+    if (demo || !user?.id || !paymentKey) return;
+    let cancelled = false;
+    void fetchCommissionPaymentSummary(id)
+      .then((data) => {
+        if (!cancelled) setPaymentSummary({ key: paymentKey, data });
+      })
+      .catch(() => {
+        if (!cancelled) setPaymentSummary(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, id, user?.id, paymentKey]);
 
   useEffect(() => {
     const apply = () => {
@@ -230,7 +258,14 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     pendingSpecification: commission.specifications?.some(
       (item) => item.status === "submitted",
     ),
-    pendingQuote: commission.quotes?.some((item) => item.status === "pending"),
+    pendingQuote: commission.quotes?.some(
+      (item) => item.status === "pending" && item.validUntil > Date.now(),
+    ),
+    refund: paymentData?.refunds.some((item) => item.status === "pending")
+      ? "pending"
+      : paymentData?.refunds.some((item) => item.status === "completed")
+        ? "completed"
+        : null,
   });
   const thumb = safeAttachmentSrc(
     commission.brief.image ?? commission.brief.images?.[0],
@@ -245,18 +280,14 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     .reverse()
     .find((item) => !item.internal);
   const quote = commission.approvedSnapshot?.quote;
-  const money =
-    quote && commission.lifecycle
-      ? customerMoney({
-          totalToman: quote.priceToman,
-          depositToman: quote.depositToman,
-          depositStatus: commission.lifecycle.depositStatus,
-          balanceStatus: commission.lifecycle.balanceStatus,
-        })
-      : null;
+  const money = paymentData?.financial;
   const windowLabel = completionLabel(quote?.completionWindow, locale);
   const showEstimate = Boolean(windowLabel) || view.index >= 5;
-  const action = view.primaryAction;
+  const action =
+    money?.requiresReconciliation &&
+    (view.primaryAction === "pay_deposit" || view.primaryAction === "pay_balance")
+      ? null
+      : view.primaryAction;
 
   return wrap(
     <section className="making-page making-detail section">
@@ -373,24 +404,27 @@ export function CustomerMakingDetail({ id }: { id: string }) {
                 </p>
               </section>
             ) : null}
-            {money && quote ? (
+            {money ? (
               <section className={styles.block}>
                 <h3>{fa ? "حساب" : "Account"}</h3>
                 <dl className={styles.money}>
                   <div>
                     <dt>{fa ? "مبلغ توافق‌شده" : "Accepted total"}</dt>
-                    <dd>{formatToman(quote.priceToman, locale)}</dd>
+                    <dd>{formatToman(money.totalToman, locale)}</dd>
                   </div>
                   <div>
                     <dt>{fa ? "پرداخت تأییدشده" : "Verified"}</dt>
-                    <dd>{formatToman(money.verifiedToman, locale)}</dd>
+                    <dd>{formatToman(money.verifiedDepositToman + money.verifiedBalanceToman, locale)}</dd>
                   </div>
                   <div>
                     <dt>{fa ? "مانده" : "Outstanding"}</dt>
-                    <dd>{formatToman(money.outstandingToman ?? 0, locale)}</dd>
+                    <dd>{formatToman(money.outstandingToman, locale)}</dd>
                   </div>
                 </dl>
-                {money.receiptPending ? (
+                {money.refundedToman > 0 ? (
+                  <p>{fa ? "بازپرداخت" : "Refunds"}: {formatToman(money.refundedToman, locale)}</p>
+                ) : null}
+                {paymentData?.receipts.some((item) => item.status === "pending_review") ? (
                   <p>
                     {fa
                       ? "رسید در حال بررسی است و هنوز پرداخت تأییدشده حساب نمی‌شود."
