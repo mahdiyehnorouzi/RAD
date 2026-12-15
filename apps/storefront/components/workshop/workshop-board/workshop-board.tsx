@@ -21,7 +21,7 @@ function WorkshopColumn({
 }) {
   return (
     <section>
-      <h2>{title}</h2>
+      <h2>{title} · {items.length}</h2>
       {items.length ? (
         items.map((item) => <WorkshopCard key={item.id} commission={item} />)
       ) : (
@@ -34,7 +34,7 @@ function WorkshopColumn({
 export function ArtistWorkshopBoard() {
   const { commissions, ready, mode } = useMaking();
   const { user } = useCommerce();
-  const { t, href } = useLocale();
+  const { t, href, locale, number } = useLocale();
   const grouped = useMemo(() => groupWorkshopCommissions(commissions), [commissions]);
 
   if (!user) {
@@ -82,10 +82,20 @@ export function ArtistWorkshopBoard() {
         <h1>{t("workshopTitle")}</h1>
         <p>{t("workshopBody")}</p>
       </header>
+      <p role="status">
+        {locale === "fa" ? "سفارش‌های فعال" : "Active orders"}: {number(commissions.length - grouped.archive.length)}
+      </p>
       <div className="workshop-columns">
-        <WorkshopColumn title={t("workshopNeeds")} items={grouped.needs} empty={t("workshopQuiet")} />
-        <WorkshopColumn title={t("workshopWaiting")} items={grouped.waiting} empty={t("workshopQuiet")} />
-        <WorkshopColumn title={t("workshopStages")} items={grouped.rest} empty={t("workshopQuiet")} />
+        {[
+          { title: t("workshopNeeds"), items: grouped.needs },
+          { title: t("workshopWaiting"), items: grouped.waiting },
+          { title: locale === "fa" ? "در انتظار تأیید پرداخت" : "Awaiting verified payment", items: grouped.payment },
+          { title: t("workshopStages"), items: grouped.rest },
+          { title: locale === "fa" ? "سوابق سفارش‌ها" : "Order history", items: grouped.archive },
+        ].filter((group) => group.items.length > 0).map((group) => (
+          <WorkshopColumn key={group.title} title={group.title} items={group.items} empty={t("workshopQuiet")} />
+        ))}
+        {!commissions.length ? <p className="making-empty">{t("workshopQuiet")}</p> : null}
       </div>
     </section>
   );
