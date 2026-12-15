@@ -678,7 +678,7 @@ test("current commission journey screenshots", async ({ browser }) => {
     { waitUntil: "domcontentloaded" },
   );
   await openCustomerTab(customer.page, "journey");
-  await expect(customer.page.getByText("بدنه ماگ شکل گرفت.")).toBeVisible({
+  await expect(customer.page.getByTestId("production-panel").getByText("بدنه ماگ شکل گرفت.")).toBeVisible({
     timeout: 30_000,
   });
   await save(
@@ -1047,9 +1047,20 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
     "deposit",
   );
   await panel.getByLabel("مبلغ انتقال‌یافته (تومان)").fill("4000");
-  await panel.getByLabel("شناسه پیگیری بانکی").fill("E2ECARDONE");
+  await panel.getByLabel("شناسه پیگیری بانکی").fill(`E2E${randomUUID().replaceAll("-", "")}`);
   await panel.getByLabel("تاریخ انتقال").fill("2026-12-07");
-  await panel.getByLabel("تصویر یا PDF رسید").setInputFiles(pngPath);
+  await panel.getByLabel("تصویر یا PDF رسید").setInputFiles({
+    name: "unique-receipt.png",
+    mimeType: "image/png",
+    buffer: await sharp({
+      create: {
+        width: 24,
+        height: 24,
+        channels: 3,
+        background: { r: 43, g: 127, b: 219 },
+      },
+    }).png().toBuffer(),
+  });
   await save(
     customer.page,
     "customer",
@@ -1057,7 +1068,14 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
     both,
     "deposit",
   );
+  const receiptResponse = customer.page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/payment-evidence") &&
+      response.request().method() === "POST",
+  );
   await panel.getByRole("button", { name: "ارسال برای بررسی مالی" }).click();
+  const submittedReceipt = await receiptResponse;
+  expect(submittedReceipt.status(), await submittedReceipt.text()).toBe(201);
   await expect(panel.getByText("در انتظار بررسی").first()).toBeVisible();
   await save(
     customer.page,
