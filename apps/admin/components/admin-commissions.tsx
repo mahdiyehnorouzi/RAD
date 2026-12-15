@@ -63,7 +63,7 @@ import {
 } from "../lib/commission-notice-link";
 import { StageMeter } from "@rad/ui";
 import { uploadCommissionConversationFile } from "../lib/commission-attachments";
-import type { CommissionNegotiationCommand } from "@rad/types";
+import { presentCustomerCommission, type CommissionNegotiationCommand } from "@rad/types";
 import {
   ConfirmDialog,
   DialogShell,
@@ -278,6 +278,14 @@ export function AdminCommissions({
     readCommissionFocus(),
   );
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [artistFilter, setArtistFilter] = useState("");
+  const [paymentFilter, setPaymentFilter] = useState("");
+  const categories = [...new Set(commissions.map((item) => readPayload(item.payload).brief?.category).filter((value): value is string => Boolean(value)))].sort();
+  const artists = [...new Map(commissions.flatMap((item) => {
+    const id = item.lifecycle?.assignedArtistId;
+    return id ? [[id, item.artistName || id] as const] : [];
+  })).entries()];
   const [queueBucket, setQueueBucket] = useState("all");
   const [queueIds, setQueueIds] = useState<string[] | null>(null);
   const [stageFilter, setStageFilter] = useState<AdminCommissionStage | "all">(
@@ -350,8 +358,11 @@ export function AdminCommissions({
             query.trim(),
           ),
         )
-        .filter((item) => !queueIds || queueIds.includes(item.id)),
-    [commissions, query, stageFilter, queueIds],
+        .filter((item) => !queueIds || queueIds.includes(item.id))
+        .filter((item) => !categoryFilter || readPayload(item.payload).brief?.category === categoryFilter)
+        .filter((item) => !artistFilter || (artistFilter === "unassigned" ? !item.lifecycle?.assignedArtistId : item.lifecycle?.assignedArtistId === artistFilter))
+        .filter((item) => !paymentFilter || (item.lifecycle && [item.lifecycle.depositStatus, item.lifecycle.balanceStatus].some((status) => status === paymentFilter))),
+    [commissions, query, stageFilter, queueIds, categoryFilter, artistFilter, paymentFilter],
   );
 
   const selectCommission = (id: string) => {
@@ -453,6 +464,35 @@ export function AdminCommissions({
           aria-label="جست‌وجوی سفارش اختصاصی"
         />
       </div>
+      <div className="commission-filters">
+        <label>دسته
+          <select aria-label="فیلتر دسته سفارش" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+            <option value="">همه دسته‌ها</option>
+            {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+          </select>
+        </label>
+        <label>هنرمند
+          <select aria-label="فیلتر هنرمند سفارش" value={artistFilter} onChange={(event) => setArtistFilter(event.target.value)}>
+            <option value="">همه هنرمندان</option>
+            <option value="unassigned">بدون تخصیص</option>
+            {artists.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </label>
+        <label>پرداخت
+          <select aria-label="فیلتر پرداخت سفارش" value={paymentFilter} onChange={(event) => setPaymentFilter(event.target.value)}>
+            <option value="">همه وضعیت‌ها</option>
+            <option value="pending">در انتظار پرداخت</option>
+            <option value="under_review">در انتظار بررسی رسید</option>
+            <option value="processing">در حال پردازش</option>
+            <option value="verified">پرداخت تأییدشده</option>
+            <option value="rejected">رسید رد شده</option>
+            <option value="failed">ناموفق</option>
+            <option value="refunded">بازپرداخت شده</option>
+          </select>
+        </label>
+        <Button variant="ghost" size="sm" onClick={() => { setCategoryFilter(""); setArtistFilter(""); setPaymentFilter(""); setStageFilter("all"); setQueueBucket("all"); setQuery(""); }}>پاک کردن فیلترها</Button>
+      </div>
+      <p role="status">{toman.format(filtered.length)} سفارش</p>
       <div className="commission-filters">
         <Button
           variant="ghost"
@@ -585,6 +625,13 @@ export function AdminCommissions({
 }
 
 function commissionMeter(commission: AdminCommission) {
+  if (commission.lifecycle && !["cancelled", "declined"].includes(commission.lifecycle.phase)) {
+    const view = presentCustomerCommission({ lifecycle: commission.lifecycle });
+    return { index: view.index - 1, total: 8, label: view.label.fa, nextLabel: undefined };
+  }
+  if (commission.lifecycle?.phase === "cancelled") {
+    return { index: 0, total: 1, label: "لغو شده", nextLabel: undefined };
+  }
   if (commission.stage === "declined") {
     return { index: 2, total: 3, label: commissionStageLabels.declined };
   }
