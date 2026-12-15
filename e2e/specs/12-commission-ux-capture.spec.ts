@@ -12,15 +12,19 @@ import { Client } from "pg";
 import sharp from "sharp";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { readRuntimeState, type E2eRuntimeState } from "../support/state";
+import { openCustomerTab } from "../support/customer-tab";
 
-const archive = path.join(
+const archive = path.resolve(
   process.cwd(),
-  "docs/engineering/commission-ux/screenshots",
+  process.env.RAD_UX_CAPTURE_DIR ??
+    "docs/engineering/commission-ux/screenshots",
 );
-const indexPath = path.join(
-  process.cwd(),
-  "docs/engineering/commission-ux/screenshot-manifest.jsonl",
-);
+const indexPath = process.env.RAD_UX_CAPTURE_DIR
+  ? path.join(archive, "screenshot-manifest.jsonl")
+  : path.join(
+      process.cwd(),
+      "docs/engineering/commission-ux/screenshot-manifest.jsonl",
+    );
 const pngPath = path.join(tmpdir(), "rad-phase7-capture.png");
 
 type TestRole =
@@ -77,7 +81,8 @@ function retryNavigation(page: Page) {
       } catch (error) {
         last = error;
         const message = String(error);
-        if (!message.includes("ERR_ABORTED") && !message.includes("Timeout")) throw error;
+        if (!message.includes("ERR_ABORTED") && !message.includes("Timeout"))
+          throw error;
       }
     }
     throw last;
@@ -171,7 +176,11 @@ async function enableAutoAssign(databaseUrl: string) {
   );
 }
 
-async function registerCommission(page: Page, state: E2eRuntimeState, idea: string) {
+async function registerCommission(
+  page: Page,
+  state: E2eRuntimeState,
+  idea: string,
+) {
   const sessionReady = page.waitForResponse(
     (response) => response.url().includes("/backend/session") && response.ok(),
   );
@@ -179,11 +188,25 @@ async function registerCommission(page: Page, state: E2eRuntimeState, idea: stri
     waitUntil: "domcontentloaded",
   });
   expect((await (await sessionReady).json()).user.id).toBe("e2e-customer");
-  await save(page, "design-system", "storefront-studio-start", both, "registration-form");
-  await save(page, "customer", "customer-studio-start", both, "registration-form");
+  await save(
+    page,
+    "design-system",
+    "storefront-studio-start",
+    both,
+    "registration-form",
+  );
+  await save(
+    page,
+    "customer",
+    "customer-studio-start",
+    both,
+    "registration-form",
+  );
   const ideaField = page.getByPlaceholder("ایده‌ات رو بنویس…");
   await expect(ideaField).toBeVisible();
-  const continueButton = page.getByRole("button", { name: "بریم برای انتخاب‌ها" });
+  const continueButton = page.getByRole("button", {
+    name: "بریم برای انتخاب‌ها",
+  });
   await expect(async () => {
     await ideaField.evaluate((element, value) => {
       const setter = Object.getOwnPropertyDescriptor(
@@ -199,7 +222,13 @@ async function registerCommission(page: Page, state: E2eRuntimeState, idea: stri
       timeout: 3_000,
     });
   }).toPass({ timeout: 30_000 });
-  await save(page, "customer", "customer-studio-category", [390, 1440], "registration-form");
+  await save(
+    page,
+    "customer",
+    "customer-studio-category",
+    [390, 1440],
+    "registration-form",
+  );
   await expect(async () => {
     await page.getByRole("button", { name: "ماگ" }).click({ force: true });
     await expect(
@@ -208,12 +237,15 @@ async function registerCommission(page: Page, state: E2eRuntimeState, idea: stri
   }).toPass({ timeout: 20_000 });
   await expect(async () => {
     const choice = page.locator('section[data-open="true"] button').first();
-    if ((await choice.count()) > 0) await choice.click({ force: true, timeout: 2_000 });
+    if ((await choice.count()) > 0)
+      await choice.click({ force: true, timeout: 2_000 });
     await page.getByRole("button", { name: "ادامه" }).click({
       timeout: 3_000,
       noWaitAfter: true,
     });
-    await expect(page.locator('input[name="choices-time"]').first()).toBeAttached({
+    await expect(
+      page.locator('input[name="choices-time"]').first(),
+    ).toBeAttached({
       timeout: 3_000,
     });
   }).toPass({ timeout: 30_000 });
@@ -232,9 +264,17 @@ async function registerCommission(page: Page, state: E2eRuntimeState, idea: stri
     await expect(submit).toBeEnabled({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await submit.click();
-  const followLink = page.getByRole("link", { name: "دیدن وضعیت سفارش" });
+  const followLink = page
+    .getByRole("status")
+    .getByRole("link", { name: "پیگیری سفارش" });
   await expect(followLink).toBeVisible({ timeout: 30_000 });
-  await save(page, "customer", "customer-registration-success", critical, "submitted");
+  await save(
+    page,
+    "customer",
+    "customer-registration-success",
+    critical,
+    "submitted",
+  );
   const commissionId = (await followLink.getAttribute("href"))?.match(
     /\/making\/([^/?#]+)/,
   )?.[1];
@@ -298,14 +338,19 @@ test("current commission journey screenshots", async ({ browser }) => {
     critical,
     "submitted",
   );
-  await customer.page.goto(
-    `${state.storefrontUrl}/account/making?lang=fa`,
-    { waitUntil: "domcontentloaded" },
-  );
+  await customer.page.goto(`${state.storefrontUrl}/account/making?lang=fa`, {
+    waitUntil: "domcontentloaded",
+  });
   await expect(customer.page.getByText(commissionId).first()).toBeVisible({
     timeout: 30_000,
   });
-  await save(customer.page, "customer", "customer-making-list", critical, "submitted");
+  await save(
+    customer.page,
+    "customer",
+    "customer-making-list",
+    critical,
+    "submitted",
+  );
 
   await customer.page.goto(
     `${state.storefrontUrl}/making/${commissionId}?lang=en`,
@@ -360,31 +405,78 @@ test("current commission journey screenshots", async ({ browser }) => {
   await expect(
     manager.page.getByRole("heading", { name: "سفارش اختصاصی" }).last(),
   ).toBeVisible();
-  await save(manager.page, "admin", "admin-commission-list", critical, "submitted");
-  await save(manager.page, "design-system", "admin-commission-shell", [1440], "shell");
+  await save(
+    manager.page,
+    "admin",
+    "admin-commission-list",
+    critical,
+    "submitted",
+  );
+  await save(
+    manager.page,
+    "design-system",
+    "admin-commission-shell",
+    [1440],
+    "shell",
+  );
   await manager.page.getByLabel("جست‌وجوی سفارش اختصاصی").fill(commissionId);
-  await save(manager.page, "admin", "admin-commission-search", [390, 1440], "submitted");
+  await save(
+    manager.page,
+    "admin",
+    "admin-commission-search",
+    [390, 1440],
+    "submitted",
+  );
   await manager.page.getByLabel("صف عملیاتی سفارش اختصاصی").selectOption("all");
   await manager.page.goto(
     `${state.adminUrl}/commissions?opened=${Date.now()}#commissions/${encodeURIComponent(commissionId)}`,
     { waitUntil: "domcontentloaded" },
   );
   await expect(manager.page.locator(".commission-detail")).toBeVisible();
-  await save(manager.page, "admin", "admin-commission-summary", critical, "submitted");
+  await save(
+    manager.page,
+    "admin",
+    "admin-commission-summary",
+    critical,
+    "submitted",
+  );
   await viewer.page.goto(manager.page.url(), { waitUntil: "domcontentloaded" });
-  await save(viewer.page, "admin", "admin-commission-viewer", [1440], "submitted");
+  await save(
+    viewer.page,
+    "admin",
+    "admin-commission-viewer",
+    [1440],
+    "submitted",
+  );
 
-  const composer = customer.page.locator("textarea").last();
   await customer.page.goto(
     `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
     { waitUntil: "domcontentloaded" },
   );
+  await openCustomerTab(customer.page, "conversation");
+  const composer = customer.page
+    .getByRole("tabpanel", { name: "گفتگو" })
+    .locator("textarea")
+    .last();
   await composer.fill("سلام، این ماگ برای استفاده روزانه است.");
   const fileInput = customer.page.locator('input[type="file"]').first();
   if (await fileInput.count()) await fileInput.setInputFiles(pngPath);
-  await customer.page.getByRole("button", { name: "چسباندن به این مرحله" }).click();
-  await expect(customer.page.getByText("سلام، این ماگ برای استفاده روزانه است.")).toBeVisible();
-  await save(customer.page, "customer", "customer-conversation", critical, "review");
+  await customer.page
+    .getByRole("tabpanel", { name: "گفتگو" })
+    .getByRole("button", { name: "چسباندن به این مرحله" })
+    .click();
+  await expect(
+    customer.page
+      .getByRole("tabpanel", { name: "گفتگو" })
+      .getByText("سلام، این ماگ برای استفاده روزانه است."),
+  ).toBeVisible();
+  await save(
+    customer.page,
+    "customer",
+    "customer-conversation",
+    critical,
+    "review",
+  );
 
   const created = await customer.context.request.get(
     `${state.apiUrl}/commissions/${commissionId}`,
@@ -406,20 +498,39 @@ test("current commission journey screenshots", async ({ browser }) => {
     .locator('.negotiation-form textarea[name="specification"]')
     .first()
     .fill(JSON.stringify(specFields));
-  await artist.page.getByRole("button", { name: "ارسال برای بررسی مشتری" }).click();
+  await artist.page
+    .getByRole("button", { name: "ارسال برای بررسی مشتری" })
+    .click();
   await expect(
-    artist.page.getByRole("status").filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    artist.page
+      .getByRole("status")
+      .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
   ).toBeVisible();
   await expect(async () => {
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "agreement");
     await expect(customer.page.getByText(/مشخصات نسخه 1/)).toBeVisible();
   }).toPass({ timeout: 30_000 });
-  await save(customer.page, "customer", "customer-specification-review", both, "review");
-  const specificationDecision = customer.page.locator(".negotiation-actions").first();
-  await specificationDecision.locator('[name="reason"]').fill("ابعاد دسته کمی بزرگ‌تر شود.");
-  await specificationDecision.getByRole("button", { name: "درخواست اصلاح" }).click();
+  await save(
+    customer.page,
+    "customer",
+    "customer-specification-review",
+    both,
+    "review",
+  );
+  const specificationDecision = customer.page
+    .locator(".negotiation-actions")
+    .first();
+  await specificationDecision
+    .locator('[name="reason"]')
+    .fill("ابعاد دسته کمی بزرگ‌تر شود.");
+  await specificationDecision
+    .getByRole("button", { name: "درخواست اصلاح" })
+    .click();
   await expect(
-    customer.page.getByRole("status").filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    customer.page
+      .getByRole("status")
+      .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
   ).toBeVisible();
   await save(
     customer.page,
@@ -433,14 +544,22 @@ test("current commission journey screenshots", async ({ browser }) => {
     .locator('.negotiation-form textarea[name="specification"]')
     .first()
     .fill(JSON.stringify({ ...specFields, finish: "نیمه‌مات" }));
-  await artist.page.getByRole("button", { name: "ارسال برای بررسی مشتری" }).click();
+  await artist.page
+    .getByRole("button", { name: "ارسال برای بررسی مشتری" })
+    .click();
   await expect(async () => {
     await customer.page.reload({ waitUntil: "domcontentloaded" });
-    await expect(customer.page.getByRole("button", { name: "پذیرش مشخصات" })).toBeVisible();
+    await openCustomerTab(customer.page, "agreement");
+    await expect(
+      customer.page.getByRole("button", { name: "پذیرش مشخصات" }),
+    ).toBeVisible();
   }).toPass({ timeout: 30_000 });
+  await openCustomerTab(customer.page, "agreement");
   await customer.page.getByRole("button", { name: "پذیرش مشخصات" }).click();
   await expect(
-    customer.page.getByRole("status").filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    customer.page
+      .getByRole("status")
+      .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
   ).toBeVisible();
 
   await artist.page.reload({ waitUntil: "domcontentloaded" });
@@ -456,14 +575,27 @@ test("current commission journey screenshots", async ({ browser }) => {
   await quoteForm.getByRole("button", { name: "ارسال پیشنهاد" }).click();
   await expect(artist.page.getByText(/پیشنهاد نسخه 1/)).toBeVisible();
   await customer.page.reload({ waitUntil: "domcontentloaded" });
+  await openCustomerTab(customer.page, "agreement");
   await save(customer.page, "customer", "customer-quote-review", both, "quote");
   const quoteDecision = customer.page.locator(".negotiation-actions").last();
-  await quoteDecision.locator('[name="reason"]').fill("بازه تحویل به پنج هفته تغییر کند.");
-  await quoteDecision.getByRole("button", { name: "درخواست پیشنهاد تازه" }).click();
+  await quoteDecision
+    .locator('[name="reason"]')
+    .fill("بازه تحویل به پنج هفته تغییر کند.");
+  await quoteDecision
+    .getByRole("button", { name: "درخواست پیشنهاد تازه" })
+    .click();
   await expect(
-    customer.page.getByRole("status").filter({ hasText: "تغییر با موفقیت ثبت شد" }),
+    customer.page
+      .getByRole("status")
+      .filter({ hasText: "تغییر با موفقیت ثبت شد" }),
   ).toBeVisible();
-  await save(customer.page, "customer", "customer-quote-negotiation", both, "quote");
+  await save(
+    customer.page,
+    "customer",
+    "customer-quote-negotiation",
+    both,
+    "quote",
+  );
   await artist.page.reload({ waitUntil: "domcontentloaded" });
   const quoteAgain = artist.page.locator(".negotiation-form").last();
   await quoteAgain.locator('[name="artworkAmount"]').fill("100000");
@@ -477,30 +609,64 @@ test("current commission journey screenshots", async ({ browser }) => {
   await quoteAgain.getByRole("button", { name: "ارسال پیشنهاد" }).click();
   await expect(async () => {
     await customer.page.reload({ waitUntil: "domcontentloaded" });
-    await expect(customer.page.getByRole("button", { name: "پذیرش توافق" })).toBeVisible();
+    await openCustomerTab(customer.page, "agreement");
+    await expect(
+      customer.page.getByRole("button", { name: "پذیرش توافق" }),
+    ).toBeVisible();
   }).toPass({ timeout: 30_000 });
-  await save(customer.page, "customer", "customer-quote-acceptance", both, "quote");
+  await save(
+    customer.page,
+    "customer",
+    "customer-quote-acceptance",
+    both,
+    "quote",
+  );
   await customer.page.getByRole("button", { name: "پذیرش توافق" }).click();
   await expect(customer.page.locator(".commission-payment-panel")).toBeVisible({
     timeout: 30_000,
   });
-  await save(customer.page, "customer", "customer-awaiting-deposit", critical, "deposit");
+  await save(
+    customer.page,
+    "customer",
+    "customer-awaiting-deposit",
+    critical,
+    "deposit",
+  );
 
+  await openCustomerTab(customer.page, "agreement");
   await customer.page.getByRole("button", { name: "پرداخت امن" }).click();
   await customer.page.waitForURL(
     new RegExp(state.gatewayUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
   );
-  await save(customer.page, "customer", "customer-online-payment", both, "deposit");
+  await save(
+    customer.page,
+    "customer",
+    "customer-online-payment",
+    both,
+    "deposit",
+  );
   await customer.page.locator("#mock-pay").click();
   await expect(customer.page).toHaveURL(
     new RegExp(`/making/${commissionId}.*payment=verified`),
   );
-  await save(customer.page, "customer", "customer-deposit-verified", both, "deposit");
+  await save(
+    customer.page,
+    "customer",
+    "customer-deposit-verified",
+    both,
+    "deposit",
+  );
 
   await artist.page.reload({ waitUntil: "domcontentloaded" });
   await artist.page.getByTestId("production-start").click();
   await expect(artist.page.getByTestId("production-timeline")).toBeVisible();
-  await save(artist.page, "artist", "artist-production-timeline", critical, "making");
+  await save(
+    artist.page,
+    "artist",
+    "artist-production-timeline",
+    critical,
+    "making",
+  );
   const progress = artist.page.locator('[data-testid="progress-form"]');
   await progress.locator("textarea").fill("بدنه ماگ شکل گرفت.");
   await progress.locator('input[type="file"]').setInputFiles(pngPath);
@@ -511,28 +677,42 @@ test("current commission journey screenshots", async ({ browser }) => {
     `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
     { waitUntil: "domcontentloaded" },
   );
+  await openCustomerTab(customer.page, "journey");
   await expect(customer.page.getByText("بدنه ماگ شکل گرفت.")).toBeVisible({
     timeout: 30_000,
   });
-  await save(customer.page, "customer", "customer-making-production", critical, "making");
+  await save(
+    customer.page,
+    "customer",
+    "customer-making-production",
+    critical,
+    "making",
+  );
 
   const delay = artist.page.locator('[data-testid="delay-form"]');
   await delay.locator('[name="reason"]').fill("خشک شدن طولانی‌تر شد");
   await delay.locator('[name="explanation"]').fill("تاریخ قبلی حفظ می‌شود.");
-  await delay.locator('[name="date"]').fill(
-    new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10),
-  );
+  await delay
+    .locator('[name="date"]')
+    .fill(new Date(Date.now() + 40 * 86400000).toISOString().slice(0, 10));
   await delay.getByRole("button", { name: "ثبت تأخیر" }).click();
   await expect(artist.page.getByText("خشک شدن طولانی‌تر شد")).toBeVisible();
   await save(artist.page, "artist", "artist-delay", both, "making");
   await customer.page.reload({ waitUntil: "domcontentloaded" });
-  await save(customer.page, "customer", "customer-production-delay", both, "making");
+  await save(
+    customer.page,
+    "customer",
+    "customer-production-delay",
+    both,
+    "making",
+  );
 
   const amendment = artist.page.locator('[data-testid="amendment-form"]');
   await amendment.locator('[name="summary"]').fill("لعاب میانه");
   await amendment.locator('[name="amount"]').fill("12000");
   await amendment.getByRole("button", { name: "پیشنهاد تغییر" }).click();
   await customer.page.reload({ waitUntil: "domcontentloaded" });
+  await openCustomerTab(customer.page, "journey");
   await expect(customer.page.getByTestId("amendment-accept")).toBeVisible({
     timeout: 30_000,
   });
@@ -573,7 +753,9 @@ test("current commission journey screenshots", async ({ browser }) => {
         throw new Error(await error.innerText());
       }
       await expect(
-        artist.page.locator('[data-testid="production-stage"][data-state="completed"]'),
+        artist.page.locator(
+          '[data-testid="production-stage"][data-state="completed"]',
+        ),
       ).toHaveCount(completed + 1, { timeout: 3_000 });
     }).toPass({ timeout: 20_000 });
   }
@@ -593,10 +775,24 @@ test("current commission journey screenshots", async ({ browser }) => {
   });
   await save(artist.page, "artist", "artist-reveal", both, "balance");
   await customer.page.reload({ waitUntil: "domcontentloaded" });
-  await save(customer.page, "customer", "customer-artwork-reveal", critical, "balance");
+  await openCustomerTab(customer.page, "journey");
+  await save(
+    customer.page,
+    "customer",
+    "customer-artwork-reveal",
+    critical,
+    "balance",
+  );
   await artist.page.getByTestId("request-settlement").click();
   await customer.page.reload({ waitUntil: "domcontentloaded" });
-  await save(customer.page, "customer", "customer-final-settlement", both, "balance");
+  await save(
+    customer.page,
+    "customer",
+    "customer-final-settlement",
+    both,
+    "balance",
+  );
+  await openCustomerTab(customer.page, "agreement");
   await customer.page.getByRole("button", { name: "پرداخت امن" }).click();
   await customer.page.waitForURL(
     new RegExp(state.gatewayUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
@@ -612,7 +808,9 @@ test("current commission journey screenshots", async ({ browser }) => {
   await customer.page.locator("#address-phone").fill("09120000000");
   await customer.page.locator("#address-province").selectOption({ index: 1 });
   const city = customer.page.locator("#address-city");
-  await expect.poll(async () => city.locator("option").count()).toBeGreaterThan(1);
+  await expect
+    .poll(async () => city.locator("option").count())
+    .toBeGreaterThan(1);
   await city.selectOption({ index: 1 });
   await customer.page.locator("#address-line").fill("خیابان آزمایش ۱");
   await customer.page.locator("#address-postal").fill("1234567890");
@@ -621,13 +819,24 @@ test("current commission journey screenshots", async ({ browser }) => {
     `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
     { waitUntil: "domcontentloaded" },
   );
-  await expect(customer.page.getByRole("button", { name: "تأیید نشانی" })).toBeEnabled({
+  await openCustomerTab(customer.page, "journey");
+  await expect(
+    customer.page.getByRole("button", { name: "تأیید نشانی" }),
+  ).toBeEnabled({
     timeout: 30_000,
   });
   await customer.page.getByTestId("address-select").selectOption({ index: 0 });
-  await save(customer.page, "customer", "customer-address-confirmation", both, "fulfillment");
+  await save(
+    customer.page,
+    "customer",
+    "customer-address-confirmation",
+    both,
+    "fulfillment",
+  );
   await customer.page.getByRole("button", { name: "تأیید نشانی" }).click();
-  await expect(customer.page.getByTestId("shipment-address")).toContainText("خیابان آزمایش ۱");
+  await expect(customer.page.getByTestId("shipment-address")).toContainText(
+    "خیابان آزمایش ۱",
+  );
 
   await artist.page.reload({ waitUntil: "domcontentloaded" });
   await artist.page.getByTestId("packaging-complete").click();
@@ -636,17 +845,34 @@ test("current commission journey screenshots", async ({ browser }) => {
   const dispatch = artist.page.locator('[data-testid="dispatch-form"]');
   await dispatch.locator('[name="trackingNumber"]').fill("RAD1234");
   await dispatch.locator('[name="carrierName"]').fill("پست");
-  await dispatch.locator('[name="trackingUrl"]').fill("https://example.com/track/RAD1234");
+  await dispatch
+    .locator('[name="trackingUrl"]')
+    .fill("https://example.com/track/RAD1234");
   await dispatch.getByRole("button", { name: "ثبت ارسال" }).click();
-  await expect(artist.page.getByTestId("shipment-tracking")).toContainText("RAD1234");
+  await expect(artist.page.getByTestId("shipment-tracking")).toContainText(
+    "RAD1234",
+  );
   await save(artist.page, "artist", "artist-shipment", both, "fulfillment");
   await customer.page.reload({ waitUntil: "domcontentloaded" });
-  await save(customer.page, "customer", "customer-shipment-tracking", both, "fulfillment");
+  await openCustomerTab(customer.page, "journey");
+  await save(
+    customer.page,
+    "customer",
+    "customer-shipment-tracking",
+    both,
+    "fulfillment",
+  );
   await customer.page.getByTestId("confirm-delivery").click();
   await expect(customer.page.getByTestId("damage-report")).toBeVisible({
     timeout: 30_000,
   });
-  await save(customer.page, "customer", "customer-delivery-confirmation", both, "delivered");
+  await save(
+    customer.page,
+    "customer",
+    "customer-delivery-confirmation",
+    both,
+    "delivered",
+  );
   const damage = customer.page.locator('[data-testid="damage-report"]');
   await damage.locator("textarea").fill("لبه کار در حمل آسیب دیده است.");
   await damage.locator('input[type="file"]').setInputFiles(pngPath);
@@ -654,13 +880,25 @@ test("current commission journey screenshots", async ({ browser }) => {
   await expect(customer.page.getByTestId("production-cases")).toContainText(
     "لبه کار در حمل آسیب دیده است.",
   );
-  await save(customer.page, "customer", "customer-damage-report", both, "delivered");
+  await save(
+    customer.page,
+    "customer",
+    "customer-damage-report",
+    both,
+    "delivered",
+  );
 
   await customer.page.goto(
     `${state.storefrontUrl}/account/notifications?lang=fa`,
     { waitUntil: "domcontentloaded" },
   );
-  await save(customer.page, "customer", "customer-notifications", critical, "notifications");
+  await save(
+    customer.page,
+    "customer",
+    "customer-notifications",
+    critical,
+    "notifications",
+  );
 
   await manager.page.goto(
     `${state.adminUrl}/commissions?opened=${Date.now()}#commissions/${encodeURIComponent(commissionId)}`,
@@ -680,8 +918,16 @@ test("current commission journey screenshots", async ({ browser }) => {
       await save(manager.page, "admin", name, both, "delivered");
     }
   }
-  await manager.page.getByLabel("صف عملیاتی سفارش اختصاصی").selectOption("delivery_issue");
-  await save(manager.page, "admin", "admin-commission-queue-delivery", [1440], "delivered");
+  await manager.page
+    .getByLabel("صف عملیاتی سفارش اختصاصی")
+    .selectOption("delivery_issue");
+  await save(
+    manager.page,
+    "admin",
+    "admin-commission-queue-delivery",
+    [1440],
+    "delivered",
+  );
 
   await artist.page.goto(`${state.storefrontUrl}/workshop?lang=en`, {
     waitUntil: "domcontentloaded",
@@ -700,27 +946,30 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
   const state = readRuntimeState();
   const customer = await openAs(browser, "customer", 390);
   const finance = await openAs(browser, "finance", 1440);
-  const created = await customer.context.request.post(`${state.apiUrl}/commissions`, {
-    data: {
-      operationId: randomUUID(),
-      customerName: "E2E Customer",
-      title: { fa: "رسید کارت به کارت", en: "Card receipt" },
-      brief: {
-        concept: "رسید کارت به کارت",
-        dimensions: "۱۰ سانتی‌متر",
-        material: "سفال",
-        intendedUse: "آزمایش",
-        budget: "آزمایشی",
-        permission: "پیشنهاد تغییر مجاز است",
-        category: "ظروف",
-      },
-      acceptedPolicies: {
-        custom: "2026-11-09",
-        terms: "2026-11-09",
-        privacy: "2026-09-27",
+  const created = await customer.context.request.post(
+    `${state.apiUrl}/commissions`,
+    {
+      data: {
+        operationId: randomUUID(),
+        customerName: "E2E Customer",
+        title: { fa: "رسید کارت به کارت", en: "Card receipt" },
+        brief: {
+          concept: "رسید کارت به کارت",
+          dimensions: "۱۰ سانتی‌متر",
+          material: "سفال",
+          intendedUse: "آزمایش",
+          budget: "آزمایشی",
+          permission: "پیشنهاد تغییر مجاز است",
+          category: "ظروف",
+        },
+        acceptedPolicies: {
+          custom: "2026-11-09",
+          terms: "2026-11-09",
+          privacy: "2026-09-27",
+        },
       },
     },
-  });
+  );
   expect(created.status(), await created.text()).toBe(201);
   const commission = await created.json();
   const client = new Client({ connectionString: state.databaseUrl });
@@ -729,7 +978,9 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
     const row = await client.query<{
       lifecycle: Record<string, unknown>;
       payload: Record<string, unknown>;
-    }>('SELECT lifecycle, payload FROM "Commission" WHERE id = $1', [commission.id]);
+    }>('SELECT lifecycle, payload FROM "Commission" WHERE id = $1', [
+      commission.id,
+    ]);
     const current = row.rows[0];
     await client.query("BEGIN");
     await client.query("SET LOCAL rad.commission_lifecycle_writer = 'v2'");
@@ -782,20 +1033,39 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
     `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
     { waitUntil: "domcontentloaded" },
   );
+  await openCustomerTab(customer.page, "agreement");
   const panel = customer.page.locator(".commission-payment-panel");
   await expect(panel).toBeVisible({ timeout: 30_000 });
   await panel.getByRole("radio", { name: "کارت به کارت و ارسال رسید" }).check();
   await panel.getByRole("button", { name: "نمایش اطلاعات کارت" }).click();
   await expect(panel.getByText("6037-9912-3456-7890")).toBeVisible();
-  await save(customer.page, "customer", "customer-card-to-card", critical, "deposit");
+  await save(
+    customer.page,
+    "customer",
+    "customer-card-to-card",
+    critical,
+    "deposit",
+  );
   await panel.getByLabel("مبلغ انتقال‌یافته (تومان)").fill("4000");
   await panel.getByLabel("شناسه پیگیری بانکی").fill("E2ECARDONE");
   await panel.getByLabel("تاریخ انتقال").fill("2026-12-07");
   await panel.getByLabel("تصویر یا PDF رسید").setInputFiles(pngPath);
-  await save(customer.page, "customer", "customer-receipt-upload", both, "deposit");
+  await save(
+    customer.page,
+    "customer",
+    "customer-receipt-upload",
+    both,
+    "deposit",
+  );
   await panel.getByRole("button", { name: "ارسال برای بررسی مالی" }).click();
   await expect(panel.getByText("در انتظار بررسی").first()).toBeVisible();
-  await save(customer.page, "customer", "customer-receipt-under-review", both, "deposit");
+  await save(
+    customer.page,
+    "customer",
+    "customer-receipt-under-review",
+    both,
+    "deposit",
+  );
 
   await finance.page.goto(
     `${state.adminUrl}/commissions?opened=${Date.now()}#commissions/${encodeURIComponent(commission.id)}`,
@@ -803,7 +1073,9 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
   );
   await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
   await save(finance.page, "admin", "admin-receipt-review", both, "deposit");
-  const reviewRegion = finance.page.getByRole("region", { name: "بررسی رسید پرداخت" });
+  const reviewRegion = finance.page.getByRole("region", {
+    name: "بررسی رسید پرداخت",
+  });
   const evidenceId = (
     await (
       await customer.context.request.get(
@@ -817,8 +1089,20 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
   await reviewRegion.getByRole("button", { name: "رد رسید" }).click();
   await finance.page.getByRole("button", { name: "ثبت رد رسید" }).click();
   await customer.page.reload({ waitUntil: "domcontentloaded" });
-  await save(customer.page, "customer", "customer-receipt-rejected", both, "deposit");
-  await save(finance.page, "admin", "admin-receipt-rejected", [1440], "deposit");
+  await save(
+    customer.page,
+    "customer",
+    "customer-receipt-rejected",
+    both,
+    "deposit",
+  );
+  await save(
+    finance.page,
+    "admin",
+    "admin-receipt-rejected",
+    [1440],
+    "deposit",
+  );
 
   await customer.context.close();
   await finance.context.close();

@@ -12,6 +12,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { readRuntimeState, type E2eRuntimeState } from "../support/state";
+import { openCustomerTab } from "../support/customer-tab";
 import {
   expectNoNotification,
   expectNotification,
@@ -295,7 +296,9 @@ async function registerCommission(
     await expect(submit).toBeEnabled({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await submit.click();
-  const followLink = page.getByRole("link", { name: "دیدن وضعیت سفارش" });
+  const followLink = page
+    .getByRole("status")
+    .getByRole("link", { name: "پیگیری سفارش" });
   await expect(followLink).toBeVisible({ timeout: 30_000 });
   const commissionId = (await followLink.getAttribute("href"))?.match(
     /\/making\/([^/?#]+)/,
@@ -338,6 +341,7 @@ async function acceptAgreement(
   ).toBeVisible();
   await expect(async () => {
     await customer.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer, "agreement");
     await expect(customer.getByText(/مشخصات نسخه 1/)).toBeVisible();
   }).toPass({ timeout: 30_000 });
   await customer.getByRole("button", { name: "پذیرش مشخصات" }).click();
@@ -358,6 +362,7 @@ async function acceptAgreement(
   await quoteForm.getByRole("button", { name: "ارسال پیشنهاد" }).click();
   await expect(artist.getByText(/پیشنهاد نسخه 1/)).toBeVisible();
   await customer.reload({ waitUntil: "domcontentloaded" });
+  await openCustomerTab(customer, "agreement");
   await customer.getByRole("button", { name: "پذیرش توافق" }).click();
   await expect(
     customer.getByRole("status").filter({ hasText: "تغییر با موفقیت ثبت شد" }),
@@ -372,6 +377,7 @@ async function payDeposit(
   await customer.goto(`${state.storefrontUrl}/making/${commissionId}?lang=fa`, {
     waitUntil: "domcontentloaded",
   });
+  await openCustomerTab(customer, "agreement");
   await expect(customer.locator(".commission-payment-panel")).toBeVisible({
     timeout: 30_000,
   });
@@ -521,6 +527,7 @@ test.describe("@commission Phase 5 production browser", () => {
       commissionId,
       "commission.production.progress",
     );
+    await openCustomerTab(customer.page, "journey");
     await expect(
       customer.page.getByTestId("production-timeline"),
     ).toBeVisible();
@@ -546,6 +553,7 @@ test.describe("@commission Phase 5 production browser", () => {
     await reveal.getByRole("button", { name: "رونمایی اثر" }).click();
     await expect(artist.page.getByTestId("artwork-reveal")).toBeVisible();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("artwork-reveal")).toContainText(
       "اثر نهایی آماده است.",
     );
@@ -555,6 +563,7 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.artwork.ready",
       "customer",
     );
+    await openCustomerTab(customer.page, "journey");
     await shots(customer.page, testInfo, "artwork-reveal");
 
     await artist.page.reload({ waitUntil: "domcontentloaded" });
@@ -578,6 +587,7 @@ test.describe("@commission Phase 5 production browser", () => {
       { waitUntil: "domcontentloaded" },
     );
     await shots(customer.page, testInfo, "final-settlement");
+    await openCustomerTab(customer.page, "agreement");
     await customer.page.getByRole("button", { name: "پرداخت امن" }).click();
     await customer.page.waitForURL(
       new RegExp(state.gatewayUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
@@ -608,13 +618,16 @@ test.describe("@commission Phase 5 production browser", () => {
       `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "journey");
     await expect(
       customer.page.getByRole("button", { name: "تأیید نشانی" }),
     ).toBeEnabled({ timeout: 30_000 });
     await customer.page
       .getByTestId("address-select")
       .selectOption({ index: 0 });
+    await openCustomerTab(customer.page, "journey");
     await customer.page.getByRole("button", { name: "تأیید نشانی" }).click();
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("shipment-address")).toContainText(
       "خیابان آزمایش ۱",
     );
@@ -624,6 +637,7 @@ test.describe("@commission Phase 5 production browser", () => {
       `UPDATE "CustomerAddress" SET address='خیابان عوض‌شده' WHERE "userId"='e2e-customer'`,
     );
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("shipment-address")).toContainText(
       "خیابان آزمایش ۱",
     );
@@ -668,9 +682,11 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.completed",
     );
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("shipment-tracking")).toContainText(
       "RAD1234",
     );
+    await openCustomerTab(customer.page, "journey");
     await shots(customer.page, testInfo, "shipment-tracking");
 
     const receipt = await sql(
@@ -883,6 +899,7 @@ test.describe("@commission Phase 5 production browser", () => {
     ).toBe(200);
     await customer.page.reload({ waitUntil: "domcontentloaded" });
 
+    await openCustomerTab(customer.page, "journey");
     await customer.page.getByTestId("confirm-delivery").click();
     await expect
       .poll(async () => {
@@ -898,12 +915,14 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.delivery.confirmed",
       "customer",
     );
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("damage-report")).toBeVisible();
     await shots(customer.page, testInfo, "delivery-confirmation");
     const damage = customer.page.locator('[data-testid="damage-report"]');
     await damage.locator("textarea").fill("لبه کار در حمل آسیب دیده است.");
     await damage.locator('input[type="file"]').setInputFiles(pngPath);
     await damage.getByRole("button", { name: "گزارش آسیب" }).click();
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("production-cases")).toContainText(
       "لبه کار در حمل آسیب دیده است.",
     );
@@ -913,6 +932,7 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.damage.reported",
       "manager",
     );
+    await openCustomerTab(customer.page, "journey");
     await shots(customer.page, testInfo, "damage-report");
     const blockedComplete = await manager.context.request.post(
       `${state.apiUrl}/commissions/${commissionId}/production`,
@@ -1011,9 +1031,11 @@ test.describe("@commission Phase 5 production browser", () => {
     expect(unchanged.rows[0].revision).toBe(revisionAfterReject);
 
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "journey");
     const feedback = customer.page.locator('[data-testid="feedback-form"]');
     await feedback.locator('[name="comment"]').fill("اثر همان توافق بود.");
     await feedback.getByRole("button", { name: "ثبت بازخورد" }).click();
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("customer-feedback")).toContainText(
       "اثر همان توافق بود.",
       { timeout: 30_000 },
@@ -1029,6 +1051,7 @@ test.describe("@commission Phase 5 production browser", () => {
       reveals?: unknown[];
     };
     expect(revealBody.reveals?.length ?? 0).toBeGreaterThan(0);
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("artwork-reveal")).toBeVisible();
     await expect(
       customer.page.getByTestId("production-timeline"),
@@ -1138,6 +1161,7 @@ test.describe("@commission Phase 5 production browser", () => {
       `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "journey");
     await expect(
       customer.page
         .getByTestId("schedule-revision")
@@ -1150,6 +1174,7 @@ test.describe("@commission Phase 5 production browser", () => {
     await amendment.locator('[name="amount"]').fill("12000");
     await amendment.getByRole("button", { name: "پیشنهاد تغییر" }).click();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("amendment-reject")).toBeEnabled();
     await expectNotification(
       state.databaseUrl,
@@ -1157,6 +1182,7 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.amendment.requested",
       "customer",
     );
+    await openCustomerTab(customer.page, "journey");
     await customer.page.getByTestId("amendment-reject").click();
     await expect(
       customer.page
@@ -1197,7 +1223,9 @@ test.describe("@commission Phase 5 production browser", () => {
       },
     );
     expect(staleAccept.status()).toBe(409);
+    await openCustomerTab(customer.page, "journey");
     await customer.page.getByTestId("amendment-accept").click();
+    await openCustomerTab(customer.page, "journey");
     await shots(customer.page, testInfo, "amendment-decision");
     const priced = await customer.context.request.get(
       `${state.apiUrl}/commissions/${commissionId}/payments`,
@@ -1285,12 +1313,14 @@ test.describe("@commission Phase 5 production browser", () => {
     await reveal.locator('input[type="file"]').setInputFiles(pngPath);
     await reveal.getByRole("button", { name: "رونمایی اثر" }).click();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "journey");
     const report = customer.page.locator('[data-testid="discrepancy-report"]');
     await report
       .locator("textarea")
       .fill("رنگ تیره‌تر از نمونه پذیرفته‌شده است.");
     await report.locator('input[type="file"]').setInputFiles(pngPath);
     await report.getByRole("button", { name: "گزارش مغایرت" }).click();
+    await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("production-cases")).toContainText(
       "رنگ تیره‌تر از نمونه پذیرفته‌شده است.",
     );
@@ -1411,6 +1441,7 @@ test.describe("@commission Phase 5 production browser", () => {
     expect(earlyPackage.status()).toBe(409);
     await artist.page.getByTestId("request-settlement").click();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "agreement");
     await customer.page.getByRole("button", { name: "پرداخت امن" }).click();
     await customer.page.waitForURL(
       new RegExp(state.gatewayUrl.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")),
@@ -1424,9 +1455,11 @@ test.describe("@commission Phase 5 production browser", () => {
         waitUntil: "domcontentloaded",
       },
     );
+    await openCustomerTab(customer.page, "journey");
     await expect(
       customer.page.getByRole("button", { name: "تأیید نشانی" }),
     ).toBeEnabled({ timeout: 30_000 });
+    await openCustomerTab(customer.page, "journey");
     await customer.page.getByRole("button", { name: "تأیید نشانی" }).click();
     await artist.page.reload({ waitUntil: "domcontentloaded" });
     await expect(artist.page.getByTestId("packaging-complete")).toBeVisible({

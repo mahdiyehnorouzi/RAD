@@ -108,6 +108,12 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
     "e2e-assigned-artist",
     "09124444444",
   ]);
+  await db.query(
+    `UPDATE "ArtistProfile" SET "autoAssignEnabled"=true, available=true, capacity=30 WHERE "artistId"='e2e-assigned-artist'`,
+  );
+  await db.query(
+    `UPDATE "ArtistProfile" SET "autoAssignEnabled"=false WHERE "artistId"='e2e-unassigned-artist'`,
+  );
 
   const operationId = randomUUID();
   const created = await customer.context.request.post(
