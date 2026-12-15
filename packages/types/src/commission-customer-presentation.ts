@@ -336,7 +336,7 @@ export function presentCustomerCommission(
       en: "The final photographs and the balance are ready to review.",
     };
     notices.push("artwork_ready");
-    if (lifecycle && payable(lifecycle.balanceStatus)) {
+    if (lifecycle && payable(lifecycle.balanceStatus) && !pendingReceipt) {
       primaryAction = "pay_balance";
       responsible = "customer";
       notices.push("awaiting_settlement");
@@ -375,7 +375,7 @@ export function presentCustomerCommission(
       responsible = "customer";
     }
   } else if (index === 8) {
-    if (phase === "delivered") {
+    if (phase === "delivered" || (!lifecycle && input.legacyStage === "complete")) {
       heading = {
         fa: "این داستانِ رَد تو بود.",
         en: "This was your RAD story.",
@@ -411,7 +411,44 @@ export function presentCustomerCommission(
     responsible = "rad";
   }
 
+  if (phase === "cancelled") {
+    heading = { fa: "سفارش لغو شده است", en: "This order was cancelled" };
+    description = {
+      fa: "جزئیات و سوابق سفارش همچنان در دسترس است.",
+      en: "Order details and history remain available.",
+    };
+    primaryAction = null;
+    responsible = "none";
+  }
+
+  if (
+    lifecycle &&
+    (lifecycle.blocked || lifecycle.reconciliation.length > 0)
+  ) {
+    if (
+      primaryAction === "pay_deposit" ||
+      primaryAction === "pay_balance" ||
+      primaryAction === "confirm_address" ||
+      primaryAction === "confirm_delivery"
+    ) {
+      primaryAction = null;
+      responsible = "finance";
+    }
+    description = {
+      fa: "وضعیت سفارش نیازمند بررسی است. تا پایان بررسی دوباره پرداخت نکن.",
+      en: "The order requires review. Do not pay again until review is complete.",
+    };
+  }
+
   if (input.dispute && index >= 5) {
+    if (
+      primaryAction === "pay_balance" ||
+      primaryAction === "confirm_address" ||
+      primaryAction === "confirm_delivery"
+    ) {
+      primaryAction = null;
+      responsible = "rad";
+    }
     description = {
       fa: "یک مورد باز روی همین مرحله ثبت شده و مسیر طی‌شده پاک نمی‌شود.",
       en: "An open case sits on this stage. Completed progress stays.",
