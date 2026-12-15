@@ -2541,7 +2541,7 @@ function CommissionMessageItem({
 }) {
   const chrome = useOptionalAdminChrome();
   const noticeKey = commissionMessageNoticeKey(commissionId, item.id);
-  const isCustomerMessage = item.author !== "artist";
+  const isCustomerMessage = item.author !== "artist" && !item.internal;
   const unread =
     isCustomerMessage &&
     Boolean(chrome?.noticeKeysReady) &&
@@ -2569,7 +2569,7 @@ function CommissionMessageItem({
       id={`commission-message-${item.id}`}
       className={`${item.author === "artist" ? "from-admin" : "from-customer"}${unread ? " unread" : ""}`}
     >
-      <b>{item.author === "artist" ? "کارگاه" : customerName}</b>
+      <b>{item.internal ? "یادداشت داخلی — غیرقابل مشاهده برای مشتری" : item.author === "artist" ? "کارگاه" : customerName}</b>
       {unread ? <span className="sr-only">پیام خوانده‌نشده</span> : null}
       <span>{date(item.createdAt)}</span>
       <p>{copy(item.body)}</p>
@@ -2620,6 +2620,11 @@ export function CommissionMessages({
   onMessage: Parameters<typeof AdminCommissions>[0]["onMessage"];
 }) {
   const [message, setMessage] = useState("");
+  const [privateNote, setPrivateNote] = useState("");
+  const [noteError, setNoteError] = useState("");
+  const [noteSending, setNoteSending] = useState(false);
+  const noteOperation = useRef<string | null>(null);
+  const noteInFlight = useRef(false);
   const pending = useRef<string | null>(null);
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
@@ -2719,6 +2724,26 @@ export function CommissionMessages({
           </li>
         )}
       </ol>
+      {canWrite ? (
+        <section className="commission-message" aria-label="یادداشت داخلی">
+          <label htmlFor="studio-private-note">یادداشت داخلی (برای مشتری ارسال نمی‌شود)</label>
+          <textarea id="studio-private-note" value={privateNote} disabled={noteSending}
+            onChange={(event) => { noteOperation.current = null; setPrivateNote(event.target.value); }} />
+          <Button disabled={noteSending || !privateNote.trim()} onClick={() => {
+            if (noteInFlight.current || !privateNote.trim()) return;
+            noteInFlight.current = true;
+            setNoteSending(true);
+            setNoteError("");
+            const operationId = noteOperation.current ?? crypto.randomUUID();
+            noteOperation.current = operationId;
+            void onMessage(commission.id, asCopy(privateNote.trim()), true, operationId, [])
+              .then(() => { setPrivateNote(""); noteOperation.current = null; })
+              .catch((error: unknown) => setNoteError(error instanceof Error ? error.message : "ثبت یادداشت ناموفق بود."))
+              .finally(() => { noteInFlight.current = false; setNoteSending(false); });
+          }}>ثبت یادداشت داخلی</Button>
+          {noteError ? <p role="alert">{noteError}</p> : null}
+        </section>
+      ) : null}
       <div className="commission-message">
         <label htmlFor="studio-message">پیام به مشتری</label>
         <AdminMessageComposer
