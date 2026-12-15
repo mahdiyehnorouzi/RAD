@@ -5,6 +5,7 @@ import {
   CUSTOMER_MILESTONES,
   presentCustomerCommission,
   type CustomerAction,
+  type CommissionProductionView,
 } from "@rad/types";
 import { copy, formatWhen, isDemoCommission } from "@/lib/making";
 import { useMaking } from "@/hooks/use-making-workspace";
@@ -16,6 +17,7 @@ import {
   fetchCommissionPaymentSummary,
   type CommissionPaymentSummary,
 } from "@/lib/api/commissions";
+import { api } from "@/lib/api/client";
 import { AccountShell } from "@/components/account/account-shell";
 import { CardListSkeleton } from "@/components/ui/skeleton";
 import type { MakingCommission } from "@/components/making/type";
@@ -81,6 +83,10 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     key: string;
     data: CommissionPaymentSummary;
   } | null>(null);
+  const [productionSnapshot, setProductionSnapshot] = useState<{
+    key: string;
+    data: CommissionProductionView;
+  } | null>(null);
   const [tab, setTab] = useState<CustomerDetailTab>("summary");
   const [seen, setSeen] = useState<Record<CustomerDetailTab, boolean>>({
     summary: true,
@@ -90,6 +96,25 @@ export function CustomerMakingDetail({ id }: { id: string }) {
   });
   const commission = selectCommissionDetail(get(id), remote);
   const fa = locale === "fa";
+  const productionKey =
+    commission?.lifecycle && ["making", "balance", "fulfillment", "delivered"].includes(commission.lifecycle.phase)
+      ? `${user?.id ?? ""}:${id}:${commission.lifecycle.revision}`
+      : null;
+  const production = productionSnapshot?.key === productionKey
+    ? productionSnapshot?.data
+    : undefined;
+  useEffect(() => {
+    if (demo || !user?.id || !productionKey) return;
+    let cancelled = false;
+    void api<CommissionProductionView>(`/commissions/${id}/production`, { cache: "no-store" })
+      .then((data) => {
+        if (!cancelled) setProductionSnapshot({ key: productionKey, data });
+      })
+      .catch(() => {
+        if (!cancelled) setProductionSnapshot(null);
+      });
+    return () => { cancelled = true; };
+  }, [demo, id, user?.id, productionKey]);
   const paymentKey = commission?.lifecycle && commission.approvedSnapshot?.quote
     ? `${user?.id ?? ""}:${id}:${commission.lifecycle.revision}`
     : null;
@@ -212,7 +237,7 @@ export function CustomerMakingDetail({ id }: { id: string }) {
       </section>,
     );
   }
-  if (!commission) {
+  if (!commission || detailError === "denied" || detailError === "missing") {
     const denied = detailError === "denied";
     const failed = detailError === "failed";
     return wrap(
@@ -261,6 +286,14 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     pendingQuote: commission.quotes?.some(
       (item) => item.status === "pending" && item.validUntil > Date.now(),
     ),
+    production: production?.queueBucket === "delayed"
+      ? "delayed"
+      : production?.queueBucket === "paused"
+        ? "paused"
+        : production?.queueBucket === "in_production"
+          ? "active"
+          : null,
+    dispute: production?.cases.some((item) => item.blocking && item.status !== "resolved"),
     refund: paymentData?.refunds.some((item) => item.status === "pending")
       ? "pending"
       : paymentData?.refunds.some((item) => item.status === "completed")
@@ -281,10 +314,17 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     .find((item) => !item.internal);
   const quote = commission.approvedSnapshot?.quote;
   const money = paymentData?.financial;
-  const windowLabel = completionLabel(quote?.completionWindow, locale);
+  const windowLabel = production?.estimatedCompletionAt
+    ? formatWhen(production.estimatedCompletionAt, locale)
+    : completionLabel(quote?.completionWindow, locale);
+  const latestProgress = production?.updates.filter((item) => item.visibility === "customer").slice().sort((a, b) => b.createdAt - a.createdAt)[0];
   const showEstimate = Boolean(windowLabel) || view.index >= 5;
   const action =
-    money?.requiresReconciliation &&
+    production && view.primaryAction === "confirm_address" && !production.actions.includes("confirm_address")
+      ? null
+      : production && view.primaryAction === "confirm_delivery" && !production.actions.includes("confirm_delivery")
+        ? null
+        :    money?.requiresReconciliation &&
     (view.primaryAction === "pay_deposit" || view.primaryAction === "pay_balance")
       ? null
       : view.primaryAction;
@@ -384,7 +424,9 @@ export function CustomerMakingDetail({ id }: { id: string }) {
             <section className={styles.block}>
               <h3>{fa ? "آخرین خبر" : "Latest update"}</h3>
               <p>
-                {latest
+                {latestProgress && (!latest || latestProgress.createdAt >= latest.createdAt)
+                  ? latestProgress.description
+                  : latest
                   ? copy(latest.body, locale)
                   : fa
                     ? "هنوز خبر تازه‌ای ثبت نشده."
@@ -619,6 +661,10 @@ function noticeCopy(
   const labels: Partial<
     Record<(typeof notices)[number], { fa: string; en: string }>
   > = {
+    production_paused: {
+      fa: "ساخت موقتاً متوقف شده است.",
+      en: "Making is paused.",
+    },
     production_delayed: {
       fa: "زمان‌بندی ساخت تغییر کرده است.",
       en: "The making schedule has changed.",
