@@ -760,6 +760,34 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     );
   }
 
+  /** Read-only workshop capacity for the authenticated artist, never other profiles. */
+  async ownWorkshopCapacity(actor: Actor) {
+    if (actor.user?.role !== "artist") {
+      throw new ForbiddenException("دسترسی لازم به ظرفیت کارگاه را ندارید.");
+    }
+    const [profile] = (await this.commissions.manager.query(
+      `SELECT u."status", ap."available", ap."unavailableUntil", ap."capacity", ap."autoAssignEnabled",
+        (SELECT count(*)::int FROM "Commission" c
+          WHERE c."lifecycle"->>'assignedArtistId'=u."id"
+            AND COALESCE(c."lifecycle"->>'phase','') NOT IN ('delivered','declined','cancelled')) AS workload
+        FROM "User" u JOIN "ArtistProfile" ap ON ap."artistId"=u."id"
+        WHERE u."role"='artist' AND u."id"=$1`,
+      [actor.user.id],
+    )) as Array<{
+      status: string;
+      available: boolean;
+      unavailableUntil: Date | null;
+      capacity: number;
+      autoAssignEnabled: boolean;
+      workload: number;
+    }>;
+    if (!profile) return null;
+    return {
+      ...profile,
+      remainingCapacity: Math.max(0, profile.capacity - profile.workload),
+    };
+  }
+
   async listWorkshop(actor: Actor) {
     this.requireMaker(actor);
     const rows = await this.commissions.find({ order: { updatedAt: "DESC" } });

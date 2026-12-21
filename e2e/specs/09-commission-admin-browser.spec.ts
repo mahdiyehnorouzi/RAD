@@ -11,6 +11,7 @@ import {
   type TestInfo,
 } from "@playwright/test";
 import { readRuntimeState } from "../support/state";
+import { openCustomerTab } from "../support/customer-tab";
 import {
   expectNoNotification,
   expectNotification,
@@ -409,9 +410,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await customer.page
       .getByRole("button", { name: "ثبت درخواست ساخت" })
       .click();
-    const followLink = customer.page.getByRole("link", {
-      name: "دیدن وضعیت سفارش",
-    });
+    const followLink = customer.page
+      .getByRole("status")
+      .getByRole("link", { name: "پیگیری سفارش" });
     await expect(followLink).toBeVisible();
     const followHref = await followLink.getAttribute("href");
     const commissionId = followHref?.match(/\/making\/([^/?#]+)/)?.[1];
@@ -565,6 +566,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
 
     await expect(async () => {
       await customer.page.reload({ waitUntil: "domcontentloaded" });
+      await openCustomerTab(customer.page, "agreement");
       await expect(customer.page.getByText(/مشخصات نسخه 1/)).toBeVisible();
     }).toPass({ timeout: 30_000 });
     const specificationDecision = customer.page
@@ -605,6 +607,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       .click();
     await expect(assigned.page.getByText(/مشخصات نسخه 2/)).toBeVisible();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "agreement");
     await expect(customer.page.getByText(/مشخصات نسخه 2/)).toBeVisible();
     await customer.page.getByRole("button", { name: "پذیرش مشخصات" }).click();
     await expect(
@@ -636,6 +639,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       await shot(assigned.page, testInfo, "artist-quote-submitted", width);
 
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "agreement");
     await expect(customer.page.getByText(/پیشنهاد نسخه 1/)).toBeVisible();
     for (const width of widths)
       await shot(customer.page, testInfo, "customer-quote-review", width);
@@ -684,6 +688,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       .click();
     await expect(assigned.page.getByText(/پیشنهاد نسخه 2/)).toBeVisible();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "agreement");
     await expect(customer.page.getByText(/پیشنهاد نسخه 2/)).toBeVisible();
     await customer.page.getByRole("button", { name: "پذیرش توافق" }).click();
     await expect(
@@ -785,11 +790,13 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     expect(await (await detailAfterReload).text()).toContain(
       "پیام هنرمند از کارگاه آزمایشی",
     );
+    await openCustomerTab(customer.page, "conversation");
+    const conversation = customer.page.getByRole("tabpanel", { name: "گفتگو" });
     await expect(
-      customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),
+      conversation.getByText("پیام هنرمند از کارگاه آزمایشی"),
     ).toBeVisible();
     await expect(
-      customer.page.getByText("پیام مدیر از مرورگر آزمایشی"),
+      conversation.getByText("پیام مدیر از مرورگر آزمایشی"),
     ).toBeVisible();
     const customerComposer = customer.page.locator("#stage-message");
     await customerComposer.fill("پاسخ مشتری از مرورگر آزمایشی");
@@ -797,7 +804,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       .getByRole("button", { name: "چسباندن به این مرحله" })
       .click();
     await expect(
-      customer.page.getByText("پاسخ مشتری از مرورگر آزمایشی"),
+      conversation.getByText("پاسخ مشتری از مرورگر آزمایشی"),
     ).toBeVisible();
 
     // Private commission media is uploaded through a persisted API intent,
@@ -831,6 +838,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     );
     await expect(attachedImage).toBeVisible();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "conversation");
     await expect(attachedImage).toBeVisible();
     const linkedMediaResponse = await customer.context.request.get(
       `${state.apiUrl}/commissions/${commissionId}`,
@@ -994,11 +1002,13 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     const reloadedDetail = await (await detailStillVisible).text();
     expect(reloadedDetail).toContain("پیام هنرمند از کارگاه آزمایشی");
     expect(reloadedDetail).toContain("پاسخ مشتری از مرورگر آزمایشی");
+    await openCustomerTab(customer.page, "conversation");
+    const thread = customer.page.getByRole("tabpanel", { name: "گفتگو" });
     await expect(
-      customer.page.getByText("پیام هنرمند از کارگاه آزمایشی"),
+      thread.getByText("پیام هنرمند از کارگاه آزمایشی"),
     ).toBeVisible();
     await expect(
-      customer.page.getByText("پاسخ مشتری از مرورگر آزمایشی"),
+      thread.getByText("پاسخ مشتری از مرورگر آزمایشی"),
     ).toBeVisible();
     expect(errors).toEqual([]);
 
@@ -1719,6 +1729,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     const panel = customer.page.locator(".commission-payment-panel");
     await expect(panel).toBeVisible({ timeout: 30_000 });
     for (const width of widths)
@@ -1813,6 +1824,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     const panel = customer.page.locator(".commission-payment-panel");
     await expect(panel).toBeVisible();
     await expect(panel.getByText("مانده قابل پرداخت")).toBeVisible();
@@ -1990,6 +2002,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     const panel = customer.page.locator(".commission-payment-panel");
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await expect(
@@ -2002,6 +2015,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=en`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     await expect(
       panel.getByRole("heading", { name: "Final settlement" }),
     ).toBeVisible();
@@ -2017,6 +2031,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
 
     await openAdminCommission(finance.page, state.adminUrl, commission.id);
     await finance.page.getByRole("tab", { name: "بررسی رسید" }).click();
@@ -2112,6 +2127,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     const panel = customer.page.locator(".commission-payment-panel");
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await panel.getByRole("button", { name: "درخواست تسویه" }).click();
@@ -2240,6 +2256,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     const panel = customer.page.locator(".commission-payment-panel");
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await panel.getByRole("button", { name: "پرداخت امن" }).click();
@@ -2283,6 +2300,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     await panel.getByRole("button", { name: "پرداخت امن" }).click();
     await customer.page.locator("#mock-pay").click();
     await expect(customer.page).toHaveURL(
@@ -2337,6 +2355,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${late.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     await panel.getByRole("button", { name: "پرداخت امن" }).click();
     await expect(customer.page.locator("#mock-pay")).toBeVisible();
     await seedVerifiedDeposit(state.databaseUrl, late.id);
@@ -2417,6 +2436,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     await expect(
       panel.getByText("درخواست بازپرداخت ثبت شده و هنوز انجام نشده"),
     ).toBeVisible();
@@ -2424,6 +2444,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=en`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     await expect(
       panel.getByText("Refund requested and not yet completed"),
     ).toBeVisible();
@@ -2492,8 +2513,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
       { waitUntil: "domcontentloaded" },
     );
+    await openCustomerTab(customer.page, "agreement");
     await expect(panel.getByText("بازپرداخت با مدرک ثبت شد")).toBeVisible();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await openCustomerTab(customer.page, "agreement");
     await expect(panel.getByText("بازپرداخت با مدرک ثبت شد")).toBeVisible();
     await Promise.all([
       customer.context.close(),

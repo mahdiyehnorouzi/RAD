@@ -15,9 +15,11 @@ import "./customer-sidebar.css";
 export function CustomerMakingSidebar({
   commission,
   readOnly = false,
+  messagesOnly = false,
 }: {
   commission: MakingCommission;
   readOnly?: boolean;
+  messagesOnly?: boolean;
 }) {
   const { addMessage, refreshCommission } = useMaking();
   const { locale } = useLocale();
@@ -44,12 +46,12 @@ export function CustomerMakingSidebar({
 
   return (
     <aside className="making-side">
-      {commission.payments.length ? (
+      {messagesOnly || !commission.payments.length ? null : (
         <section className="making-side-block">
           <h2>{locale === "fa" ? "پرداخت‌ها" : "Payments"}</h2>
           <PaymentHistory commission={commission} />
         </section>
-      ) : null}
+      )}
       {(showMessages && hasMessages) || canCompose ? (
         <section className="making-side-block">
           <h2>{locale === "fa" ? "گفتگو با سازنده" : "Talk with the maker"}</h2>

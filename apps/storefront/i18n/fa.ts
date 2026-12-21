@@ -463,6 +463,10 @@ export const fa = {
   makingTitle: "مسیر ساخت اثر من",
   makingEmpty: "هنوز ساخت اثری را شروع نکرده‌اید.",
   makingEmptyBody: "ایده‌تان را تعریف کنید تا هنرمند آن را بررسی کند.",
+  makingListError: "فهرست سفارش‌ها بارگذاری نشد.",
+  makingListErrorBody:
+    "اتصال برقرار نشد. سفارش‌های قبلی، اگر بار شده باشند، سر جایشان می‌مانند.",
+  makingRetry: "تلاش دوباره",
   makingBack: "بازگشت به سفارش‌های اختصاصی",
   makingMissing: "این مسیر ساخت پیدا نشد.",
   workshopEyebrow: "کارگاه هنرمند",

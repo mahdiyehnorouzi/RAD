@@ -127,7 +127,8 @@
     padding: 1.1rem var(--page) 4rem;
   }
 
-  .account-shell[data-hub] .account-nav {
+  .account-shell[data-hub] .account-nav,
+  .account-shell[data-commission] .account-nav {
     display: none;
   }
 

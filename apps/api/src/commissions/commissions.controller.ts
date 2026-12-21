@@ -166,6 +166,13 @@ export class CommissionsController {
     ).pipe(response);
   }
 
+  @Get("workshop/capacity")
+  async workshopCapacity(@Req() request: AuthedRequest) {
+    return this.commissions.ownWorkshopCapacity(
+      await this.identity.fromRequest(request),
+    );
+  }
+
   @Get("workshop/:id")
   async getWorkshop(@Param("id") id: string, @Req() request: AuthedRequest) {
     return this.commissions.getWorkshopCommission(

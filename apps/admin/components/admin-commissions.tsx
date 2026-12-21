@@ -63,7 +63,10 @@ import {
 } from "../lib/commission-notice-link";
 import { StageMeter } from "@rad/ui";
 import { uploadCommissionConversationFile } from "../lib/commission-attachments";
-import type { CommissionNegotiationCommand } from "@rad/types";
+import {
+  presentCustomerCommission,
+  type CommissionNegotiationCommand,
+} from "@rad/types";
 import {
   ConfirmDialog,
   DialogShell,
@@ -278,6 +281,29 @@ export function AdminCommissions({
     readCommissionFocus(),
   );
   const [query, setQuery] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [artistFilter, setArtistFilter] = useState("");
+  const [paymentFilter, setPaymentFilter] = useState("");
+  const [unreadOnly, setUnreadOnly] = useState(false);
+  const [actionOnly, setActionOnly] = useState(false);
+  const chrome = useOptionalAdminChrome();
+  const noticeKeys = chrome?.noticeKeys;
+  const noticeKeysReady = Boolean(chrome?.noticeKeysReady);
+  const categories = [
+    ...new Set(
+      commissions
+        .map((item) => readPayload(item.payload).brief?.category)
+        .filter((value): value is string => Boolean(value)),
+    ),
+  ].sort();
+  const artists = [
+    ...new Map(
+      commissions.flatMap((item) => {
+        const id = item.lifecycle?.assignedArtistId;
+        return id ? [[id, item.artistName || id] as const] : [];
+      }),
+    ).entries(),
+  ];
   const [queueBucket, setQueueBucket] = useState("all");
   const [queueIds, setQueueIds] = useState<string[] | null>(null);
   const [stageFilter, setStageFilter] = useState<AdminCommissionStage | "all">(
@@ -350,8 +376,73 @@ export function AdminCommissions({
             query.trim(),
           ),
         )
-        .filter((item) => !queueIds || queueIds.includes(item.id)),
-    [commissions, query, stageFilter, queueIds],
+        .filter((item) => !queueIds || queueIds.includes(item.id))
+        .filter(
+          (item) =>
+            !categoryFilter ||
+            readPayload(item.payload).brief?.category === categoryFilter,
+        )
+        .filter(
+          (item) =>
+            !artistFilter ||
+            (artistFilter === "unassigned"
+              ? !item.lifecycle?.assignedArtistId
+              : item.lifecycle?.assignedArtistId === artistFilter),
+        )
+        .filter(
+          (item) =>
+            !paymentFilter ||
+            (item.lifecycle &&
+              [item.lifecycle.depositStatus, item.lifecycle.balanceStatus].some(
+                (status) => status === paymentFilter,
+              )),
+        )
+        .filter(
+          (item) =>
+            !unreadOnly ||
+            (noticeKeysReady &&
+              item.messages.some(
+                (message) =>
+                  message.author !== "artist" &&
+                  !message.internal &&
+                  !noticeKeys?.has(
+                    commissionMessageNoticeKey(item.id, message.id),
+                  ),
+              )),
+        )
+        .filter(
+          (item) =>
+            !actionOnly ||
+            (canAssign &&
+              item.lifecycle &&
+              !item.lifecycle.assignedArtistId &&
+              ["submitted", "review", "quote"].includes(
+                item.lifecycle.phase,
+              )) ||
+            (canReviewFinance &&
+              item.lifecycle &&
+              [
+                item.lifecycle.depositStatus,
+                item.lifecycle.balanceStatus,
+              ].includes("under_review")) ||
+            (canWrite && item.lifecycle?.blocked),
+        ),
+    [
+      commissions,
+      query,
+      stageFilter,
+      queueIds,
+      categoryFilter,
+      artistFilter,
+      paymentFilter,
+      unreadOnly,
+      actionOnly,
+      noticeKeys,
+      noticeKeysReady,
+      canAssign,
+      canReviewFinance,
+      canWrite,
+    ],
   );
 
   const selectCommission = (id: string) => {
@@ -454,6 +545,90 @@ export function AdminCommissions({
         />
       </div>
       <div className="commission-filters">
+        <label>
+          دسته
+          <select
+            aria-label="فیلتر دسته سفارش"
+            value={categoryFilter}
+            onChange={(event) => setCategoryFilter(event.target.value)}
+          >
+            <option value="">همه دسته‌ها</option>
+            {categories.map((category) => (
+              <option key={category} value={category}>
+                {category}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          هنرمند
+          <select
+            aria-label="فیلتر هنرمند سفارش"
+            value={artistFilter}
+            onChange={(event) => setArtistFilter(event.target.value)}
+          >
+            <option value="">همه هنرمندان</option>
+            <option value="unassigned">بدون تخصیص</option>
+            {artists.map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          پرداخت
+          <select
+            aria-label="فیلتر پرداخت سفارش"
+            value={paymentFilter}
+            onChange={(event) => setPaymentFilter(event.target.value)}
+          >
+            <option value="">همه وضعیت‌ها</option>
+            <option value="pending">در انتظار پرداخت</option>
+            <option value="under_review">در انتظار بررسی رسید</option>
+            <option value="processing">در حال پردازش</option>
+            <option value="verified">پرداخت تأییدشده</option>
+            <option value="rejected">رسید رد شده</option>
+            <option value="failed">ناموفق</option>
+            <option value="refunded">بازپرداخت شده</option>
+          </select>
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={unreadOnly}
+            disabled={!noticeKeysReady}
+            onChange={(event) => setUnreadOnly(event.target.checked)}
+          />{" "}
+          پیام خوانده‌نشده
+        </label>
+        <label>
+          <input
+            type="checkbox"
+            checked={actionOnly}
+            onChange={(event) => setActionOnly(event.target.checked)}
+          />{" "}
+          نیازمند اقدام مجاز من
+        </label>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            setUnreadOnly(false);
+            setActionOnly(false);
+            setCategoryFilter("");
+            setArtistFilter("");
+            setPaymentFilter("");
+            setStageFilter("all");
+            setQueueBucket("all");
+            setQuery("");
+          }}
+        >
+          پاک کردن فیلترها
+        </Button>
+      </div>
+      <p role="status">{toman.format(filtered.length)} سفارش</p>
+      <div className="commission-filters">
         <Button
           variant="ghost"
           size="sm"
@@ -487,8 +662,25 @@ export function AdminCommissions({
       ) : loading ? (
         <p className="admin-loading">در حال بارگذاری سفارش‌های اختصاصی…</p>
       ) : (
-        <div className="commission-layout">
-          <div className="commission-list">
+        <div
+          className="commission-layout"
+          style={
+            !selected ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined
+          }
+        >
+          <div
+            className="commission-list"
+            style={
+              !selected && !isMobile
+                ? {
+                    display: "grid",
+                    gridTemplateColumns:
+                      "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
+                    alignItems: "start",
+                  }
+                : undefined
+            }
+          >
             {filtered.length ? (
               filtered.map((item) => {
                 const meter = commissionMeter(item);
@@ -569,14 +761,6 @@ export function AdminCommissions({
               onReviewRefund={onReviewRefund}
               onNegotiation={onNegotiation}
             />
-          ) : !isMobile ? (
-            // On mobile the list is the whole screen when nothing is
-            // selected — an empty placeholder panel would just be dead
-            // space under it, so it only renders on desktop's two-column
-            // layout, where it fills the second column.
-            <div className="commission-empty-detail">
-              یک سفارش را از فهرست انتخاب کنید.
-            </div>
           ) : null}
         </div>
       )}
@@ -585,6 +769,21 @@ export function AdminCommissions({
 }
 
 function commissionMeter(commission: AdminCommission) {
+  if (
+    commission.lifecycle &&
+    !["cancelled", "declined"].includes(commission.lifecycle.phase)
+  ) {
+    const view = presentCustomerCommission({ lifecycle: commission.lifecycle });
+    return {
+      index: view.index - 1,
+      total: 8,
+      label: view.label.fa,
+      nextLabel: undefined,
+    };
+  }
+  if (commission.lifecycle?.phase === "cancelled") {
+    return { index: 0, total: 1, label: "لغو شده", nextLabel: undefined };
+  }
   if (commission.stage === "declined") {
     return { index: 2, total: 3, label: commissionStageLabels.declined };
   }
@@ -2490,7 +2689,7 @@ function CommissionMessageItem({
 }) {
   const chrome = useOptionalAdminChrome();
   const noticeKey = commissionMessageNoticeKey(commissionId, item.id);
-  const isCustomerMessage = item.author !== "artist";
+  const isCustomerMessage = item.author !== "artist" && !item.internal;
   const unread =
     isCustomerMessage &&
     Boolean(chrome?.noticeKeysReady) &&
@@ -2518,7 +2717,13 @@ function CommissionMessageItem({
       id={`commission-message-${item.id}`}
       className={`${item.author === "artist" ? "from-admin" : "from-customer"}${unread ? " unread" : ""}`}
     >
-      <b>{item.author === "artist" ? "کارگاه" : customerName}</b>
+      <b>
+        {item.internal
+          ? "یادداشت داخلی — غیرقابل مشاهده برای مشتری"
+          : item.author === "artist"
+            ? "کارگاه"
+            : customerName}
+      </b>
       {unread ? <span className="sr-only">پیام خوانده‌نشده</span> : null}
       <span>{date(item.createdAt)}</span>
       <p>{copy(item.body)}</p>
@@ -2569,6 +2774,11 @@ export function CommissionMessages({
   onMessage: Parameters<typeof AdminCommissions>[0]["onMessage"];
 }) {
   const [message, setMessage] = useState("");
+  const [privateNote, setPrivateNote] = useState("");
+  const [noteError, setNoteError] = useState("");
+  const [noteSending, setNoteSending] = useState(false);
+  const noteOperation = useRef<string | null>(null);
+  const noteInFlight = useRef(false);
   const pending = useRef<string | null>(null);
   const inFlight = useRef(false);
   const [sending, setSending] = useState(false);
@@ -2668,6 +2878,58 @@ export function CommissionMessages({
           </li>
         )}
       </ol>
+      {canWrite ? (
+        <section className="commission-message" aria-label="یادداشت داخلی">
+          <label htmlFor="studio-private-note">
+            یادداشت داخلی (برای مشتری ارسال نمی‌شود)
+          </label>
+          <textarea
+            id="studio-private-note"
+            value={privateNote}
+            disabled={noteSending}
+            onChange={(event) => {
+              noteOperation.current = null;
+              setPrivateNote(event.target.value);
+            }}
+          />
+          <Button
+            disabled={noteSending || !privateNote.trim()}
+            onClick={() => {
+              if (noteInFlight.current || !privateNote.trim()) return;
+              noteInFlight.current = true;
+              setNoteSending(true);
+              setNoteError("");
+              const operationId = noteOperation.current ?? crypto.randomUUID();
+              noteOperation.current = operationId;
+              void onMessage(
+                commission.id,
+                asCopy(privateNote.trim()),
+                true,
+                operationId,
+                [],
+              )
+                .then(() => {
+                  setPrivateNote("");
+                  noteOperation.current = null;
+                })
+                .catch((error: unknown) =>
+                  setNoteError(
+                    error instanceof Error
+                      ? error.message
+                      : "ثبت یادداشت ناموفق بود.",
+                  ),
+                )
+                .finally(() => {
+                  noteInFlight.current = false;
+                  setNoteSending(false);
+                });
+            }}
+          >
+            ثبت یادداشت داخلی
+          </Button>
+          {noteError ? <p role="alert">{noteError}</p> : null}
+        </section>
+      ) : null}
       <div className="commission-message">
         <label htmlFor="studio-message">پیام به مشتری</label>
         <AdminMessageComposer

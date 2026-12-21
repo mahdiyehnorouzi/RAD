@@ -40,6 +40,11 @@ export function SentNotice({
         {c.sentTitle}
       </h3>
       <p>{c.sentBody}</p>
+      <ol className={styles.sentSteps}>
+        {c.sentSteps.map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
       <div className={styles.sentNoticeActions}>
         <a
           className={`${btn.csBtn} ${btn.csBtnSolid}`}
