@@ -97,30 +97,38 @@ export function CustomerMakingDetail({ id }: { id: string }) {
   const commission = selectCommissionDetail(get(id), remote);
   const fa = locale === "fa";
   const productionKey =
-    commission?.lifecycle && ["making", "balance", "fulfillment", "delivered"].includes(commission.lifecycle.phase)
+    commission?.lifecycle &&
+    ["making", "balance", "fulfillment", "delivered"].includes(
+      commission.lifecycle.phase,
+    )
       ? `${user?.id ?? ""}:${id}:${commission.lifecycle.revision}`
       : null;
-  const production = productionSnapshot?.key === productionKey
-    ? productionSnapshot?.data
-    : undefined;
+  const production =
+    productionSnapshot?.key === productionKey
+      ? productionSnapshot?.data
+      : undefined;
   useEffect(() => {
     if (demo || !user?.id || !productionKey) return;
     let cancelled = false;
-    void api<CommissionProductionView>(`/commissions/${id}/production`, { cache: "no-store" })
+    void api<CommissionProductionView>(`/commissions/${id}/production`, {
+      cache: "no-store",
+    })
       .then((data) => {
         if (!cancelled) setProductionSnapshot({ key: productionKey, data });
       })
       .catch(() => {
         if (!cancelled) setProductionSnapshot(null);
       });
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [demo, id, user?.id, productionKey]);
-  const paymentKey = commission?.lifecycle && commission.approvedSnapshot?.quote
-    ? `${user?.id ?? ""}:${id}:${commission.lifecycle.revision}`
-    : null;
-  const paymentData = paymentSummary?.key === paymentKey
-    ? paymentSummary?.data
-    : undefined;
+  const paymentKey =
+    commission?.lifecycle && commission.approvedSnapshot?.quote
+      ? `${user?.id ?? ""}:${id}:${commission.lifecycle.revision}`
+      : null;
+  const paymentData =
+    paymentSummary?.key === paymentKey ? paymentSummary?.data : undefined;
 
   useEffect(() => {
     if (demo || !user?.id || !paymentKey) return;
@@ -286,14 +294,17 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     pendingQuote: commission.quotes?.some(
       (item) => item.status === "pending" && item.validUntil > Date.now(),
     ),
-    production: production?.queueBucket === "delayed"
-      ? "delayed"
-      : production?.queueBucket === "paused"
-        ? "paused"
-        : production?.queueBucket === "in_production"
-          ? "active"
-          : null,
-    dispute: production?.cases.some((item) => item.blocking && item.status !== "resolved"),
+    production:
+      production?.queueBucket === "delayed"
+        ? "delayed"
+        : production?.queueBucket === "paused"
+          ? "paused"
+          : production?.queueBucket === "in_production"
+            ? "active"
+            : null,
+    dispute: production?.cases.some(
+      (item) => item.blocking && item.status !== "resolved",
+    ),
     refund: paymentData?.refunds.some((item) => item.status === "pending")
       ? "pending"
       : paymentData?.refunds.some((item) => item.status === "completed")
@@ -317,17 +328,25 @@ export function CustomerMakingDetail({ id }: { id: string }) {
   const windowLabel = production?.estimatedCompletionAt
     ? formatWhen(production.estimatedCompletionAt, locale)
     : completionLabel(quote?.completionWindow, locale);
-  const latestProgress = production?.updates.filter((item) => item.visibility === "customer").slice().sort((a, b) => b.createdAt - a.createdAt)[0];
+  const latestProgress = production?.updates
+    .filter((item) => item.visibility === "customer")
+    .slice()
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
   const showEstimate = Boolean(windowLabel) || view.index >= 5;
   const action =
-    production && view.primaryAction === "confirm_address" && !production.actions.includes("confirm_address")
+    production &&
+    view.primaryAction === "confirm_address" &&
+    !production.actions.includes("confirm_address")
       ? null
-      : production && view.primaryAction === "confirm_delivery" && !production.actions.includes("confirm_delivery")
+      : production &&
+          view.primaryAction === "confirm_delivery" &&
+          !production.actions.includes("confirm_delivery")
         ? null
-        :    money?.requiresReconciliation &&
-    (view.primaryAction === "pay_deposit" || view.primaryAction === "pay_balance")
-      ? null
-      : view.primaryAction;
+        : money?.requiresReconciliation &&
+            (view.primaryAction === "pay_deposit" ||
+              view.primaryAction === "pay_balance")
+          ? null
+          : view.primaryAction;
 
   return wrap(
     <section className="making-page making-detail section">
@@ -424,13 +443,14 @@ export function CustomerMakingDetail({ id }: { id: string }) {
             <section className={styles.block}>
               <h3>{fa ? "آخرین خبر" : "Latest update"}</h3>
               <p>
-                {latestProgress && (!latest || latestProgress.createdAt >= latest.createdAt)
+                {latestProgress &&
+                (!latest || latestProgress.createdAt >= latest.createdAt)
                   ? latestProgress.description
                   : latest
-                  ? copy(latest.body, locale)
-                  : fa
-                    ? "هنوز خبر تازه‌ای ثبت نشده."
-                    : "No update yet."}
+                    ? copy(latest.body, locale)
+                    : fa
+                      ? "هنوز خبر تازه‌ای ثبت نشده."
+                      : "No update yet."}
               </p>
             </section>
             {showEstimate ? (
@@ -456,7 +476,12 @@ export function CustomerMakingDetail({ id }: { id: string }) {
                   </div>
                   <div>
                     <dt>{fa ? "پرداخت تأییدشده" : "Verified"}</dt>
-                    <dd>{formatToman(money.verifiedDepositToman + money.verifiedBalanceToman, locale)}</dd>
+                    <dd>
+                      {formatToman(
+                        money.verifiedDepositToman + money.verifiedBalanceToman,
+                        locale,
+                      )}
+                    </dd>
                   </div>
                   <div>
                     <dt>{fa ? "مانده" : "Outstanding"}</dt>
@@ -464,9 +489,14 @@ export function CustomerMakingDetail({ id }: { id: string }) {
                   </div>
                 </dl>
                 {money.refundedToman > 0 ? (
-                  <p>{fa ? "بازپرداخت" : "Refunds"}: {formatToman(money.refundedToman, locale)}</p>
+                  <p>
+                    {fa ? "بازپرداخت" : "Refunds"}:{" "}
+                    {formatToman(money.refundedToman, locale)}
+                  </p>
                 ) : null}
-                {paymentData?.receipts.some((item) => item.status === "pending_review") ? (
+                {paymentData?.receipts.some(
+                  (item) => item.status === "pending_review",
+                ) ? (
                   <p>
                     {fa
                       ? "رسید در حال بررسی است و هنوز پرداخت تأییدشده حساب نمی‌شود."

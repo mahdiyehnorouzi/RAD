@@ -448,8 +448,14 @@ test("workshop capacity is scoped to the current artist and excludes terminal or
   assert.equal(capacity.capacity, 1);
   assert.equal(capacity.workload, 1);
   assert.equal(capacity.remainingCapacity, 0);
-  await assert.rejects(() => service.ownWorkshopCapacity(customer), /دسترسی لازم/);
-  await assert.rejects(() => service.ownWorkshopCapacity(manager), /دسترسی لازم/);
+  await assert.rejects(
+    () => service.ownWorkshopCapacity(customer),
+    /دسترسی لازم/,
+  );
+  await assert.rejects(
+    () => service.ownWorkshopCapacity(manager),
+    /دسترسی لازم/,
+  );
   const missing = {
     ...artist,
     user: { ...artist.user!, id: "missing-artist" },

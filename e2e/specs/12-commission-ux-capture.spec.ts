@@ -678,7 +678,11 @@ test("current commission journey screenshots", async ({ browser }) => {
     { waitUntil: "domcontentloaded" },
   );
   await openCustomerTab(customer.page, "journey");
-  await expect(customer.page.getByTestId("production-panel").getByText("بدنه ماگ شکل گرفت.")).toBeVisible({
+  await expect(
+    customer.page
+      .getByTestId("production-panel")
+      .getByText("بدنه ماگ شکل گرفت."),
+  ).toBeVisible({
     timeout: 30_000,
   });
   await save(
@@ -1060,7 +1064,9 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
     "deposit",
   );
   await panel.getByLabel("مبلغ انتقال‌یافته (تومان)").fill("4000");
-  await panel.getByLabel("شناسه پیگیری بانکی").fill(`E2E${randomUUID().replaceAll("-", "")}`);
+  await panel
+    .getByLabel("شناسه پیگیری بانکی")
+    .fill(`E2E${randomUUID().replaceAll("-", "")}`);
   await panel.getByLabel("تاریخ انتقال").fill("2026-12-07");
   await panel.getByLabel("تصویر یا PDF رسید").setInputFiles({
     name: "unique-receipt.png",
@@ -1072,7 +1078,9 @@ test("card-to-card receipt screenshots", async ({ browser }) => {
         channels: 3,
         background: { r: 43, g: 127, b: 219 },
       },
-    }).png().toBuffer(),
+    })
+      .png()
+      .toBuffer(),
   });
   await save(
     customer.page,

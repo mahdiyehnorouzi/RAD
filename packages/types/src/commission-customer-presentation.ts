@@ -375,7 +375,10 @@ export function presentCustomerCommission(
       responsible = "customer";
     }
   } else if (index === 8) {
-    if (phase === "delivered" || (!lifecycle && input.legacyStage === "complete")) {
+    if (
+      phase === "delivered" ||
+      (!lifecycle && input.legacyStage === "complete")
+    ) {
       heading = {
         fa: "این داستانِ رَد تو بود.",
         en: "This was your RAD story.",
@@ -421,10 +424,7 @@ export function presentCustomerCommission(
     responsible = "none";
   }
 
-  if (
-    lifecycle &&
-    (lifecycle.blocked || lifecycle.reconciliation.length > 0)
-  ) {
+  if (lifecycle && (lifecycle.blocked || lifecycle.reconciliation.length > 0)) {
     if (
       primaryAction === "pay_deposit" ||
       primaryAction === "pay_balance" ||

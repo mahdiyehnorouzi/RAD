@@ -159,7 +159,9 @@ export type CommissionPaymentSummary = {
 };
 
 export async function fetchCommissionPaymentSummary(id: string) {
-  return api<CommissionPaymentSummary>(`/commissions/${id}/payments`, { cache: "no-store" });
+  return api<CommissionPaymentSummary>(`/commissions/${id}/payments`, {
+    cache: "no-store",
+  });
 }
 
 export async function startCommissionPayment(

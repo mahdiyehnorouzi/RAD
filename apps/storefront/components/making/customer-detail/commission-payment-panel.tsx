@@ -131,11 +131,17 @@ export function CommissionPaymentPanel({
 
   if (!lifecycle?.acceptedQuoteRevision) return null;
   const activePayment = ["deposit", "balance"].includes(lifecycle.phase);
-  const paymentBlocked = lifecycle.blocked || lifecycle.reconciliation.length > 0 || Boolean(summary?.financial?.requiresReconciliation);
+  const paymentBlocked =
+    lifecycle.blocked ||
+    lifecycle.reconciliation.length > 0 ||
+    Boolean(summary?.financial?.requiresReconciliation);
   const kind = lifecycle.phase === "balance" ? "balance" : "deposit";
   const paymentStatus =
     kind === "deposit" ? lifecycle.depositStatus : lifecycle.balanceStatus;
-  const canStart = activePayment && !paymentBlocked && (paymentStatus === "pending" || paymentStatus === "rejected");
+  const canStart =
+    activePayment &&
+    !paymentBlocked &&
+    (paymentStatus === "pending" || paymentStatus === "rejected");
   const isBalance = kind === "balance";
 
   async function beginSettlement() {
@@ -209,7 +215,15 @@ export function CommissionPaymentPanel({
 
   async function submitReceipt(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!lifecycle || !activePayment || paymentBlocked || !receiptFile || !attemptId || !paymentAmount) return;
+    if (
+      !lifecycle ||
+      !activePayment ||
+      paymentBlocked ||
+      !receiptFile ||
+      !attemptId ||
+      !paymentAmount
+    )
+      return;
     setSaving(true);
     setError("");
     setNotice("");
@@ -269,19 +283,23 @@ export function CommissionPaymentPanel({
           </span>
           <h2 id="commission-payment-title">
             {!activePayment
-              ? locale === "fa" ? "سوابق پرداخت" : "Payment history"
-              : isBalance
               ? locale === "fa"
-                ? "تسویه نهایی"
-                : "Final settlement"
-              : locale === "fa"
-                ? "پیش‌پرداخت"
-                : "Deposit"}
+                ? "سوابق پرداخت"
+                : "Payment history"
+              : isBalance
+                ? locale === "fa"
+                  ? "تسویه نهایی"
+                  : "Final settlement"
+                : locale === "fa"
+                  ? "پیش‌پرداخت"
+                  : "Deposit"}
           </h2>
         </div>
-        {activePayment ? <span className={`commission-payment-status ${paymentStatus}`}>
-          {statusText(paymentStatus)}
-        </span> : null}
+        {activePayment ? (
+          <span className={`commission-payment-status ${paymentStatus}`}>
+            {statusText(paymentStatus)}
+          </span>
+        ) : null}
       </header>
       {loading ? (
         <p role="status">
@@ -331,7 +349,9 @@ export function CommissionPaymentPanel({
           </div>
         </dl>
       ) : null}
-      {activePayment && !paymentBlocked && isBalance &&
+      {activePayment &&
+      !paymentBlocked &&
+      isBalance &&
       summary?.financial &&
       !summary.settlementRequested &&
       summary.financial.depositSettled ? (
@@ -490,14 +510,29 @@ export function CommissionPaymentPanel({
         </div>
       ) : null}
       {summary?.attempts.length ? (
-        <section className="commission-payment-receipts" aria-label={locale === "fa" ? "سوابق پرداخت" : "Payment history"}>
+        <section
+          className="commission-payment-receipts"
+          aria-label={locale === "fa" ? "سوابق پرداخت" : "Payment history"}
+        >
           <h3>{locale === "fa" ? "سوابق پرداخت" : "Payment history"}</h3>
           {summary.attempts.map((attempt) => (
             <article key={attempt.id}>
-              <span>{attempt.kind === "deposit" ? (locale === "fa" ? "پیش‌پرداخت" : "Deposit") : (locale === "fa" ? "تسویه" : "Settlement")}</span>
+              <span>
+                {attempt.kind === "deposit"
+                  ? locale === "fa"
+                    ? "پیش‌پرداخت"
+                    : "Deposit"
+                  : locale === "fa"
+                    ? "تسویه"
+                    : "Settlement"}
+              </span>
               <b>{amount(attempt.amountToman)}</b>
               <span>{statusText(attempt.status)}</span>
-              <time dateTime={attempt.createdAt}>{new Date(attempt.createdAt).toLocaleDateString(locale === "fa" ? "fa-IR" : "en-US")}</time>
+              <time dateTime={attempt.createdAt}>
+                {new Date(attempt.createdAt).toLocaleDateString(
+                  locale === "fa" ? "fa-IR" : "en-US",
+                )}
+              </time>
             </article>
           ))}
         </section>
