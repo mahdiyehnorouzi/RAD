@@ -132,6 +132,8 @@ async function save(
   widths: number[],
   lifecycle: string,
 ) {
+  // Capture the active actor, not a background tab competing for rendering.
+  await page.bringToFront();
   for (const width of widths) {
     await page.setViewportSize({
       width,
@@ -141,7 +143,19 @@ async function save(
     const dir = path.join(archive, folder);
     mkdirSync(dir, { recursive: true });
     const file = path.join(dir, fileName(name, width));
-    await page.screenshot({ path: file, fullPage: true });
+    // Full-page PNG encoding is heavier than a normal UI action. Keep its
+    // budget separate; still fail the test if a required image cannot be made.
+    const started = Date.now();
+    console.info(`[commission-capture] ${name} ${width}px started`);
+    await page.screenshot({
+      path: file,
+      fullPage: true,
+      animations: "disabled",
+      timeout: 45_000,
+    });
+    console.info(
+      `[commission-capture] ${name} ${width}px saved in ${Date.now() - started}ms`,
+    );
     const metrics = await page.evaluate(() => ({
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
@@ -321,9 +335,7 @@ test("current commission journey screenshots", async ({ browser }) => {
   await enableAutoAssign(state.databaseUrl);
   const customer = await openAs(browser, "customer", 390);
   const artist = await openAs(browser, "assigned-artist", 390);
-  const unassigned = await openAs(browser, "unassigned-artist", 390);
   const manager = await openAs(browser, "manager", 1440);
-  const viewer = await openAs(browser, "viewer", 1440);
 
   const commissionId = await registerCommission(
     customer.page,
@@ -387,6 +399,7 @@ test("current commission journey screenshots", async ({ browser }) => {
     both,
     "submitted",
   );
+  const unassigned = await openAs(browser, "unassigned-artist", 390);
   await unassigned.page.goto(
     `${state.storefrontUrl}/workshop/${commissionId}?lang=fa`,
     { waitUntil: "domcontentloaded" },
@@ -398,6 +411,7 @@ test("current commission journey screenshots", async ({ browser }) => {
     both,
     "submitted-denied",
   );
+  await unassigned.context.close();
 
   await manager.page.goto(`${state.adminUrl}/commissions`, {
     waitUntil: "domcontentloaded",
@@ -440,6 +454,7 @@ test("current commission journey screenshots", async ({ browser }) => {
     critical,
     "submitted",
   );
+  const viewer = await openAs(browser, "viewer", 1440);
   await viewer.page.goto(manager.page.url(), { waitUntil: "domcontentloaded" });
   await save(
     viewer.page,
@@ -448,6 +463,7 @@ test("current commission journey screenshots", async ({ browser }) => {
     [1440],
     "submitted",
   );
+  await viewer.context.close();
 
   await customer.page.goto(
     `${state.storefrontUrl}/making/${commissionId}?lang=fa`,
@@ -952,9 +968,7 @@ test("current commission journey screenshots", async ({ browser }) => {
   await save(artist.page, "artist", "artist-workshop-ltr", [1440], "delivered");
 
   await Promise.all(
-    [customer, artist, unassigned, manager, viewer].map((session) =>
-      session.context.close(),
-    ),
+    [customer, artist, manager].map((session) => session.context.close()),
   );
 });
 

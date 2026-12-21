@@ -3170,6 +3170,27 @@ table.products-table {
   overflow-x: hidden;
   overflow-y: auto;
 }
+.commission-table-wrap {
+  margin-top: 0;
+  min-width: 0;
+}
+table.commission-table {
+  min-width: 0;
+  table-layout: fixed;
+}
+.commission-table td {
+  overflow-wrap: anywhere;
+}
+.commission-table td:first-child {
+  width: 32%;
+}
+.commission-table td:first-child > * {
+  display: block;
+}
+.commission-table .status-badge {
+  white-space: normal;
+}
+/* The detail pane retains the existing compact card list. */
 /* `button.commission-card` (not plain `.commission-card`): the shared
    Button component renders this as a <button> with its own `.rad-button`
    class carrying `display: inline-flex`. Both selectors are single

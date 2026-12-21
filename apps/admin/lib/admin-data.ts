@@ -1,5 +1,6 @@
 import {
   PRODUCT_STATUSES,
+  presentCustomerCommission,
   ADMIN_ROLE_PERMISSIONS,
   STORE_ORDER_PROGRESS,
   canTransitionProductStatus,
@@ -480,6 +481,21 @@ export const commissionStageLabels: Record<AdminCommissionStage, string> = {
   complete: "تمام",
   declined: "رد شده",
 };
+
+// The persisted lifecycle is authoritative; legacy payload stages stop
+// progressing after deposit. Use the same milestone as the list's meter.
+export function commissionListStage(commission: AdminCommission) {
+  const phase = commission.lifecycle?.phase;
+  if (phase === "cancelled")
+    return { id: "cancelled", label: "لغو شده", order: 10 };
+  if (phase === "declined" || (!phase && commission.stage === "declined"))
+    return { id: "declined", label: "رد شده", order: 9 };
+  const view = presentCustomerCommission({
+    lifecycle: commission.lifecycle,
+    legacyStage: commission.stage,
+  });
+  return { id: view.id, label: view.label.fa, order: view.index };
+}
 
 // Custom Orders must open on the list, not jump into a detail view: picks
 // which commission (if any) should be selected for a given requested id.

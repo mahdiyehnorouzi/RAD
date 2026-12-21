@@ -446,7 +446,30 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       other.page.getByText(/پیدا نشد|یافت نشد|سفارشی وجود ندارد/),
     ).toBeVisible();
 
-    const manager = await openAs(browser, "manager");
+    const manager = await openAs(browser, "manager", 1440);
+    await manager.page.goto(`${state.adminUrl}/commissions`, {
+      waitUntil: "domcontentloaded",
+    });
+    await manager.page.getByLabel("جست‌وجوی سفارش اختصاصی").fill(commissionId!);
+    const commissionTable = manager.page.getByRole("table", {
+      name: "فهرست سفارش‌های اختصاصی",
+    });
+    await expect(
+      commissionTable.getByRole("row").filter({ hasText: commissionId! }),
+    ).toBeVisible();
+    await manager.page.setViewportSize({ width: 390, height: 900 });
+    await expect(
+      manager.page
+        .locator(".commission-card")
+        .filter({ hasText: commissionId! }),
+    ).toBeVisible();
+    await expect(commissionTable).toHaveCount(0);
+    await manager.page.setViewportSize({ width: 1440, height: 900 });
+    await expect(
+      commissionTable.getByRole("button", {
+        name: `جزئیات سفارش ${commissionId!}`,
+      }),
+    ).toBeVisible();
     await openAdminCommission(manager.page, state.adminUrl, commissionId!);
     await manager.page.getByRole("tab", { name: "مسئول سفارش" }).click();
     await expect(manager.page.getByText("تعیین‌نشده")).toBeVisible();
@@ -771,6 +794,43 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       manager.page.getByText("پیام مدیر از مرورگر آزمایشی"),
     ).toBeVisible();
 
+    const privateNote = `QA داخلی ${randomUUID()}`;
+    const beforeNote = await notificationTemplates(
+      state.databaseUrl,
+      commissionId!,
+      "commission.message.customer",
+    );
+    await manager.page.locator("#studio-private-note").fill(privateNote);
+    await manager.page
+      .getByRole("button", { name: "ثبت یادداشت داخلی" })
+      .click();
+    await expect(
+      manager.page.getByText(privateNote, { exact: true }),
+    ).toBeVisible();
+    await manager.page.reload({ waitUntil: "domcontentloaded" });
+    await manager.page.getByRole("tab", { name: "پیام‌ها" }).click();
+    await expect(
+      manager.page.getByText(privateNote, { exact: true }),
+    ).toHaveCount(1);
+    const artistDetail = await assigned.context.request.get(
+      `${state.apiUrl}/commissions/workshop/${commissionId}`,
+    );
+    expect(artistDetail.status()).toBe(200);
+    expect(await artistDetail.text()).not.toContain(privateNote);
+    const customerDetail = await customer.context.request.get(
+      `${state.apiUrl}/commissions/${commissionId}`,
+    );
+    expect(customerDetail.status()).toBe(200);
+    expect(await customerDetail.text()).not.toContain(privateNote);
+    const afterNote = await notificationTemplates(
+      state.databaseUrl,
+      commissionId!,
+      "commission.message.customer",
+    );
+    expect(afterNote.map((row) => row.dedupKey).sort()).toEqual(
+      beforeNote.map((row) => row.dedupKey).sort(),
+    );
+
     await expect
       .poll(async () => {
         const response = await customer.context.request.get(
@@ -798,6 +858,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await expect(
       conversation.getByText("پیام مدیر از مرورگر آزمایشی"),
     ).toBeVisible();
+    await expect(
+      conversation.getByText(privateNote, { exact: true }),
+    ).toHaveCount(0);
     const customerComposer = customer.page.locator("#stage-message");
     await customerComposer.fill("پاسخ مشتری از مرورگر آزمایشی");
     await customer.page

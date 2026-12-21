@@ -32,6 +32,7 @@ import { CommissionProductionPanel } from "./commission-production-panel";
 import { CommissionNotificationPanel } from "./commission-notification-panel";
 import {
   commissionStageLabels,
+  commissionListStage,
   commissionStageOrder,
   resolveCommissionSelection,
   stageCountLabel,
@@ -124,6 +125,7 @@ interface CommissionAuditEntry {
 }
 interface CommissionPayloadShape {
   brief?: CommissionBriefPayload;
+  internalNotes?: AdminCommissionMessage[];
   deadlineAt?: number;
   estimatedCompletion?: number;
   audit?: CommissionAuditEntry[];
@@ -158,9 +160,10 @@ const auditActorLabels: Record<CommissionAuditEntry["actor"], string> = {
 };
 
 function statusTone(commission: AdminCommission): "oxide" | "green" | "muted" {
-  if (commission.stage === "declined") return "muted";
+  const stage = commissionListStage(commission).id;
+  if (stage === "declined" || stage === "cancelled") return "muted";
+  if (stage === "delivery") return "green";
   if (commission.nextActor === "artist") return "oxide";
-  if (commission.stage === "complete") return "green";
   return "muted";
 }
 
@@ -306,9 +309,7 @@ export function AdminCommissions({
   ];
   const [queueBucket, setQueueBucket] = useState("all");
   const [queueIds, setQueueIds] = useState<string[] | null>(null);
-  const [stageFilter, setStageFilter] = useState<AdminCommissionStage | "all">(
-    "all",
-  );
+  const [stageFilter, setStageFilter] = useState("all");
   useEffect(() => {
     if (queueBucket === "all") {
       setQueueIds(null);
@@ -370,7 +371,11 @@ export function AdminCommissions({
   const filtered = useMemo(
     () =>
       commissions
-        .filter((item) => stageFilter === "all" || item.stage === stageFilter)
+        .filter(
+          (item) =>
+            stageFilter === "all" ||
+            commissionListStage(item).id === stageFilter,
+        )
         .filter((item) =>
           `${item.customerName} ${item.concept} ${item.id}`.includes(
             query.trim(),
@@ -479,9 +484,14 @@ export function AdminCommissions({
 
   const stagesWithData = useMemo(
     () =>
-      [...commissionStageOrder, "declined" as const].filter((stage) =>
-        commissions.some((item) => item.stage === stage),
-      ),
+      [
+        ...new Map(
+          commissions.map((item) => {
+            const stage = commissionListStage(item);
+            return [stage.id, stage] as const;
+          }),
+        ).values(),
+      ].sort((a, b) => a.order - b.order),
     [commissions],
   );
 
@@ -640,14 +650,14 @@ export function AdminCommissions({
         </Button>
         {stagesWithData.map((stage) => (
           <Button
-            key={stage}
+            key={stage.id}
             variant="ghost"
             size="sm"
-            className={stageFilter === stage ? "active" : ""}
-            aria-pressed={stageFilter === stage}
-            onClick={() => setStageFilter(stage)}
+            className={stageFilter === stage.id ? "active" : ""}
+            aria-pressed={stageFilter === stage.id}
+            onClick={() => setStageFilter(stage.id)}
           >
-            {commissionStageLabels[stage]}
+            {stage.label}
           </Button>
         ))}
       </div>
@@ -668,20 +678,57 @@ export function AdminCommissions({
             !selected ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined
           }
         >
-          <div
-            className="commission-list"
-            style={
-              !selected && !isMobile
-                ? {
-                    display: "grid",
-                    gridTemplateColumns:
-                      "repeat(auto-fit, minmax(min(100%, 300px), 1fr))",
-                    alignItems: "start",
-                  }
-                : undefined
-            }
-          >
-            {filtered.length ? (
+          <div className="commission-list">
+            {!selected && !isMobile && filtered.length ? (
+              <div className="admin-table-wrap commission-table-wrap">
+                <table
+                  className="products-table commission-table"
+                  aria-label="فهرست سفارش‌های اختصاصی"
+                >
+                  <thead>
+                    <tr>
+                      <th scope="col">سفارش و مشتری</th>
+                      <th scope="col">هنرمند</th>
+                      <th scope="col">مرحله فعلی</th>
+                      <th scope="col">تاریخ ثبت</th>
+                      <th scope="col">جزئیات</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filtered.map((item) => (
+                      <tr key={item.id}>
+                        <td>
+                          <strong>{item.customerName}</strong>
+                          <span className="commission-card-id">{item.id}</span>
+                          <span>{briefExcerpt(item.concept, 96)}</span>
+                        </td>
+                        <td>
+                          {item.lifecycle?.assignedArtistId
+                            ? item.artistName || "تخصیص‌یافته"
+                            : "در صف تخصیص هنرمند"}
+                        </td>
+                        <td>
+                          <span className={`status-badge ${statusTone(item)}`}>
+                            {commissionListStage(item).label}
+                          </span>
+                        </td>
+                        <td>{shortDate(item.createdAt)}</td>
+                        <td>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => selectCommission(item.id)}
+                            aria-label={`جزئیات سفارش ${item.id}`}
+                          >
+                            مشاهده
+                          </Button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : filtered.length ? (
               filtered.map((item) => {
                 const meter = commissionMeter(item);
                 const payload = readPayload(item.payload);
@@ -695,10 +742,7 @@ export function AdminCommissions({
                   >
                     <header>
                       <span className={`status-badge ${statusTone(item)}`}>
-                        {item.nextActor === "artist" &&
-                        item.stage !== "declined"
-                          ? "نیاز به بررسی"
-                          : commissionStageLabels[item.stage]}
+                        {commissionListStage(item).label}
                       </span>
                       <small>{shortDate(item.createdAt)}</small>
                     </header>
@@ -784,7 +828,10 @@ function commissionMeter(commission: AdminCommission) {
   if (commission.lifecycle?.phase === "cancelled") {
     return { index: 0, total: 1, label: "لغو شده", nextLabel: undefined };
   }
-  if (commission.stage === "declined") {
+  if (
+    commission.lifecycle?.phase === "declined" ||
+    (!commission.lifecycle && commission.stage === "declined")
+  ) {
     return { index: 2, total: 3, label: commissionStageLabels.declined };
   }
   const index = Math.max(0, commissionStageOrder.indexOf(commission.stage));
@@ -2857,11 +2904,25 @@ export function CommissionMessages({
       });
   };
 
+  const thread = [
+    ...new Map(
+      [
+        ...commission.messages,
+        ...(readPayload(commission.payload).internalNotes ?? []).map(
+          (note) => ({
+            ...note,
+            internal: true,
+          }),
+        ),
+      ].map((item) => [item.id, item]),
+    ).values(),
+  ].sort((a, b) => a.createdAt - b.createdAt);
+
   return (
     <div className="commission-messages-pane">
       <ol className="contact-message-thread commission-thread" dir="rtl">
-        {commission.messages.length ? (
-          commission.messages.map((item) => (
+        {thread.length ? (
+          thread.map((item) => (
             <CommissionMessageItem
               key={item.id}
               commissionId={commission.id}
