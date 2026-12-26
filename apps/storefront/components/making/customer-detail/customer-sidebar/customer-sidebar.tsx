@@ -15,11 +15,13 @@ import "./customer-sidebar.css";
 export function CustomerMakingSidebar({
   commission,
   readOnly = false,
+  messagesOnly = false,
 }: {
   commission: MakingCommission;
   readOnly?: boolean;
+  messagesOnly?: boolean;
 }) {
-  const { addMessage } = useMaking();
+  const { addMessage, refreshCommission } = useMaking();
   const { locale } = useLocale();
   const { notices, markCommissionMessageRead } = useCommerce();
   // BUG-03: a message is marked read only once the customer actually
@@ -44,12 +46,12 @@ export function CustomerMakingSidebar({
 
   return (
     <aside className="making-side">
-      {commission.payments.length ? (
+      {messagesOnly || !commission.payments.length ? null : (
         <section className="making-side-block">
           <h2>{locale === "fa" ? "پرداخت‌ها" : "Payments"}</h2>
           <PaymentHistory commission={commission} />
         </section>
-      ) : null}
+      )}
       {(showMessages && hasMessages) || canCompose ? (
         <section className="making-side-block">
           <h2>{locale === "fa" ? "گفتگو با سازنده" : "Talk with the maker"}</h2>
@@ -63,6 +65,8 @@ export function CustomerMakingSidebar({
           {canCompose ? (
             <MessageComposer
               key={commission.id}
+              commissionId={commission.id}
+              onRefresh={refreshCommission}
               onSend={(body, operationId) =>
                 addMessage(commission.id, {
                   author: "customer",

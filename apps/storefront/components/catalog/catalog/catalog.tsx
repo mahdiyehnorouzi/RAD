@@ -171,7 +171,7 @@ export function AddToBag({
   /** Suppresses the built-in `BagAddedSheet` modal for callers rendering their own success state. */
   hideSheet?: boolean;
 }) {
-  const { add, reload } = useCart();
+  const { add, reload, ready: cartReady } = useCart();
   const { locale, t, href } = useLocale();
   const Forward = locale === "fa" ? ChevronLeft : ChevronRight;
   const { addNotice } = useCommerce();
@@ -249,8 +249,12 @@ export function AddToBag({
             onBusyChange?.(false);
           }
         }}
-        disabled={added || unavailable || showingPending}
-        aria-busy={showingPending}
+        // Do not accept an add until the visitor-owned cart snapshot has
+        // settled. `CartProvider.add()` deliberately rejects stale queued
+        // writes when the cart owner changes during its initial load; leaving
+        // this enabled made the first click silently do nothing on a cold page.
+        disabled={!cartReady || added || unavailable || showingPending}
+        aria-busy={!cartReady || showingPending}
         aria-live="polite"
       >
         {added ? <Check aria-hidden="true" /> : icon}

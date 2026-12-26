@@ -53,7 +53,9 @@ export class DamageReportsService {
       );
     }
     const status = normalizeStoreOrderStatus(order.status);
-    if (!(DAMAGE_REPORTABLE_ORDER_STATUSES as readonly string[]).includes(status)) {
+    if (
+      !(DAMAGE_REPORTABLE_ORDER_STATUSES as readonly string[]).includes(status)
+    ) {
       throw new BadRequestException(
         "گزارش آسیب بعد از تحویل اثر به پست ثبت می‌شود.",
       );
@@ -70,7 +72,11 @@ export class DamageReportsService {
 
     for (const photo of [input.packagingPhoto, input.damagePhoto]) {
       try {
-        assertImageData(photo?.trim() ?? "", DAMAGE_PHOTO_LIMIT, DAMAGE_PHOTO_ERROR);
+        assertImageData(
+          photo?.trim() ?? "",
+          DAMAGE_PHOTO_LIMIT,
+          DAMAGE_PHOTO_ERROR,
+        );
       } catch {
         throw new BadRequestException(DAMAGE_PHOTO_ERROR);
       }
@@ -82,7 +88,8 @@ export class DamageReportsService {
 
     const late = Boolean(
       order.deliveredAt &&
-        Date.now() > order.deliveredAt.getTime() + DAMAGE_REPORT_WINDOW_HOURS * HOUR,
+      Date.now() >
+        order.deliveredAt.getTime() + DAMAGE_REPORT_WINDOW_HOURS * HOUR,
     );
     const saved = await this.reports.save(
       this.reports.create({
@@ -115,13 +122,22 @@ export class DamageReportsService {
       order: { createdAt: "DESC" },
       take: 300,
     });
-    const orders = await this.ordersFor(reports.map((report) => report.orderId));
+    const orders = await this.ordersFor(
+      reports.map((report) => report.orderId),
+    );
     return reports.map((report) =>
-      toAdminDamageReport(report, orders.get(report.orderId)),
+      toAdminDamageReport(
+        report,
+        report.orderId ? orders.get(report.orderId) : undefined,
+      ),
     );
   }
 
-  async review(id: string, input: ReviewDamageReportDto, staffId: string | null) {
+  async review(
+    id: string,
+    input: ReviewDamageReportDto,
+    staffId: string | null,
+  ) {
     const report = await this.reports.findOne({ where: { id } });
     if (!report) throw new NotFoundException("گزارش پیدا نشد.");
     const note = input.note?.trim() || null;
@@ -131,9 +147,7 @@ export class DamageReportsService {
       );
     }
     if (input.status === "declined" && !note) {
-      throw new BadRequestException(
-        "دلیل رد گزارش را برای مشتری بنویس.",
-      );
+      throw new BadRequestException("دلیل رد گزارش را برای مشتری بنویس.");
     }
     const decided = input.status === "approved" || input.status === "declined";
     await this.reports.update(
@@ -148,11 +162,14 @@ export class DamageReportsService {
     );
     const updated = await this.reports.findOneOrFail({ where: { id } });
     const orders = await this.ordersFor([updated.orderId]);
-    return toAdminDamageReport(updated, orders.get(updated.orderId));
+    return toAdminDamageReport(
+      updated,
+      updated.orderId ? orders.get(updated.orderId) : undefined,
+    );
   }
 
-  private async ordersFor(ids: string[]) {
-    const unique = [...new Set(ids)];
+  private async ordersFor(ids: Array<string | null>) {
+    const unique = [...new Set(ids.filter((id): id is string => Boolean(id)))];
     if (!unique.length) return new Map<string, Order>();
     const rows = await this.orders.find({
       where: { id: In(unique) },

@@ -33,7 +33,9 @@ const commission: AdminCommission = {
 };
 
 function findTextarea(host: DomNode) {
-  return elements(host, "textarea")[0];
+  return elements(host, "textarea").find(
+    (node) => node.getAttribute("id") === "studio-message",
+  );
 }
 function findSendButton(host: DomNode) {
   return elements(host, "button").find(
@@ -43,6 +45,7 @@ function findSendButton(host: DomNode) {
 
 async function mount(
   onMessage: Parameters<typeof CommissionMessages>[0]["onMessage"],
+  order = commission,
 ) {
   const doc = domDocument();
   const host = doc.createElement("div");
@@ -51,7 +54,7 @@ async function mount(
   await act(async () => {
     root.render(
       createElement(CommissionMessages, {
-        commission,
+        commission: order,
         canWrite: true,
         onMessage,
       }),
@@ -193,4 +196,28 @@ test("Enter sends on a non-touch device; Shift+Enter and an active IME compositi
   await act(async () => {
     root.unmount();
   });
+});
+
+test("persisted staff-only note renders once, marked internal, without altering public messages", async () => {
+  const note = {
+    id: "note-1",
+    author: "artist" as const,
+    stageId: "making",
+    body: { fa: "یادداشت محرمانه QA", en: "Test internal note" },
+    createdAt: 10,
+  };
+  const order = { ...commission, payload: { internalNotes: [note] } };
+  const { root, host } = await mount(async () => {}, order);
+  try {
+    const thread = elements(host, "li").filter((node) =>
+      textOf(node).includes(note.body.fa),
+    );
+    assert.equal(thread.length, 1);
+    assert.ok(
+      textOf(thread[0]).includes("یادداشت داخلی — غیرقابل مشاهده برای مشتری"),
+    );
+    assert.deepEqual(order.messages, []);
+  } finally {
+    await act(async () => root.unmount());
+  }
 });

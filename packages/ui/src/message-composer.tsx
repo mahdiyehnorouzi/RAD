@@ -44,6 +44,7 @@ export interface AdminMessageComposerProps {
   id?: string;
   error?: string;
   errorAction?: { label: string; onClick: () => void };
+  canSendWhenEmpty?: boolean;
 }
 
 /**
@@ -65,6 +66,7 @@ export function AdminMessageComposer({
   id,
   error,
   errorAction,
+  canSendWhenEmpty = false,
 }: AdminMessageComposerProps) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const enterToSendAllowed = useEnterToSendAllowed();
@@ -76,7 +78,8 @@ export function AdminMessageComposer({
     el.style.height = `${el.scrollHeight}px`;
   }, [value]);
 
-  const canSend = !disabled && !sending && value.trim().length > 0;
+  const canSend =
+    !disabled && !sending && (value.trim().length > 0 || canSendWhenEmpty);
 
   return (
     <div className="rad-message-composer">

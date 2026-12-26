@@ -33,6 +33,8 @@ interface Session {
   /** code 100 the first verify, code 101 (idempotent) every call after. */
   verifiedOnce: boolean;
   requestFailedOnce: boolean;
+  /** Stable for this authority so a retry is idempotent and a later payment is not. */
+  refId?: string;
 }
 
 export class MockZarinpalGateway {
@@ -233,13 +235,14 @@ export class MockZarinpalGateway {
     }
     const code = session.verifiedOnce ? 101 : 100;
     session.verifiedOnce = true;
+    session.refId ??= `9${Date.now()}${session.authority.replace(/\D/g, "").slice(-6) || "1"}`;
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(
       JSON.stringify({
         data: {
           code,
           message: "Success",
-          ref_id: 123456,
+          ref_id: session.refId,
           card_pan: "602137******1234",
         },
         errors: [],
