@@ -30,6 +30,7 @@
     "apps/api": {
       "entry": [
         "src/main.ts",
+        "src/commission-notification-worker.ts",
         "src/pricing/cli.ts",
         "src/database/cli-data-source.ts",
         "src/database/migrations/*.ts",
