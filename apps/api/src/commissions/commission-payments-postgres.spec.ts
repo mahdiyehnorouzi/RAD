@@ -24,6 +24,8 @@ let service: CommissionPaymentsService;
 let originalFetch: typeof fetch;
 let originalBase: string | undefined;
 let originalSandbox: string | undefined;
+let onlineFlag: string | undefined;
+let gatewayCalls = 0;
 
 const customer: Actor = {
   user: {
@@ -93,14 +95,16 @@ before(async () => {
   };
   const config = {
     get: (name: string) =>
-      (
-        ({
-          COMMISSION_PAYMENT_CARD_NUMBER: "6219861903364882",
-          COMMISSION_PAYMENT_CARD_HOLDER: "RAD OBJECT QA",
-          COMMISSION_PAYMENT_INSTRUCTIONS_FA: "رسید آزمایشی را ثبت کنید.",
-          STOREFRONT_ORIGIN: "http://localhost:3000",
-        }) as Record<string, string>
-      )[name],
+      name === "COMMISSION_ONLINE_PAYMENT_ENABLED"
+        ? onlineFlag
+        : (
+            {
+              COMMISSION_PAYMENT_CARD_NUMBER: "6219861903364882",
+              COMMISSION_PAYMENT_CARD_HOLDER: "RAD OBJECT QA",
+              COMMISSION_PAYMENT_INSTRUCTIONS_FA: "رسید آزمایشی را ثبت کنید.",
+              STOREFRONT_ORIGIN: "http://localhost:3000",
+            } as Record<string, string>
+          )[name],
   };
   service = new CommissionPaymentsService(
     source,
@@ -114,6 +118,7 @@ before(async () => {
   process.env.ZARINPAL_SANDBOX = "true";
   delete process.env.ZARINPAL_MERCHANT_ID;
   globalThis.fetch = (async (input: string | URL | Request) => {
+    gatewayCalls += 1;
     const url = String(input);
     const data = url.includes("request.json")
       ? { code: 100, authority: "AUTH-QA-1" }
@@ -165,7 +170,54 @@ after(async () => {
   if (dir) rmSync(dir, { recursive: true, force: true });
 });
 
+test("commission online starts fail closed for deposit and balance with no attempt or provider call", async () => {
+  for (const flag of [undefined, "false", "invalid"]) {
+    onlineFlag = flag;
+    const summary = await service.summary(customer, "RAD-PAY-QA-1");
+    assert.equal(summary.onlinePaymentEnabled, false);
+    for (const kind of ["deposit", "balance"] as const) {
+      await assert.rejects(
+        service.start(customer, "RAD-PAY-QA-1", {
+          operationId: "44a55956-467b-4b46-9e6d-d30dd97fa40e",
+          expectedRevision: 3,
+          kind,
+          method: "zarinpal",
+        }),
+        /پرداخت آنلاین سفارش اختصاصی فعلاً غیرفعال است/,
+      );
+    }
+  }
+  assert.equal(await source.getRepository(CommissionPaymentAttempt).count(), 0);
+  assert.equal(await source.getRepository(CommissionFinancialEvent).count(), 0);
+  assert.equal(gatewayCalls, 0);
+
+  const originalNodeEnv = process.env.NODE_ENV;
+  try {
+    onlineFlag = "true";
+    process.env.NODE_ENV = "production";
+    assert.equal(
+      (await service.summary(customer, "RAD-PAY-QA-1")).onlinePaymentEnabled,
+      false,
+    );
+    await assert.rejects(
+      service.start(customer, "RAD-PAY-QA-1", {
+        operationId: "44a55956-467b-4b46-9e6d-d30dd97fa40e",
+        expectedRevision: 3,
+        kind: "deposit",
+        method: "zarinpal",
+      }),
+      /پرداخت آنلاین سفارش اختصاصی فعلاً غیرفعال است/,
+    );
+    assert.equal(gatewayCalls, 0);
+  } finally {
+    if (originalNodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalNodeEnv;
+    onlineFlag = undefined;
+  }
+});
+
 test("PostgreSQL serializes gateway initiation, persists authority, verifies once, and records partial refund evidence", async () => {
+  onlineFlag = "true";
   const outcomes = await Promise.allSettled([
     service.start(customer, "RAD-PAY-QA-1", {
       operationId: "44a55956-467b-4b46-9e6d-d30dd97fa40e",
@@ -203,6 +255,24 @@ test("PostgreSQL serializes gateway initiation, persists authority, verifies onc
   assert.equal(attempt.authority, "AUTH-QA-1");
   assert.equal(attempt.amountToman, 3_000);
 
+  onlineFlag = "false";
+  const beforeDisabledCallback = gatewayCalls;
+  const disabledCallback = await service.gatewayCallback(
+    "RAD-PAY-QA-1",
+    attempt.id,
+    "AUTH-QA-1",
+    "OK",
+  );
+  assert.match(disabledCallback, /payment=verification_pending/);
+  assert.equal(gatewayCalls, beforeDisabledCallback);
+  assert.equal(
+    await source
+      .getRepository(CommissionFinancialEvent)
+      .countBy({ attemptId: attempt.id }),
+    0,
+  );
+  onlineFlag = "true";
+
   const callback = await service.gatewayCallback(
     "RAD-PAY-QA-1",
     attempt.id,
@@ -219,6 +289,21 @@ test("PostgreSQL serializes gateway initiation, persists authority, verifies onc
   );
   const summary = await service.summary(customer, "RAD-PAY-QA-1");
   assert.ok(summary.financial);
+  onlineFlag = "false";
+  assert.match(
+    await service.gatewayCallback(
+      "RAD-PAY-QA-1",
+      attempt.id,
+      "AUTH-QA-1",
+      "OK",
+    ),
+    /payment=verified/,
+  );
+  assert.equal(
+    (await service.summary(customer, "RAD-PAY-QA-1")).financial
+      ?.verifiedDepositToman,
+    3_000,
+  );
   assert.equal(summary.financial.verifiedDepositToman, 3_000);
   assert.equal(summary.financial.outstandingToman, 7_000);
   assert.equal(summary.financial.productionAllowed, true);

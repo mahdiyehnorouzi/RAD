@@ -1894,10 +1894,36 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     for (const width of widths)
       await shot(customer.page, testInfo, "customer-payment-methods", width);
 
+    const cardOnly = process.env.RAD_E2E_COMMISSION_ONLINE === "false";
+    if (cardOnly) {
+      await expect(
+        panel.getByRole("radio", { name: "پرداخت آنلاین با درگاه" }),
+      ).toHaveCount(0);
+      const summary = await customer.context.request.get(
+        `${state.apiUrl}/commissions/${commission.id}/payments`,
+      );
+      expect((await summary.json()).onlinePaymentEnabled).toBe(false);
+      const current = await customer.context.request.get(
+        `${state.apiUrl}/commissions/${commission.id}`,
+      );
+      const rejected = await customer.context.request.post(
+        `${state.apiUrl}/commissions/${commission.id}/payments/start`,
+        {
+          data: {
+            operationId: crypto.randomUUID(),
+            expectedRevision: (await current.json()).lifecycle.revision,
+            kind: "deposit",
+            method: "zarinpal",
+          },
+        },
+      );
+      expect(rejected.status()).toBe(503);
+    }
     const chooseTransfer = async () => {
-      await panel
-        .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
-        .check();
+      if (!cardOnly)
+        await panel
+          .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
+          .check();
       await panel.getByRole("button", { name: "نمایش اطلاعات کارت" }).click();
       await expect(panel.getByText("6037-9912-3456-7890")).toBeVisible();
       await expect(panel.getByText("RAD QA Account")).toBeVisible();
@@ -1966,6 +1992,15 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     };
 
     await chooseTransfer();
+    if (cardOnly) {
+      await customer.page.reload({ waitUntil: "domcontentloaded" });
+      await openCustomerTab(customer.page, "agreement");
+      await chooseTransfer();
+      const summary = await customer.context.request.get(
+        `${state.apiUrl}/commissions/${commission.id}/payments`,
+      );
+      expect((await summary.json()).attempts).toHaveLength(1);
+    }
     const firstEvidenceId = await submitReceipt("ONE");
     const finance = await openAs(browser, "finance", 390);
     await openAdminCommission(finance.page, state.adminUrl, commission.id);
@@ -2194,12 +2229,38 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     const panel = customer.page.locator(".commission-payment-panel");
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await panel.getByRole("button", { name: "درخواست تسویه" }).click();
+    const cardOnly = process.env.RAD_E2E_COMMISSION_ONLINE === "false";
     await expect(
-      panel.getByText("درخواست تسویه ثبت شد؛ حالا روش پرداخت را انتخاب کنید."),
+      panel.getByText(
+        cardOnly
+          ? "درخواست تسویه ثبت شد؛ اطلاعات کارت را مشاهده کنید."
+          : "درخواست تسویه ثبت شد؛ حالا روش پرداخت را انتخاب کنید.",
+      ),
     ).toBeVisible();
-    await panel
-      .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
-      .check();
+    if (cardOnly) {
+      await expect(
+        panel.getByRole("radio", { name: "پرداخت آنلاین با درگاه" }),
+      ).toHaveCount(0);
+      const current = await customer.context.request.get(
+        `${state.apiUrl}/commissions/${commission.id}`,
+      );
+      const rejected = await customer.context.request.post(
+        `${state.apiUrl}/commissions/${commission.id}/payments/start`,
+        {
+          data: {
+            operationId: crypto.randomUUID(),
+            expectedRevision: (await current.json()).lifecycle.revision,
+            kind: "balance",
+            method: "zarinpal",
+          },
+        },
+      );
+      expect(rejected.status()).toBe(503);
+    } else {
+      await panel
+        .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
+        .check();
+    }
     await panel.getByRole("button", { name: "نمایش اطلاعات کارت" }).click();
     await expect(panel.getByText("6037-9912-3456-7890")).toBeVisible();
     await expect(
@@ -2262,9 +2323,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       panel.getByText("مبلغ رسید تسویه با مانده سفارش نمی‌خواند."),
     ).toBeVisible();
 
-    await panel
-      .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
-      .check();
+    if (!cardOnly)
+      await panel
+        .getByRole("radio", { name: "کارت به کارت و ارسال رسید" })
+        .check();
     await panel.getByRole("button", { name: "نمایش اطلاعات کارت" }).click();
     await submit("B");
     await finance.page.reload({ waitUntil: "domcontentloaded" });

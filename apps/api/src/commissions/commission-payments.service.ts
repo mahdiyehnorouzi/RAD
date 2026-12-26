@@ -33,6 +33,7 @@ import type { CommissionNoticeKind } from "../notices/notice-kinds";
 import {
   requestZarinpalPayment,
   verifyZarinpalPayment,
+  zarinpalIsSandbox,
 } from "../payment/zarinpal.adapter";
 import {
   acceptedCommissionAgreement,
@@ -73,6 +74,18 @@ export class CommissionPaymentsService {
     @Optional()
     private readonly smsNotifications?: CommissionNotificationsService,
   ) {}
+
+  private onlinePaymentEnabled(): boolean {
+    if (this.config.get<string>("COMMISSION_ONLINE_PAYMENT_ENABLED") !== "true")
+      return false;
+    // The adapter defaults to sandbox without a merchant ID. Never credit
+    // simulated commission payments in production.
+    return (
+      process.env.NODE_ENV !== "production" ||
+      (!zarinpalIsSandbox() &&
+        Boolean(process.env.ZARINPAL_MERCHANT_ID?.trim()))
+    );
+  }
 
   private async enqueueSms(
     manager: EntityManager,
@@ -283,6 +296,7 @@ export class CommissionPaymentsService {
     return {
       financial,
       settlementRequested: Boolean(settlement),
+      onlinePaymentEnabled: this.onlinePaymentEnabled(),
       receipts: receipts.map(
         ({
           id,
@@ -432,6 +446,10 @@ export class CommissionPaymentsService {
       });
       if (!row) throw new NotFoundException("سفارش اختصاصی پیدا نشد.");
       this.assertCustomer(actor, row);
+      if (input.method === "zarinpal" && !this.onlinePaymentEnabled())
+        throw new ServiceUnavailableException(
+          "پرداخت آنلاین سفارش اختصاصی فعلاً غیرفعال است. از کارت به کارت استفاده کنید.",
+        );
       const lifecycle = this.lifecycle(row);
       const prior = await manager
         .getRepository(CommissionPaymentAttempt)
@@ -644,6 +662,21 @@ export class CommissionPaymentsService {
       attempt.status !== "verification_pending"
     )
       return redirect(attempt.status);
+    if (!this.onlinePaymentEnabled()) {
+      // Preserve the attempt for finance reconciliation; do not call the
+      // provider or write a credit when online payments are disabled.
+      await this.dataSource.getRepository(CommissionPaymentAttempt).update(
+        {
+          id: attempt.id,
+          status: In(["awaiting_gateway", "verification_pending"]),
+        },
+        {
+          status: "verification_pending",
+          failureCode: "gateway_disabled",
+        },
+      );
+      return redirect("verification_pending");
+    }
     if (status !== "OK") {
       await this.dataSource.getRepository(CommissionPaymentAttempt).update(
         {

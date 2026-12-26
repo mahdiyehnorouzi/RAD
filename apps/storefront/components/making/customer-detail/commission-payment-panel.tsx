@@ -5,6 +5,7 @@ import type { MakingCommission } from "@/components/making/type";
 import { useLocale } from "@/components/i18n";
 import {
   fetchCommissionPaymentSummary,
+  fetchCommissionPaymentInstructions,
   requestCommissionSettlement,
   startCommissionPayment,
   submitCommissionPaymentEvidence,
@@ -143,6 +144,14 @@ export function CommissionPaymentPanel({
     !paymentBlocked &&
     (paymentStatus === "pending" || paymentStatus === "rejected");
   const isBalance = kind === "balance";
+  const onlineEnabled = summary?.onlinePaymentEnabled === true;
+  const cardAttempt = summary?.attempts.find(
+    (attempt) =>
+      attempt.kind === kind &&
+      attempt.method === "card_to_card" &&
+      attempt.status === "created",
+  );
+  const paymentMethod = onlineEnabled && !cardAttempt ? method : "card_to_card";
 
   async function beginSettlement() {
     if (!lifecycle || !activePayment || paymentBlocked) return;
@@ -157,8 +166,12 @@ export function CommissionPaymentPanel({
       await onRefresh();
       setNotice(
         locale === "fa"
-          ? "درخواست تسویه ثبت شد؛ حالا روش پرداخت را انتخاب کنید."
-          : "Settlement requested. Choose a payment method.",
+          ? onlineEnabled
+            ? "درخواست تسویه ثبت شد؛ حالا روش پرداخت را انتخاب کنید."
+            : "درخواست تسویه ثبت شد؛ اطلاعات کارت را مشاهده کنید."
+          : onlineEnabled
+            ? "Settlement requested. Choose a payment method."
+            : "Settlement requested. View the transfer details.",
       );
     } catch (caught) {
       setError(
@@ -174,16 +187,23 @@ export function CommissionPaymentPanel({
   }
 
   async function beginPayment() {
-    if (!lifecycle || !canStart) return;
+    if (!lifecycle || !canStart || !summary || loading) return;
     setSaving(true);
     setError("");
     setNotice("");
     try {
+      if (cardAttempt) {
+        const details = await fetchCommissionPaymentInstructions(commission.id);
+        setAttemptId(cardAttempt.id);
+        setPaymentAmount(cardAttempt.amountToman);
+        setInstructions(details);
+        return;
+      }
       const result = await startCommissionPayment(commission.id, {
         operationId: crypto.randomUUID(),
         expectedRevision: lifecycle.revision,
         kind,
-        method,
+        method: paymentMethod,
       });
       setPaymentAmount(result.amountToman);
       if (result.redirectUrl) {
@@ -200,6 +220,7 @@ export function CommissionPaymentPanel({
       );
       await refresh();
     } catch (caught) {
+      await refresh();
       setError(
         caught instanceof Error
           ? caught.message
@@ -207,7 +228,6 @@ export function CommissionPaymentPanel({
             ? "شروع پرداخت ناموفق بود."
             : "Could not start payment.",
       );
-      await refresh();
     } finally {
       setSaving(false);
     }
@@ -366,31 +386,42 @@ export function CommissionPaymentPanel({
       ) : null}
       {canStart &&
       summary?.financial &&
-      (!isBalance || summary.settlementRequested) ? (
+      (!isBalance || summary.settlementRequested) &&
+      !(instructions && attemptId) ? (
         <div className="commission-payment-start">
-          <fieldset disabled={saving}>
-            <legend>{locale === "fa" ? "روش پرداخت" : "Payment method"}</legend>
-            <label>
-              <input
-                type="radio"
-                name={`pay-${commission.id}`}
-                checked={method === "zarinpal"}
-                onChange={() => setMethod("zarinpal")}
-              />
-              {locale === "fa" ? "پرداخت آنلاین با درگاه" : "Online gateway"}
-            </label>
-            <label>
-              <input
-                type="radio"
-                name={`pay-${commission.id}`}
-                checked={method === "card_to_card"}
-                onChange={() => setMethod("card_to_card")}
-              />
+          {onlineEnabled && !cardAttempt ? (
+            <fieldset disabled={saving || loading}>
+              <legend>
+                {locale === "fa" ? "روش پرداخت" : "Payment method"}
+              </legend>
+              <label>
+                <input
+                  type="radio"
+                  name={`pay-${commission.id}`}
+                  checked={paymentMethod === "zarinpal"}
+                  onChange={() => setMethod("zarinpal")}
+                />
+                {locale === "fa" ? "پرداخت آنلاین با درگاه" : "Online gateway"}
+              </label>
+              <label>
+                <input
+                  type="radio"
+                  name={`pay-${commission.id}`}
+                  checked={paymentMethod === "card_to_card"}
+                  onChange={() => setMethod("card_to_card")}
+                />
+                {locale === "fa"
+                  ? "کارت به کارت و ارسال رسید"
+                  : "Card transfer and receipt"}
+              </label>
+            </fieldset>
+          ) : (
+            <p>
               {locale === "fa"
                 ? "کارت به کارت و ارسال رسید"
                 : "Card transfer and receipt"}
-            </label>
-          </fieldset>
+            </p>
+          )}
           <button
             type="button"
             className="button"
@@ -401,7 +432,7 @@ export function CommissionPaymentPanel({
               ? locale === "fa"
                 ? "در حال ثبت…"
                 : "Working…"
-              : method === "zarinpal"
+              : paymentMethod === "zarinpal"
                 ? locale === "fa"
                   ? "پرداخت امن"
                   : "Pay online"

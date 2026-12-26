@@ -220,6 +220,8 @@ export default async function globalSetup() {
       JWT_SECRET: jwtSecret,
       TYPEORM_SYNCHRONIZE: "false",
       PAYMENT_MODE: "gateway",
+      COMMISSION_ONLINE_PAYMENT_ENABLED:
+        process.env.RAD_E2E_COMMISSION_ONLINE === "false" ? "false" : "true",
       COMMISSION_PAYMENT_CARD_NUMBER: "6037991234567890",
       COMMISSION_PAYMENT_CARD_HOLDER: "RAD QA Account",
       COMMISSION_PAYMENT_BANK: "RAD QA Bank",
