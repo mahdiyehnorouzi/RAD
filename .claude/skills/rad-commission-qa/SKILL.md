@@ -46,7 +46,20 @@ npm test
 npm run test:media --workspace @rad/api
 npm run typecheck:all
 npm run lint
-npm run test:e2e
+```
+
+Run each browser mode in a separate disposable runner (CI's browser-smoke
+matrix does this automatically). Do not start the second mode in the same
+checkout while a previous Next dev process or lock remains. For local runs,
+use separate isolated environments at the same SHA with dependencies installed.
+
+Full browser suite:
+```sh
+RAD_E2E_COMMISSION_ONLINE=true npm run test:e2e
+```
+
+Card-only browser suite:
+```sh
 RAD_E2E_COMMISSION_ONLINE=false npm run test:e2e -- --grep 'customer submits private card-transfer receipt|card-to-card final settlement' --output=test-results/card-only
 ```
 

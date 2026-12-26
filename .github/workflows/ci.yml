@@ -113,9 +113,21 @@ jobs:
       - run: npm run test:media --workspace @rad/api
 
   browser-smoke:
-    name: Browser smoke (isolated storefront + checkout)
+    name: Browser smoke (${{ matrix.mode }})
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    # Each payment mode owns a fresh runner, Next dev servers and database.
+    # Keep both matrix legs required by the existing ci-passed gate.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - mode: isolated storefront + checkout
+            online: "true"
+            artifact: rad-phase1-browser-smoke
+          - mode: commission card-only
+            online: "false"
+            artifact: rad-commission-card-only-browser-smoke
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -126,16 +138,20 @@ jobs:
       - name: Build shared contracts for the E2E seed process
         run: npm run build --workspace @rad/types
       - name: Run isolated real-browser smoke suite
+        if: matrix.online == 'true'
+        env:
+          RAD_E2E_COMMISSION_ONLINE: ${{ matrix.online }}
         run: npm run test:e2e
       - name: Verify commission deposit and balance with online payment disabled
+        if: matrix.online == 'false'
         env:
-          RAD_E2E_COMMISSION_ONLINE: "false"
+          RAD_E2E_COMMISSION_ONLINE: ${{ matrix.online }}
         run: npm run test:e2e -- --grep 'customer submits private card-transfer receipt|card-to-card final settlement' --output=test-results/card-only
       - name: Upload browser screenshots and traces
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: rad-phase1-browser-smoke
+          name: ${{ matrix.artifact }}
           path: test-results/
           if-no-files-found: warn
           retention-days: 14
