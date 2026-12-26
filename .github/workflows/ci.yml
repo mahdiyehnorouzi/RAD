@@ -115,7 +115,7 @@ jobs:
   browser-smoke:
     name: Browser smoke (isolated storefront + checkout)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -127,6 +127,10 @@ jobs:
         run: npm run build --workspace @rad/types
       - name: Run isolated real-browser smoke suite
         run: npm run test:e2e
+      - name: Verify commission deposit and balance with online payment disabled
+        env:
+          RAD_E2E_COMMISSION_ONLINE: "false"
+        run: npm run test:e2e -- --grep 'customer submits private card-transfer receipt|card-to-card final settlement' --output=test-results/card-only
       - name: Upload browser screenshots and traces
         if: always()
         uses: actions/upload-artifact@v4

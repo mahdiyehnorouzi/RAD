@@ -47,6 +47,7 @@ npm run test:media --workspace @rad/api
 npm run typecheck:all
 npm run lint
 npm run test:e2e
+RAD_E2E_COMMISSION_ONLINE=false npm run test:e2e -- --grep 'customer submits private card-transfer receipt|card-to-card final settlement' --output=test-results/card-only
 ```
 
 Run the complete browser suite, not a grep-only subset. Save output and exit
@@ -76,7 +77,7 @@ are missing; screenshot-only checks are not assertions.
 | Artist allocation | Eligible specialty/category, round robin, concurrent capacity locks, leave/unavailable, manual reassignment and audit, former artist denied, capacity release once. |
 | Conversation | Customer/artist/manager send, refresh, unread semantics, file/voice recording/playback/retry, invalid type/size, private downloads and cross-order denial; staff-only note persists and is visible to authorized staff but absent from customer/artist UI and API; no customer notice/SMS for internal notes. |
 | Agreement | Specification, request changes, accepted revision, quote, reject/requote, expired and stale acceptance, immutable accepted snapshot; correct price/deposit/balance and explicit actor. |
-| Payments | Online deposit and settlement using mock gateway; card-to-card, receipt rejection with reason, resubmission, finance approval, retry/cancel/error/late and duplicate callbacks; private evidence, wrong amount, replay, refund and reconciliation, ledger invariants; no production before verified deposit, no dispatch before verified balance. |
+| Payments | Online deposit and settlement using mock gateway (explicitly opted in only in isolated QA); card-only deployment mode for deposit and balance (no online UI, direct API 503, no duplicate attempt on refresh); card-to-card, receipt rejection with reason, resubmission, finance approval, retry/cancel/error/late and duplicate callbacks; private evidence, wrong amount, replay, refund and reconciliation, ledger invariants; no production before verified deposit, no dispatch before verified balance. |
 | Production | Progress stages, media, quality control, delays, amendments rejected/accepted, pause/remake/dispute, reveal and settlement request; blocked state stays blocked and snapshot unchanged. |
 | Fulfillment | Address selection and persisted snapshot, packaging, tracking, dispatch, untracked/studio handoff, delivered separately, damage/feedback, completion exactly once, capacity release, denied premature dispatch. |
 | Notifications | Customer, artist, manager/finance recipients, deep links, read/unread, outbox atomicity, retries/dedup/aggregation, SLA and worker failure, no live messages. |
@@ -120,7 +121,7 @@ source inspection, and distinguish inspected, executed, and manually verified.
 Separate GO/NO-GO for integrated QA from production release. The latter must
 remain NO-GO without exact-head green required CI, demonstrated mandatory
 acceptance, independent human sign-off, verified offsite backup/restore,
-read-only legacy/financial reconciliation, live provider config, private
+read-only legacy/financial reconciliation, provider configuration appropriate to the authorized mode (card details verified, online flag false for card-only; live provider verification before enabling online), private
 bucket policy, notification worker and recovery readiness. Do not activate,
 merge, deploy, approve your own change, or change production data. Return the
 next safe action and a draft PR only when test code or agent files change.

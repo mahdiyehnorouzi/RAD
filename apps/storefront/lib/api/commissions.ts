@@ -118,6 +118,7 @@ export async function createCommission(input: {
 export type CommissionPaymentSummary = {
   financial: import("@rad/types").CommissionFinancialSummary | null;
   settlementRequested: boolean;
+  onlinePaymentEnabled?: boolean;
   receipts: Array<{
     id: string;
     kind: "deposit" | "balance";
@@ -162,6 +163,15 @@ export async function fetchCommissionPaymentSummary(id: string) {
   return api<CommissionPaymentSummary>(`/commissions/${id}/payments`, {
     cache: "no-store",
   });
+}
+
+export async function fetchCommissionPaymentInstructions(id: string) {
+  return api<{
+    cardNumber: string;
+    accountHolder: string;
+    bankName: string | null;
+    instructions: LocaleCopy;
+  }>(`/commissions/${id}/payment-instructions`, { cache: "no-store" });
 }
 
 export async function startCommissionPayment(
