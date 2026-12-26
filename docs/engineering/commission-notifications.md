@@ -7,8 +7,10 @@ Commission SMS is not sent inside the API request that changes a commission. The
 From `apps/api`, with the same `DATABASE_URL` and SMS environment as the API:
 
 ```bash
-npx tsx scripts/commission-notification-worker.ts
+node dist/commission-notification-worker.js
 ```
+
+Build with the existing API build first. The compiled worker uses Nest decorator metadata and only the outbox/database providers; do not run the old TypeScript script or bootstrap the full HTTP AppModule. Check the migrated database and compiled dependency graph without claiming rows or sending SMS using `node dist/commission-notification-worker.js --check`. The process requires an explicit `DATABASE_URL` from the environment, ignores local env files and never synchronizes the schema.
 
 On the VPS this is a second process, not a timer inside `dist/main.js`. A systemd unit should use the same working directory, environment file, and user as the API, and stop it with `SIGTERM`. The process finishes the current batch and closes its database connections.
 
