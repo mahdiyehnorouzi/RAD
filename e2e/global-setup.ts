@@ -201,6 +201,31 @@ export default async function globalSetup() {
       code === 0 ? resolve() : reject(new Error(`api build exited ${code}`)),
     );
   });
+  // Exercise the exact compiled worker boot path on the disposable migrated
+  // database. --check must exit without processing rows or sending SMS.
+  await new Promise<void>((resolve, reject) => {
+    const worker = spawn(
+      process.execPath,
+      ["dist/commission-notification-worker.js", "--check"],
+      {
+        cwd: API_DIR,
+        stdio: "inherit",
+        env: {
+          ...process.env,
+          NODE_ENV: "development",
+          DATABASE_URL: databaseUrl,
+          TYPEORM_SYNCHRONIZE: "false",
+          RAD_COMMISSION_SMS_MODE: "off",
+        },
+      },
+    );
+    worker.once("error", reject);
+    worker.once("exit", (code) =>
+      code === 0
+        ? resolve()
+        : reject(new Error(`commission worker check exited ${code}`)),
+    );
+  });
   apiProcess = spawnLogged("node", ["dist/main.js"], {
     cwd: API_DIR,
     label: "api",
