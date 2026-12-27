@@ -95,7 +95,7 @@ const KIND_TEMPLATES: Record<
     artist: "commission.completed.artist",
   },
   commission_approved: { customer: "commission.specification.accepted" },
-  commission_declined: { customer: "commission.quote.expired" },
+  commission_declined: {},
 };
 
 export function recipientsForNotice(input: {

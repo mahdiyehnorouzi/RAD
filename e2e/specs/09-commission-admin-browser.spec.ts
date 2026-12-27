@@ -1439,11 +1439,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     );
     expect(receiptA.status()).toBe(201);
     expect(receiptB.status(), await receiptB.text()).toBe(201);
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       approved.id,
       "commission.receipt.submitted.customer",
-      "customer",
     );
     await expectNotification(
       state.databaseUrl,
@@ -2498,11 +2497,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     ).json();
     expect(lateSummary.financial.requiresReconciliation).toBe(true);
     expect(lateSummary.financial.shippingAllowed).toBe(false);
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       late.id,
       "commission.payment.reconciliation",
-      "finance",
     );
     await expectNoNotification(
       state.databaseUrl,

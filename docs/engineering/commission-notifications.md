@@ -16,30 +16,93 @@ On the VPS this is a second process, not a timer inside `dist/main.js`. A system
 
 An authorized manager can also run one batch with `POST /admin/commission-notifications/process` and one SLA pass with `POST /admin/commission-notifications/evaluate-sla`. Those routes call the same service methods. They are an operational control, not a substitute for the worker process.
 
-## Disable dispatch without losing intent
+## SMS policy v2 (16 patterns)
 
-Set `RAD_COMMISSION_SMS_MODE=off` and restart the API and the worker. New lifecycle operations still insert outbox rows. The worker does not claim or send them. Set the mode back to `test` or `live` to deliver the pending rows. Do not delete the table to pause sending.
+Only the allowlisted logical events/recipient roles in `const/live-patterns.ts`
+produce SMS outbox rows. The historical template keys remain in source for audit
+and permission checks; they are not 50 provider patterns. All existing in-app
+notices and lifecycle/history writes keep their existing behavior. Registration
+alerts the manager once; customer/artist message alerts aggregate in 15-minute
+buckets. Receipt approval for a verified card deposit and online verified deposit
+share the same provider template; reveal/QC alone does not request payment.
+Settlement request is the trigger for the combined reveal/settle SMS. Shipping
+and studio handoff are distinct; the tracking code is in the account, not SMS.
+Decline is not quote expiry; neither produces SMS in this policy.
 
-## Live provider configuration
+The only SMS variable is the server-owned order code. No links, amounts,
+tracking codes, or message bodies are sent. The old OTP route and credentials
+are not mutated. `RAD_COMMISSION_SMS_API_KEY` is an optional commission-only
+credential; the existing password is the fallback. The provider may require
+an API key/IP allowlist; verify with a single controlled live send first.
 
-`RAD_COMMISSION_SMS_TEMPLATES` is a JSON object of template key to Melipayamak body id. No production body id is stored in source. Until that map is filled with ids approved for this account, live mode suppresses `template_unconfigured` and must not be treated as production SMS readiness.
+Use exactly these 16 string values in `RAD_COMMISSION_SMS_TEMPLATES` (confirmed
+by the account owner, not independently verified at the provider):
 
-Melipayamak pattern sends do not provide a provider idempotency key. If the HTTP call times out after the provider accepted it, a financial template is marked `reconciliation_required` and is not sent again automatically. That is not exactly-once delivery. A second delivery callback for the same provider reference does not create another row. `submitted` means the provider accepted the send. `delivered` is set only by that callback.
+```json
+{"registered.customer":"632788","registered.manager":"632821","assigned":"632823","message":"632824","quote":"632826","receipt.review":"632830","receipt.rejected":"632833","deposit.verified":"632837","action":"632840","delay":"632842","settlement.requested":"632844","settlement.verified":"632849","dispatched":"632851","handoff":"632852","refund.completed":"632858","completed":"632859"}
+```
 
-Studio handoff and other methods that do not require a tracking number use `commission.handoff` or `commission.dispatched.untracked`. They are not delivery or completion messages. A tracked shipment uses `commission.dispatched` and includes the persisted tracking code.
+Production activation requires all 16 unique IDs, a valid, nonfuture ISO
+timestamp in `RAD_COMMISSION_SMS_LIVE_FROM`, credentials, and explicit
+`RAD_COMMISSION_SMS_MANAGER_USER_IDS` and
+`RAD_COMMISSION_SMS_FINANCE_USER_IDS` (comma-separated active authorized users).
+Choose the activation timestamp only after the release and retain it across
+restarts. Rows and commissions created before activation are suppressed in live
+mode, explicitly excluding historical QA orders. V1 outbox rows are never
+sent or manually retried under the v2 contract. Do not delete the outbox.
+The worker `--check` fails if live config is incomplete without contacting
+the provider. A manager-triggered batch also fails closed (skips processing).
 
-## Environment
+Provider success needs a long decimal receipt string and RetStatus=1.
+HTTP 5xx, lost responses and expired processing leases go to reconciliation
+rather than automatic resend (including nonfinancial notifications). Explicit
+rejection is failed, never a successful receipt. A submitted message is not
+delivered; the supervised worker polls GetDeliveries2 on bounded batches,
+preserving recID precision as a string. Only documented status 1 marks delivery;
+explicit delivery failures and unresolved status after 72h require review.
+Existing secret-validated callbacks remain optional; no provider webhook support
+is assumed. Never manually retry a reconciliation item until a human confirms
+it did not arrive. Verify the actual provider payload/status with the intended
+test phone; mock tests do not establish compatibility.
 
-- `RAD_COMMISSION_SMS_MODE`: `off` (default), `test`, or `live`
-- `RAD_COMMISSION_SMS_TEMPLATES`: JSON map, live only
-- `STOREFRONT_ORIGIN` and `RAD_ADMIN_ORIGIN`: trusted link origins
-- `RAD_COMMISSION_SMS_MANAGER_USER_IDS` and `RAD_COMMISSION_SMS_FINANCE_USER_IDS`: optional staff routing
+## Production activation checklist (human approval required)
+
+1. Leave SMS off for deployment. Make and verify a fresh offsite backup and
+   migration approval. Verify exact-head CI and full QA first.
+2. On the VPS verify the API unit's WorkingDirectory, EnvironmentFile, User and
+   ExecStart. Configure the 16 IDs and approved staff IDs in the managed
+   environment file without printing credentials. Verify the card-only flags
+   and private storage preflight again.
+3. Use a separate supervised unit (same service user and environment as API,
+   ExecStart with the compiled worker, Restart=on-failure, After=rad-api.service,
+   PartOf=rad-api.service). Run --check with SMS off before enabling the unit.
+   Never use a second uncontrolled worker or an inline API timer.
+4. Send one controlled message with the registration pattern and a synthetic
+   alphanumeric order code to the operator's own phone, no customer PII.
+   Confirm real handset receipt, then query GetDeliveries2 using the returned
+   decimal receipt. Repeat financial/artist templates only with operator consent.
+   If a provider rejects the order code or strips it, stop and correct the contract.
+5. Set the approved live timestamp and mode only after explicit release approval;
+   restart API and worker, observe the worker health and new outbox counts. Confirm
+   no legacy/pre-activation SMS can send. Complete an explicitly labelled QA order
+   using only operator accounts with real provider test consent; do not make real
+   transfers or send real customer messages. Review reconciliation items.
+6. Disable SMS by switching both processes back to off and restarting. Do not
+   decrease the cutoff or replay legacy rows. Roll back via the signed release
+   workflow only if applicable and after verifying schema compatibility.
+
+## Operational environment
+
+- `RAD_COMMISSION_SMS_MODE`: off (default), test, or live
+- `RAD_COMMISSION_SMS_TEMPLATES`, `RAD_COMMISSION_SMS_LIVE_FROM`, explicit staff IDs: required in live
+- `RAD_COMMISSION_SMS_API_KEY`: optional commission-only provider API key
 - `RAD_COMMISSION_SMS_AGGREGATION_MS`: default 15 minutes
 - `RAD_COMMISSION_SLA_RESPONSE_HOURS`: default 24
 - `RAD_COMMISSION_SLA_REMINDER_COOLDOWN_HOURS`: default 24
 - `RAD_COMMISSION_SLA_ESCALATION_HOURS`: default 24
-- `RAD_COMMISSION_SMS_MAX_ATTEMPTS`: default 5
-- `RAD_COMMISSION_SMS_CALLBACK_SECRET`: required for delivery-status callbacks; unset means the callback is rejected
-- `RAD_COMMISSION_SMS_WORKER_INTERVAL_MS`: worker sleep, default 15000
+- `RAD_COMMISSION_SMS_MAX_ATTEMPTS`: default 5 (explicit transient results only)
+- `RAD_COMMISSION_SMS_CALLBACK_SECRET`: optional; unset means callbacks rejected
+- `RAD_COMMISSION_SMS_WORKER_INTERVAL_MS`: default 15000
 
-Quote reminders use the quote `validUntil` already stored on the commission. The worker does not change it. An expired SLA does not reassign, cancel, or refund a commission.
+Quote reminders use the stored quote deadline. The worker does not reassign,
+cancel, refund, or change lifecycle by sending a message.

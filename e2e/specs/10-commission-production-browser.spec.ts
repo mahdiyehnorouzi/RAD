@@ -493,11 +493,10 @@ test.describe("@commission Phase 5 production browser", () => {
     await artist.page.reload({ waitUntil: "domcontentloaded" });
     await artist.page.getByTestId("production-start").click();
     await expect(artist.page.getByTestId("production-timeline")).toBeVisible();
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       commissionId,
       "commission.production.started",
-      "customer",
     );
     await expect(
       artist.page.getByTestId("production-stage").first(),
@@ -534,11 +533,10 @@ test.describe("@commission Phase 5 production browser", () => {
 
     await artist.page.reload({ waitUntil: "domcontentloaded" });
     await walkStages(artist.page);
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       commissionId,
       "commission.production.progress",
-      "customer",
     );
     await shots(artist.page, testInfo, "production-stages");
     const quality = artist.page.locator('[data-testid="quality-control"]');
@@ -557,11 +555,10 @@ test.describe("@commission Phase 5 production browser", () => {
     await expect(customer.page.getByTestId("artwork-reveal")).toContainText(
       "اثر نهایی آماده است.",
     );
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       commissionId,
       "commission.artwork.ready",
-      "customer",
     );
     await openCustomerTab(customer.page, "journey");
     await shots(customer.page, testInfo, "artwork-reveal");
@@ -600,7 +597,7 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.settlement.verified",
       "customer",
     );
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       commissionId,
       "commission.settlement.verified",
@@ -909,11 +906,10 @@ test.describe("@commission Phase 5 production browser", () => {
         return (await delivered.json()).lifecycle.shipmentStatus;
       })
       .toBe("delivered");
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       commissionId,
       "commission.delivery.confirmed",
-      "customer",
     );
     await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("damage-report")).toBeVisible();
@@ -926,11 +922,10 @@ test.describe("@commission Phase 5 production browser", () => {
     await expect(customer.page.getByTestId("production-cases")).toContainText(
       "لبه کار در حمل آسیب دیده است.",
     );
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       commissionId,
       "commission.damage.reported",
-      "manager",
     );
     await openCustomerTab(customer.page, "journey");
     await shots(customer.page, testInfo, "damage-report");
@@ -977,11 +972,10 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.completed",
       "customer",
     );
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       commissionId,
       "commission.completed.artist",
-      "artist",
     );
     const activeAfter = await sql(
       state.databaseUrl,
@@ -1150,11 +1144,10 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.delay.reported",
       "customer",
     );
-    await expectNotification(
+    await expectNoNotification(
       state.databaseUrl,
       commissionId,
       "commission.delay.reported.manager",
-      "manager",
     );
     await shots(artist.page, testInfo, "delay-report");
     await customer.page.goto(
