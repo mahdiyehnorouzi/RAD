@@ -139,8 +139,7 @@ export function toAdminMember(user: User) {
     id: user.id,
     name: user.name,
     email: user.email,
-    role: (user.adminRole ?? "viewer") as
-      "owner" | "manager" | "editor" | "viewer",
+    role: (user.adminRole ?? "viewer") as import("@rad/types").AdminRole,
     status: (user.status === "invited" ? "invited" : "active") as
       "active" | "invited",
   };

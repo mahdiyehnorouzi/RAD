@@ -14,8 +14,13 @@ export class DamageReport {
   id!: string;
 
   @Index()
-  @Column("text")
-  orderId!: string;
+  @Column("text", { nullable: true })
+  orderId!: string | null;
+
+  /** Set when the report belongs to a commission shipment instead of a shop order. */
+  @Index()
+  @Column("text", { nullable: true })
+  commissionId!: string | null;
 
   @Index()
   @Column("text")

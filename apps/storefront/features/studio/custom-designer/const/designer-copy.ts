@@ -76,7 +76,13 @@ export const designerCopy = {
     sentTitle: "ایده‌ت رسید :)",
     sentBody:
       "نگاهش می‌کنیم ببینیم چطور می‌شه ساختش. بعد با قیمت و زمان دقیق برمی‌گردیم پیشت.",
-    sentFollow: "دیدن وضعیت سفارش",
+    sentSteps: [
+      "درخواستت ثبت شد.",
+      "هنرمند مناسب سفارشت انتخاب می‌شه.",
+      "درباره جزئیات اثر با هم گفتگو می‌کنید.",
+      "بعد از توافق، ساخت اثر شروع می‌شه.",
+    ],
+    sentFollow: "پیگیری سفارش",
     sentAnother: "یه ایده‌ی دیگه دارم",
     sentHome: "بازگشت به خانه",
     conceptForm: "فرم",
@@ -165,7 +171,13 @@ export const designerCopy = {
     sentTitle: "Your request has reached RAD.",
     sentBody:
       "First we check whether the idea can be made; then we agree the price and exact timing with you.",
-    sentFollow: "Follow your request",
+    sentSteps: [
+      "Your request is registered.",
+      "An artist is chosen for the order.",
+      "You talk through the details together.",
+      "Making starts after you agree.",
+    ],
+    sentFollow: "Follow your order",
     sentAnother: "Send another idea",
     sentHome: "Back to home",
     conceptForm: "Form",

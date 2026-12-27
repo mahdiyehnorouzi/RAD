@@ -4,9 +4,11 @@ import path from "node:path";
 export interface E2eRuntimeState {
   apiUrl: string;
   storefrontUrl: string;
+  adminUrl: string;
   gatewayUrl: string;
   databaseUrl: string;
-  pids: { api: number; storefront: number };
+  jwtSecret: string;
+  pids: { api: number; storefront: number; admin: number };
   pgDataDir: string;
 }
 
