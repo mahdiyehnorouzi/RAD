@@ -1,7 +1,7 @@
 import type { MessageKey } from "./fa";
 
 export const en = {
-  navProducts: "Works",
+  navProducts: "Ready works",
   navStudio: "Custom design",
   navAbout: "About RAD",
   menuHelp: "Help & FAQ",
@@ -113,6 +113,11 @@ export const en = {
     "Your custom order shipped. Tracking is on the making path.",
   home: "RAD home",
   processEyebrow: "CUSTOM ORDER",
+  footerOrderGuide: "Buying guide",
+  footerStartCustom: "Start a custom order",
+  footerTrackCustom: "Track custom order",
+  footerShipping: "Shipping & delivery",
+  footerReturns: "Returns",
   footerTagline: "One work. One time.",
   footerUnique: "Unique works",
   footerCustom: "Custom order",

@@ -29,10 +29,39 @@ export function Footer() {
 
       <div className="footer-index">
         <FooterGroup
+          title={t("footerOrderGuide")}
+          links={[
+            page("/products", t("navProducts")),
+            page("/orders", t("orders")),
+            page("/help/shipping", t("footerShipping")),
+            page("/help/returns", t("footerReturns")),
+            page("/help", t("menuHelp")),
+          ]}
+        />
+        <FooterGroup
+          title={t("footerCustom")}
+          links={[
+            page("/studio", t("navStudio")),
+            page("/studio/start", t("footerStartCustom")),
+            page("/account/making", t("footerTrackCustom")),
+            page("/help/custom", t("footerHelp")),
+          ]}
+        />
+        <FooterGroup
+          title={t("navAbout")}
+          links={[
+            page("/about", t("footerStory")),
+            page("/now", t("footerNow")),
+            page("/reviews", t("footerReviews")),
+            page("/differences", t("museumTitle")),
+            page("/shape", t("footerShape")),
+          ]}
+        />
+        <FooterGroup
+          alwaysOpen
           title={t("footerConnect")}
           links={[
             page("/contact", t("footerContact")),
-            page("/help", t("footerHelp")),
             <a
               key="instagram"
               className="footer-icon-link"
@@ -52,13 +81,8 @@ export function Footer() {
                 <Mail size={16} strokeWidth={1.6} aria-hidden="true" />
                 <bdi dir="ltr">{RAD_EMAIL}</bdi>
               </a>
-            ) : (
-              <span key="email" className="footer-icon-link is-pending">
-                <Mail size={16} strokeWidth={1.6} aria-hidden="true" />
-                {t("footerEmail")} — {t("footerEmailSoon")}
-              </span>
-            ),
-          ]}
+            ) : null,
+          ].filter(Boolean)}
         />
       </div>
 
@@ -75,6 +99,7 @@ export function Footer() {
           className="footer-enamad"
           referrerPolicy="origin"
           target="_blank"
+          rel="noopener noreferrer"
           href={ENAMAD_HREF}
           aria-label={t("footerEnamad")}
         >

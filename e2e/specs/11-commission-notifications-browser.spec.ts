@@ -296,7 +296,8 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
     `${state.storefrontUrl}/fa/making/${commission.id}`,
     { waitUntil: "domcontentloaded" },
   );
-  await expect(loggedOutPage.locator("form")).toBeVisible();
+  await expect(loggedOutPage.locator("form.auth-stack")).toBeVisible();
+  await expect(loggedOutPage.locator("#login-phone")).toBeVisible();
   await loggedOutPage.goto(`${state.storefrontUrl}/fa/account/notifications`, {
     waitUntil: "domcontentloaded",
   });
@@ -349,7 +350,8 @@ test("commission notifications persist, aggregate, retry, and stay authorized", 
     { waitUntil: "domcontentloaded" },
   );
   await expect(loggedOutPage.locator("html")).toHaveAttribute("dir", "ltr");
-  await expect(loggedOutPage.locator("form")).toBeVisible();
+  await expect(loggedOutPage.locator("form.auth-stack")).toBeVisible();
+  await expect(loggedOutPage.locator("#login-phone")).toBeVisible();
   await loggedOut.addCookies([
     {
       name: "rad.auth",
