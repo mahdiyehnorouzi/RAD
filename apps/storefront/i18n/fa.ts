@@ -1,5 +1,5 @@
 export const fa = {
-  navProducts: "آثار",
+  navProducts: "آثار آماده",
   navStudio: "سفارش اختصاصی",
   navAbout: "درباره رَد",
   menuHelp: "راهنما و پرسش‌های متداول",
@@ -66,6 +66,11 @@ export const fa = {
     "سفارش اختصاصی شما ارسال شد. شماره رهگیری در مسیر ساخت است.",
   home: "خانه رَد",
   processEyebrow: "سفارش اختصاصی",
+  footerOrderGuide: "راهنمای خرید",
+  footerStartCustom: "شروع سفارش اختصاصی",
+  footerTrackCustom: "پیگیری سفارش اختصاصی",
+  footerShipping: "ارسال و تحویل",
+  footerReturns: "بازگشت اثر",
   footerTagline: "هر اثر، یک‌بار.",
   footerUnique: "آثار یگانه",
   footerCustom: "سفارش اختصاصی",
