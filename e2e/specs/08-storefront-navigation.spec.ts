@@ -8,9 +8,21 @@ for (const locale of ["fa", "en"] as const) {
     test.setTimeout(120_000);
     const { storefront } = urls();
     const language = locale === "en" ? "?lang=en" : "";
-    await page.goto(`${storefront}/help${language}`, {
+    const response = await page.goto(`${storefront}/help${language}`, {
       waitUntil: "domcontentloaded",
     });
+    expect(response?.ok()).toBe(true);
+    // LocaleProvider writes this preference after React mounts. Do not send
+    // menu clicks against server HTML before the interactive header hydrates.
+    await expect
+      .poll(
+        async () =>
+          (await page.context().cookies()).some(
+            (cookie) => cookie.name === "rad-locale" && cookie.value === locale,
+          ),
+        { timeout: 30_000 },
+      )
+      .toBe(true);
     const header = page.locator("header.header");
     const nav = header.locator("#rad-primary-navigation");
     const menu = header.locator("button.menu");
