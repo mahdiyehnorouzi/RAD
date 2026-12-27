@@ -36,9 +36,11 @@ for (const locale of ["fa", "en"] as const) {
           .toBeLessThanOrEqual(1);
       }
       if (width <= 900) {
-        await expect(header.locator(".mobile-custom")).toBeVisible();
+        await expect(header.locator(".header-custom")).toHaveCount(0);
+        await expect(header.locator(".header-search")).toHaveCount(0);
         await menu.click();
         await expect(nav).toBeVisible();
+        await expect(nav.locator(".mobile-nav-links")).toBeVisible();
         await expect(menu).toHaveAttribute("aria-expanded", "true");
         await expect
           .poll(() => page.evaluate(() => document.body.style.overflow))
@@ -51,9 +53,9 @@ for (const locale of ["fa", "en"] as const) {
           .not.toBe("hidden");
       } else {
         await expect(menu).toBeHidden();
-        await expect(nav.locator(".header-ready")).toBeVisible();
-        await expect(nav.locator(".header-custom")).toBeVisible();
         await expect(header.locator(".header-account")).toBeVisible();
+        await expect(header.locator(".header-custom")).toHaveCount(0);
+        await expect(nav.locator("input[name=q]")).toHaveCount(0);
       }
     }
 
@@ -75,19 +77,12 @@ for (const locale of ["fa", "en"] as const) {
     await page.setViewportSize({ width: 1440, height: 844 });
     await expect(group.locator(".footer-group-links")).toBeVisible();
 
-    const search = nav.locator("input[name=q]");
-    await search.fill("ceramic");
-    await search.press("Enter");
-    // A cold Next.js route compilation can exceed the default 5-second assertion.
-    // Still require actual client navigation and the same query; never retry the submit.
-    await expect(page).toHaveURL(/\/products\?[^#]*q=ceramic/, {
-      timeout: 30_000,
+    const productsLink = footer.getByRole("link", {
+      name: locale === "fa" ? "آثار آماده" : "Ready works",
     });
+    await productsLink.click();
+    await expect(page).toHaveURL(/\/products/, { timeout: 30_000 });
     if (locale === "en") await expect(page).toHaveURL(/lang=en/);
-    // Browser location (rather than the internal Next locale route) owns active state.
-    await expect(nav.locator(".header-ready")).toHaveAttribute(
-      "aria-current",
-      "page",
-    );
+    await expect(header.locator(".header-account")).toBeVisible();
   });
 }

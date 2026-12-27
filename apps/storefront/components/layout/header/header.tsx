@@ -1,17 +1,18 @@
 "use client";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
 import { usePublicPathname } from "@/hooks/use-public-pathname";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useCart } from "@/features/cart";
 import { useLocale } from "@/components/i18n";
 import { useHeaderMotion } from "./hooks";
 import {
   Bell,
+  ChevronLeft,
+  ChevronRight,
+  CircleHelp,
   Heart,
   Menu as MenuIcon,
-  Search,
   ShoppingBag,
   UserRound,
   X,
@@ -23,13 +24,13 @@ export function Header() {
   const [open, setOpen] = useState(false);
   const { compact } = useHeaderMotion(open);
   const pathname = usePublicPathname();
-  const router = useRouter();
   const headerRef = useRef<HTMLElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const { count } = useCart();
   const { user, unread } = useCommerce();
   const { locale, setLocale, t, href, number } = useLocale();
+  const Chevron = locale === "fa" ? ChevronLeft : ChevronRight;
 
   useEffect(() => setOpen(false), [pathname]);
 
@@ -96,18 +97,6 @@ export function Header() {
         ? "location"
         : undefined;
   };
-  const search = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const query = String(new FormData(event.currentTarget).get("q") ?? "")
-      .trim()
-      .slice(0, 80);
-    closeMenu();
-    router.push(
-      href(
-        "/products" + (query ? "?" + new URLSearchParams({ q: query }) : ""),
-      ),
-    );
-  };
   const switchLanguage = () => {
     closeMenu();
     window.dispatchEvent(
@@ -144,14 +133,6 @@ export function Header() {
       >
         <Image src="/rad-mark.webp" alt="" width={224} height={224} priority />
       </Link>
-      <Link
-        href={href("/studio")}
-        className="header-custom mobile-custom"
-        aria-current={active("/studio")}
-        onClick={closeMenu}
-      >
-        {t("navStudio")}
-      </Link>
       {open && (
         <div
           className="header-backdrop"
@@ -165,83 +146,51 @@ export function Header() {
         className={open ? "nav open" : "nav"}
         aria-label={t("navAria")}
       >
-        <div className="nav-primary">
-          <Link
-            href={href("/studio")}
-            className="header-custom"
-            aria-current={active("/studio")}
-            onClick={closeMenu}
-          >
-            {t("navStudio")}
-          </Link>
-          <Link
-            href={href("/products")}
-            className="header-ready"
-            aria-current={active("/products")}
-            onClick={closeMenu}
-          >
-            {t("navProducts")}
-          </Link>
-          <Link
-            href={href("/about")}
-            className="header-about"
-            aria-current={active("/about")}
-            onClick={closeMenu}
-          >
-            {t("navAbout")}
-          </Link>
-        </div>
-        <form
-          className="header-search"
-          role="search"
-          aria-label={t("catalogSearchLabel")}
-          onSubmit={search}
-        >
-          <input
-            name="q"
-            type="search"
-            maxLength={80}
-            aria-label={t("catalogSearchLabel")}
-            placeholder={t("catalogSearchLabel")}
-            autoComplete="off"
-          />
-          <button type="submit" aria-label={t("catalogSearchLabel")}>
-            <Search aria-hidden="true" />
-          </button>
-        </form>
         <div className="mobile-nav-links">
           <Link href={href("/account")} onClick={closeMenu}>
-            <UserRound aria-hidden="true" />
-            {t("profile")}
+            <span className="mobile-nav-lead">
+              <UserRound aria-hidden="true" />
+              {t("profile")}
+            </span>
+            <Chevron className="mobile-nav-chevron" aria-hidden="true" />
           </Link>
           <Link href={href("/orders")} onClick={closeMenu}>
-            <ShoppingBag aria-hidden="true" />
-            {t("orders")}
+            <span className="mobile-nav-lead">
+              <ShoppingBag aria-hidden="true" />
+              {t("orders")}
+            </span>
+            <Chevron className="mobile-nav-chevron" aria-hidden="true" />
           </Link>
           <Link href={href("/favorites")} onClick={closeMenu}>
-            <Heart aria-hidden="true" />
-            {t("favoritesTitle")}
+            <span className="mobile-nav-lead">
+              <Heart aria-hidden="true" />
+              {t("favoritesTitle")}
+            </span>
+            <Chevron className="mobile-nav-chevron" aria-hidden="true" />
           </Link>
           {user && (
             <Link href={href("/account/notifications")} onClick={closeMenu}>
-              <Bell aria-hidden="true" />
-              {t("notifications")}
-              {unread > 0 && (
-                <span className="menu-unread">
-                  {unread > 99 ? "99+" : number(unread)}
-                </span>
-              )}
+              <span className="mobile-nav-lead">
+                <Bell aria-hidden="true" />
+                {t("notifications")}
+                {unread > 0 && (
+                  <span className="menu-unread">
+                    {unread > 99 ? "99+" : number(unread)}
+                  </span>
+                )}
+              </span>
+              <Chevron className="mobile-nav-chevron" aria-hidden="true" />
             </Link>
           )}
-          <Link
-            className="mobile-help"
-            href={href("/help")}
-            onClick={closeMenu}
-          >
-            {t("menuHelp")}
+          <Link href={href("/help")} onClick={closeMenu}>
+            <span className="mobile-nav-lead">
+              <CircleHelp aria-hidden="true" />
+              {t("menuHelp")}
+            </span>
+            <Chevron className="mobile-nav-chevron" aria-hidden="true" />
           </Link>
-          <div className="mobile-language">{language("language-switch")}</div>
         </div>
+        <div className="mobile-language">{language("language-switch")}</div>
       </nav>
       <div className="header-actions">
         {language("language-switch desktop-language")}
