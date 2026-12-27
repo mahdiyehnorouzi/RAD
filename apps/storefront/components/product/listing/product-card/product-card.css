@@ -141,6 +141,8 @@
 }
 
 /* The maker's pencilled number, not a sticker. */
+/* Placement only — ink styles live in styles/photo-mark.css */
+
 .rad-card-mark {
   position: absolute;
   z-index: 6;
@@ -148,48 +150,9 @@
   inset-inline-end: clamp(0.8rem, 6cqi, 1.35rem);
   display: grid;
   justify-items: center;
-  color: color-mix(in srgb, var(--ink) 82%, transparent);
-  line-height: 1;
   pointer-events: none;
   transform: rotate(-6deg);
   transform-origin: center;
-  filter: drop-shadow(
-    0 0 10px color-mix(in srgb, var(--paper) 75%, transparent)
-  );
-}
-
-.rad-card-mark b {
-  font-size: clamp(1.45rem, 11cqi, 2.35rem);
-  font-weight: 200;
-  letter-spacing: 0.08em;
-  direction: ltr;
-}
-
-.rad-card-mark svg {
-  width: 112%;
-  height: 0.5rem;
-  margin-top: 0.1rem;
-  overflow: visible;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.1;
-  stroke-linecap: round;
-  opacity: 0.7;
-}
-
-.rad-card-mark svg path {
-  stroke-dasharray: 70;
-  stroke-dashoffset: 0;
-  transition: stroke-dashoffset 900ms var(--rc-ease);
-}
-
-.rad-card-mark small {
-  margin-top: 0.2rem;
-  font-size: clamp(0.56rem, 3.4cqi, 0.7rem);
-  font-weight: 400;
-  letter-spacing: 0.34em;
-  padding-inline-start: 0.34em;
-  direction: ltr;
 }
 
 .rad-card-flags {
@@ -730,6 +693,7 @@
 .rad-card--featured.has-rail {
   grid-template-columns: minmax(0, 1fr) clamp(3.75rem, 7cqi, 4.75rem);
   grid-template-areas: "main rail";
+  align-items: start;
 }
 
 .rad-card-main {
@@ -745,16 +709,17 @@
 }
 
 .rad-card--featured .rad-card-stage {
-  aspect-ratio: auto;
-  min-height: 16rem;
-  margin-bottom: -1.25rem;
+  aspect-ratio: 5 / 4;
+  min-height: 0;
+  margin-bottom: 0;
 }
 
 .rad-card--featured
   .rad-card-art
   .product-artwork-cutout.has-photo
   > .product-photo {
-  object-position: center 66%;
+  object-fit: cover;
+  object-position: center 52%;
 }
 
 .rad-card--featured .rad-card-body {
@@ -813,6 +778,7 @@
   min-width: 0;
   flex-direction: column;
   align-items: stretch;
+  align-self: start;
   gap: 0.6rem;
 }
 

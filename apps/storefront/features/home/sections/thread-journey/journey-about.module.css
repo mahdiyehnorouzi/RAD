@@ -10,7 +10,7 @@
   display: grid;
   justify-items: center;
   gap: clamp(1.25rem, 3vw, 1.75rem);
-  padding: clamp(3.5rem, 10vw, 6rem) var(--page) clamp(4rem, 11vw, 7rem);
+  padding: clamp(1rem, 10vw, 1rem) clamp(2rem, 11vw, 7rem);
   background: var(--canvas);
   color: var(--ink);
   text-align: center;

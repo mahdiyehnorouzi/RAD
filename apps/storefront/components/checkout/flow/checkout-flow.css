@@ -773,7 +773,7 @@ html[dir="ltr"] .checkout-meter-bar span {
   gap: 0.65rem;
   padding: 0.65rem 1.25rem;
   border: 0;
-  border-radius: 999px;
+  border-radius: 30px;
   background: var(--moss);
   color: var(--paper);
   font: inherit;

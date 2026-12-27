@@ -211,10 +211,9 @@ test("the login form signs in through /auth/otp/signin, unaffected by Google sig
  * (no "/backend" prefix) would silently break this.
  */
 /**
- * "ارسال کد تأیید" and "تأیید و ورود" must use the same rounded mobile
- * styling already established for the identical OTP action button in
- * checkout (`.checkout-account .button.checkout-account-action`), not the
- * sitewide square `.button` class every other page keeps.
+ * "ارسال کد تأیید" and "تأیید و ورود" must use the same rounded styling
+ * on desktop and phone, matching the identical OTP action button in
+ * checkout (`.checkout-account .button.checkout-account-action`).
  */
 test("the OTP send-code and confirm buttons opt into the rounded auth styling", () => {
   const login = readFileSync(

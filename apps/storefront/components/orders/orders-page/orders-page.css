@@ -269,8 +269,8 @@
 }
 
 .order-status[data-tone="stop"] {
-  background: color-mix(in srgb, var(--clay) 22%, transparent);
-  color: var(--clay);
+  background: #f8e4df;
+  color: #8f2e20;
 }
 
 .order-card > header div {
@@ -421,7 +421,41 @@
 }
 
 .orders-page .order-card .button {
-  border-radius: 12px;
+  border-radius: 30px;
+}
+
+.orders-page .orders-list,
+.orders-page .orders-list {
+  gap: 0.75rem !important;
+}
+
+.orders-page .order-card {
+  gap: 0.7rem;
+  padding: 0.9rem 1rem;
+}
+
+.orders-page .order-card > header {
+  padding-bottom: 0.55rem;
+}
+
+.orders-page .order-artwork {
+  grid-template-columns: 4.6rem minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.orders-page .order-art {
+  width: 4.6rem;
+  height: 5.5rem;
+}
+
+.orders-page .order-status {
+  padding: 0.22rem 0.6rem;
+  font-size: 0.78rem;
+}
+
+.orders-page .order-status[data-tone="stop"] {
+  background: #f8e4df;
+  color: #8f2e20;
 }
 
 html[dir="rtl"] .orders-page,

@@ -1,7 +1,7 @@
 .account-info-form {
   display: grid;
   gap: 1rem;
-  max-width: 40rem;
+  max-width: none;
   min-width: 0;
 }
 
@@ -232,7 +232,7 @@ html[dir="rtl"] .account-info-phone {
 
 .account-info-logout {
   width: 100%;
-  max-width: 40rem;
+  max-width: none;
   margin-top: 0.4rem;
 }
 

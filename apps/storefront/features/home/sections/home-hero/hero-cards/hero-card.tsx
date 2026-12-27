@@ -1,12 +1,25 @@
 "use client";
 
-import type { CSSProperties } from "react";
+import { useRef, type CSSProperties } from "react";
 import { heroCardCopy } from "@/features/home/const";
 import type { HeroCard as HeroCardData } from "@/features/home/type";
 import { useLocale } from "@/components/i18n";
 import { ObjectStamp } from "@/components/identity";
 import { formatRadDigits } from "@/components/product";
+import { usePhotoMarkTone } from "@/components/product/listing/product-card/hooks";
 import styles from "./hero-card.module.css";
+
+const HERO_PHOTO_SIZE: Record<string, { width: number; height: number }> = {
+  "/home/hero/work-01-wall-textile.webp": { width: 720, height: 900 },
+  "/home/hero/work-02-stone-lamp.webp": { width: 720, height: 900 },
+  "/home/hero/work-03-brass-incense-holder.webp": { width: 720, height: 900 },
+  "/home/hero/work-04-ceramic-mug.webp": { width: 608, height: 976 },
+  "/home/hero/work-05-ceramic-teapot.webp": { width: 644, height: 992 },
+  "/home/hero/work-06-mushroom-lamp.webp": { width: 869, height: 1086 },
+  "/home/hero/work-07-blue-bowl.webp": { width: 869, height: 1086 },
+  "/home/hero/work-08-olive-vessel.webp": { width: 819, height: 1024 },
+  "/home/hero/work-09-contour-jar.webp": { width: 819, height: 1024 },
+};
 
 export function HeroCard({
   card,
@@ -14,6 +27,7 @@ export function HeroCard({
   offset,
   wrapping,
   turned,
+  visible,
   onSelect,
   onTurn,
 }: {
@@ -24,6 +38,7 @@ export function HeroCard({
   offset: number;
   wrapping: boolean;
   turned: boolean;
+  visible: boolean;
   onSelect: () => void;
   onTurn: () => void;
 }) {
@@ -32,6 +47,13 @@ export function HeroCard({
   const isActive = offset === 0;
   const showsBack = isActive && turned;
   const digits = formatRadDigits(position, number, locale);
+  const photoRef = useRef<HTMLImageElement>(null);
+  const markTone = usePhotoMarkTone(
+    photoRef,
+    visible && !showsBack,
+    card.src,
+  );
+  const photoSize = HERO_PHOTO_SIZE[card.src];
 
   return (
     <div
@@ -40,11 +62,13 @@ export function HeroCard({
       data-active={isActive}
       data-turned={showsBack}
       data-wrapping={wrapping}
+      data-visible={visible || undefined}
+      hidden={!visible}
       style={
         {
           "--o": offset,
           "--abs": Math.abs(offset),
-          zIndex: 3 - Math.abs(offset),
+          zIndex: 10 - Math.abs(offset),
         } as CSSProperties
       }
     >
@@ -56,16 +80,25 @@ export function HeroCard({
           >
             <span className={styles.heroCardFrame} aria-hidden="true" />
             <span className={styles.heroCardWindow}>
-              <img
-                src={card.src}
-                alt={card.alt}
-                draggable={false}
-                loading={isActive ? "eager" : "lazy"}
-                fetchPriority={isActive ? "high" : "low"}
-                decoding={isActive ? "sync" : "async"}
-              />
+              {visible ? (
+                <img
+                  ref={photoRef}
+                  src={card.src}
+                  alt={card.alt}
+                  width={photoSize?.width}
+                  height={photoSize?.height}
+                  draggable={false}
+                  loading={isActive ? "eager" : "lazy"}
+                  fetchPriority={isActive ? "high" : "low"}
+                  decoding={isActive ? "sync" : "async"}
+                />
+              ) : null}
             </span>
-            <span className={styles.heroCardMark} aria-hidden="true">
+            <span
+              className={`photo-mark ${styles.heroCardMark}`}
+              data-mark-tone={markTone}
+              aria-hidden="true"
+            >
               <b>{digits}</b>
               <svg viewBox="0 0 64 8" focusable="false">
                 <path d="M2 5.6c8.6-2.8 18.4-3.5 28.6-2.5 9.6.9 19.2 1.1 31.4-1.9" />

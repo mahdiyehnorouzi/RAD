@@ -92,5 +92,49 @@ export function heroCards(locale: Locale): HeroCard[] {
         : undefined,
       tone: "ceramic",
     },
+    {
+      src: "/home/hero/work-06-mushroom-lamp.webp",
+      alt: isFa
+        ? "چراغ قارچی سنگی با نور گرم روی میز کارگاه"
+        : "Stone mushroom lamp glowing on a workshop table",
+      title: isFa ? "چراغ قارچی سنگ" : "Stone mushroom lamp",
+      note: isFa
+        ? "نور از دلِ سنگ، مثل کلاهِ قارچ باز می‌شود."
+        : "Light opens from the stone like a mushroom cap.",
+      tone: "stone",
+    },
+    {
+      src: "/home/hero/work-07-blue-bowl.webp",
+      alt: isFa
+        ? "کاسه سفالی آبی با لبه موج‌دار و نقش گل طلایی"
+        : "Blue ceramic bowl with a scalloped rim and gold floral marks",
+      title: isFa ? "کاسه آبی موج‌دار" : "Scalloped blue bowl",
+      note: isFa
+        ? "لبه موج برداشت؛ آبی هنوز خیس به نظر می‌رسد."
+        : "The rim kept its wave, and the blue still looks wet.",
+      tone: "ceramic",
+    },
+    {
+      src: "/home/hero/work-08-olive-vessel.webp",
+      alt: isFa
+        ? "ظرف سفالی سبز زیتونی با دسته حلقه‌ای"
+        : "Olive-green ceramic vessel with a looped handle",
+      title: isFa ? "ظرف حلقه زیتونی" : "Olive loop vessel",
+      note: isFa
+        ? "حلقه، جای دست است؛ بدنه برای نگه داشتن ساخته شده."
+        : "The loop is for the hand; the body is made to be held.",
+      tone: "ceramic",
+    },
+    {
+      src: "/home/hero/work-09-contour-jar.webp",
+      alt: isFa
+        ? "ظرف سفالی سبز با شیارهای موج‌دار افقی"
+        : "Green ceramic jar with horizontal contour ridges",
+      title: isFa ? "ظرف شیاردار سبز" : "Contour green jar",
+      note: isFa
+        ? "هر شیار، ردِ یک دور آرام روی چرخ است."
+        : "Each ridge is the trace of one slow turn on the wheel.",
+      tone: "ceramic",
+    },
   ];
 }
