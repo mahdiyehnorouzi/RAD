@@ -46,6 +46,17 @@ Production activation requires all 16 unique IDs, a valid, nonfuture ISO
 timestamp in `RAD_COMMISSION_SMS_LIVE_FROM`, credentials, and explicit
 `RAD_COMMISSION_SMS_MANAGER_USER_IDS` and
 `RAD_COMMISSION_SMS_FINANCE_USER_IDS` (comma-separated active authorized users).
+Staff without a contact phone can receive SMS using a server-managed
+`RAD_COMMISSION_SMS_STAFF_DESTINATIONS` JSON object that maps explicitly
+allowlisted, active, authorized staff user IDs to their approved notification
+mobile numbers (e.g. `{"staff-id":"09xxxxxxxxx"}`). Use canonical real numbers
+in the protected environment only. The Worker validates the map and refuses
+invalid or duplicate destinations within a role; unmapped staff use their
+contact phone. This may match a separate customer account's phone: do not
+alter either account, verifiedPhone, login, or database uniqueness. The setting
+has no effect on customer/artist SMS. Use only destinations verified and
+authorized by the operator.
+
 Choose the activation timestamp only after the release and retain it across
 restarts. Rows and commissions created before activation are suppressed in live
 mode, explicitly excluding historical QA orders. V1 outbox rows are never
@@ -96,6 +107,7 @@ test phone; mock tests do not establish compatibility.
 - `RAD_COMMISSION_SMS_MODE`: off (default), test, or live
 - `RAD_COMMISSION_SMS_TEMPLATES`, `RAD_COMMISSION_SMS_LIVE_FROM`, explicit staff IDs: required in live
 - `RAD_COMMISSION_SMS_API_KEY`: optional commission-only provider API key
+- `RAD_COMMISSION_SMS_STAFF_DESTINATIONS`: optional staff-only destination map, restricted to configured staff IDs
 - `RAD_COMMISSION_SMS_AGGREGATION_MS`: default 15 minutes
 - `RAD_COMMISSION_SLA_RESPONSE_HOURS`: default 24
 - `RAD_COMMISSION_SLA_REMINDER_COOLDOWN_HOURS`: default 24

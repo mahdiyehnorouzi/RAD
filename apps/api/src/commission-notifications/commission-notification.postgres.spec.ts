@@ -768,3 +768,136 @@ test("live mode refuses incomplete configuration and excludes pre-activation ord
       delete env[key];
   }
 });
+
+test("staff-only destination allows a phone-less owner to receive management and finance SMS without changing customer identity", async (t) => {
+  const requests: Array<{ to: string; bodyId: number; text: string }> = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)));
+      return new Response(
+        JSON.stringify({
+          RetStatus: 1,
+          Value: String(987654321012345678n + BigInt(requests.length)),
+        }),
+      );
+    },
+  );
+  const ownerId = "owner-no-phone";
+  await source.getRepository(User).save(
+    source.getRepository(User).create({
+      id: ownerId,
+      name: "Owner",
+      email: "owner@example.test",
+      role: "admin",
+      adminRole: "owner",
+      status: "active",
+      phone: null,
+      verifiedPhone: null,
+    }),
+  );
+  const patternIds = Object.fromEntries(
+    SMS_PATTERN_KEYS.map((key, index) => [key, String(10000 + index)]),
+  );
+  const inherited = { ...env };
+  Object.assign(env, {
+    RAD_COMMISSION_SMS_MODE: "live",
+    RAD_COMMISSION_SMS_TEMPLATES: JSON.stringify(patternIds),
+    RAD_COMMISSION_SMS_LIVE_FROM: new Date(Date.now() - 10).toISOString(),
+    MELIPAYAMAK_USERNAME: "fake",
+    MELIPAYAMAK_PASSWORD: "fake",
+    RAD_COMMISSION_SMS_MANAGER_USER_IDS: ownerId,
+    RAD_COMMISSION_SMS_FINANCE_USER_IDS: ownerId,
+  });
+  try {
+    assert.equal(await notifications.checkLiveStaff(), false);
+    env.RAD_COMMISSION_SMS_STAFF_DESTINATIONS = "{wrong";
+    assert.equal(await notifications.checkLiveStaff(), false);
+    env.RAD_COMMISSION_SMS_STAFF_DESTINATIONS = JSON.stringify({
+      "customer-1": "09120000001",
+    });
+    assert.equal(await notifications.checkLiveStaff(), false);
+    env.RAD_COMMISSION_SMS_STAFF_DESTINATIONS = JSON.stringify({
+      [ownerId]: "invalid",
+    });
+    assert.equal(await notifications.checkLiveStaff(), false);
+
+    // Explicit, server-managed destination can match an existing customer's
+    // contact number without violating the account-level phone unique index.
+    env.RAD_COMMISSION_SMS_STAFF_DESTINATIONS = JSON.stringify({
+      [ownerId]: "09120000001",
+    });
+    assert.equal(await notifications.checkLiveStaff(), true);
+    await source
+      .getRepository(User)
+      .update({ id: ownerId }, { status: "invited" });
+    assert.equal(await notifications.checkLiveStaff(), false);
+    await source
+      .getRepository(User)
+      .update({ id: ownerId }, { status: "active" });
+
+    const commissionId = "RAD-M-STAFF-QA";
+    await source.getRepository(Commission).save(
+      source.getRepository(Commission).create({
+        id: commissionId,
+        ownerKey: "user:customer-1",
+        payload: { id: commissionId, messages: [], quotes: [] },
+      }),
+    );
+    await source.transaction((manager) =>
+      notifications.persist(manager, {
+        commissionId,
+        eventType: "staff-destination-test",
+        operationId: "staff-destination-1",
+        recipients: [
+          {
+            userId: ownerId,
+            role: "manager",
+            templateKey: "commission.registered.manager",
+          },
+          {
+            userId: ownerId,
+            role: "finance",
+            templateKey: "commission.receipt.submitted",
+          },
+          {
+            userId: "customer-1",
+            role: "customer",
+            templateKey: "commission.registered.customer",
+          },
+        ],
+      }),
+    );
+    await notifications.processBatch();
+    assert.equal(requests.length, 3);
+    assert.deepEqual(
+      requests.map((request) => request.bodyId).sort((a, b) => a - b),
+      [
+        Number(patternIds["registered.manager"]),
+        Number(patternIds["receipt.review"]),
+        Number(patternIds["registered.customer"]),
+      ].sort((a, b) => a - b),
+    );
+    assert.ok(
+      requests.every(
+        (request) =>
+          request.to === "09120000001" && request.text === commissionId,
+      ),
+    );
+    const owner = await source
+      .getRepository(User)
+      .findOneByOrFail({ id: ownerId });
+    const buyer = await source
+      .getRepository(User)
+      .findOneByOrFail({ id: "customer-1" });
+    assert.equal(owner.phone, null);
+    assert.equal(owner.verifiedPhone, null);
+    assert.equal(buyer.phone, "09120000001");
+    const rows = await notifications.list(manager, { commissionId });
+    assert.ok(rows.items.every((row) => row.maskedPhone === "0912•••01"));
+  } finally {
+    for (const key of Object.keys(env)) delete env[key];
+    Object.assign(env, inherited);
+  }
+});

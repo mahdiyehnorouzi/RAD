@@ -132,8 +132,52 @@ export class CommissionNotificationsService {
     );
   }
 
+  /** Server-managed staff-only notification destination; never changes the
+   * user's contact phone, OTP identity, profile, or role. */
+  private staffDestinations() {
+    const raw = this.config.get<string>(
+      "RAD_COMMISSION_SMS_STAFF_DESTINATIONS",
+    );
+    const result = new Map<string, string>();
+    if (!raw?.trim()) return result;
+    const allowed = new Set(
+      [
+        "RAD_COMMISSION_SMS_MANAGER_USER_IDS",
+        "RAD_COMMISSION_SMS_FINANCE_USER_IDS",
+      ]
+        .flatMap((key) => (this.config.get<string>(key) ?? "").split(","))
+        .map((id) => id.trim())
+        .filter(Boolean),
+    );
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+        return null;
+      for (const [id, value] of Object.entries(parsed)) {
+        if (!allowed.has(id) || typeof value !== "string") return null;
+        const phone = normalizeIranianMobile(value);
+        if (!phone) return null;
+        result.set(id, phone);
+      }
+      return result;
+    } catch {
+      return null;
+    }
+  }
+
+  private notificationPhone(user: User | null | undefined, role: string) {
+    if (!user) return null;
+    if (role === "manager" || role === "finance") {
+      const destinations = this.staffDestinations();
+      if (!destinations) return null;
+      const override = destinations.get(user.id);
+      if (override) return override;
+    }
+    return normalizeIranianMobile(user.phone ?? undefined);
+  }
+
   async checkLiveStaff() {
-    if (!this.liveReady()) return false;
+    if (!this.liveReady() || !this.staffDestinations()) return false;
     for (const role of ["manager", "finance"] as const) {
       const key =
         role === "manager"
@@ -147,10 +191,12 @@ export class CommissionNotificationsService {
           .filter(Boolean),
       );
       const staff = await this.staffRecipients(role);
+      const phones = staff.map((user) => this.notificationPhone(user, role));
       if (
         staff.length !== configured.size ||
         !staff.length ||
-        staff.some((user) => !normalizeIranianMobile(user.phone ?? undefined))
+        phones.some((phone) => !phone) ||
+        new Set(phones).size !== staff.length
       )
         return false;
     }
@@ -366,7 +412,7 @@ export class CommissionNotificationsService {
           where: { id: row.recipientUserId },
         })
       : null;
-    const phone = normalizeIranianMobile(user?.phone ?? undefined);
+    const phone = this.notificationPhone(user, row.recipientRole);
     if (!phone) {
       await this.finish(row.id, "suppressed", "invalid_phone");
       return;
@@ -542,7 +588,7 @@ export class CommissionNotificationsService {
       .take(100)
       .getMany();
     const users = await this.dataSource.getRepository(User).find();
-    const phones = new Map(users.map((user) => [user.id, user.phone]));
+    const recipients = new Map(users.map((user) => [user.id, user]));
     return {
       items: rows.map((row) => ({
         id: row.id,
@@ -558,7 +604,12 @@ export class CommissionNotificationsService {
         deliveredAt: row.deliveredAt,
         providerReference: row.providerReference,
         errorCategory: row.errorCategory,
-        maskedPhone: maskPhone(phones.get(row.recipientUserId ?? "") ?? null),
+        maskedPhone: maskPhone(
+          this.notificationPhone(
+            recipients.get(row.recipientUserId ?? ""),
+            row.recipientRole,
+          ) ?? null,
+        ),
       })),
       templatesConfigured:
         configuredPatterns(
