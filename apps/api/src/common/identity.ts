@@ -1,3 +1,5 @@
+import type { AdminRole } from "@rad/types";
+
 export type AuthUser = {
   id: string;
   name: string;
@@ -10,7 +12,7 @@ export type AuthUser = {
    */
   phone: string | null;
   role: "customer" | "artist" | "admin";
-  adminRole?: "owner" | "manager" | "editor" | "viewer" | null;
+  adminRole?: AdminRole | null;
 };
 
 export type Actor = {

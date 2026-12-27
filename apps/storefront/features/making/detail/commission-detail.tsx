@@ -1,0 +1,740 @@
+"use client";
+
+import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
+import {
+  CUSTOMER_MILESTONES,
+  presentCustomerCommission,
+  type CustomerAction,
+  type CommissionProductionView,
+} from "@rad/types";
+import { copy, formatWhen, isDemoCommission } from "@/lib/making";
+import { useMaking } from "@/hooks/use-making-workspace";
+import { useCommerce } from "@/components/commerce";
+import { useLocale } from "@/components/i18n";
+import { ButtonLink } from "@/components/ui/button-link";
+import { ApiError, fetchCommission, isNetworkError } from "@/lib/api";
+import {
+  fetchCommissionPaymentSummary,
+  type CommissionPaymentSummary,
+} from "@/lib/api/commissions";
+import { api } from "@/lib/api/client";
+import { AccountShell } from "@/components/account/account-shell";
+import { CardListSkeleton } from "@/components/ui/skeleton";
+import type { MakingCommission } from "@/components/making/type";
+import { safeAttachmentSrc } from "@/components/making/brief-display";
+import { CustomerBrief } from "@/components/making/customer-detail/customer-brief";
+import { CommissionNegotiationPanel } from "@/components/making/negotiation-panel";
+import { CustomerMakingSidebar } from "@/components/making/customer-detail/customer-sidebar";
+import { CommissionPaymentPanel } from "@/components/making/customer-detail/commission-payment-panel";
+import { CommissionProductionPanel } from "@/components/making/customer-detail/commission-production-panel";
+import { selectCommissionDetail } from "@/components/making/customer-detail/select-commission-detail";
+import "@/components/making/customer-detail/customer-detail.css";
+import {
+  commissionDetailFetchKey,
+  readCommissionTab,
+  writeCommissionTabHash,
+  type CustomerDetailTab,
+} from "./commission-tabs";
+import styles from "./commission-detail.module.css";
+
+const TAB_LABEL: Record<CustomerDetailTab, { fa: string; en: string }> = {
+  summary: { fa: "خلاصه", en: "Summary" },
+  journey: { fa: "مسیر اثر", en: "Journey" },
+  conversation: { fa: "گفتگو", en: "Conversation" },
+  agreement: { fa: "توافق و پرداخت", en: "Agreement and payment" },
+};
+
+const ACTION_LABEL: Record<CustomerAction, { fa: string; en: string }> = {
+  conversation: { fa: "گفتگو با هنرمند", en: "Talk with the artist" },
+  review_specification: { fa: "بررسی مشخصات", en: "Review the specification" },
+  review_quote: { fa: "بررسی پیشنهاد", en: "Review the proposal" },
+  pay_deposit: { fa: "پرداخت پیش‌پرداخت", en: "Pay the deposit" },
+  pay_balance: { fa: "تسویه نهایی", en: "Settle the balance" },
+  confirm_address: { fa: "تأیید آدرس", en: "Confirm the address" },
+  confirm_delivery: { fa: "تأیید دریافت اثر", en: "Confirm receipt" },
+  view_artwork: { fa: "مشاهده اثر نهایی", en: "View the finished work" },
+};
+
+const ACTION_TAB: Record<CustomerAction, CustomerDetailTab> = {
+  conversation: "conversation",
+  review_specification: "agreement",
+  review_quote: "agreement",
+  pay_deposit: "agreement",
+  pay_balance: "agreement",
+  confirm_address: "journey",
+  confirm_delivery: "journey",
+  view_artwork: "journey",
+};
+
+function actionTab(action: CustomerAction): CustomerDetailTab {
+  return ACTION_TAB[action];
+}
+
+export function CustomerMakingDetail({ id }: { id: string }) {
+  const { get, ready, refreshCommission } = useMaking();
+  const { user } = useCommerce();
+  const { locale, href, t } = useLocale();
+  const demo = isDemoCommission(id);
+  const [remote, setRemote] = useState<MakingCommission | undefined>();
+  const [detailError, setDetailError] = useState<
+    "missing" | "denied" | "failed" | null
+  >(null);
+  const [paymentSummary, setPaymentSummary] = useState<{
+    key: string;
+    data: CommissionPaymentSummary;
+  } | null>(null);
+  const [productionSnapshot, setProductionSnapshot] = useState<{
+    key: string;
+    data: CommissionProductionView;
+  } | null>(null);
+  const [tab, setTab] = useState<CustomerDetailTab>("summary");
+  const [seen, setSeen] = useState<Record<CustomerDetailTab, boolean>>({
+    summary: true,
+    journey: false,
+    conversation: false,
+    agreement: false,
+  });
+  const commission = selectCommissionDetail(get(id), remote);
+  const fa = locale === "fa";
+  const productionKey =
+    commission?.lifecycle &&
+    ["making", "balance", "fulfillment", "delivered"].includes(
+      commission.lifecycle.phase,
+    )
+      ? `${user?.id ?? ""}:${id}:${commission.lifecycle.revision}`
+      : null;
+  const production =
+    productionSnapshot?.key === productionKey
+      ? productionSnapshot?.data
+      : undefined;
+  useEffect(() => {
+    if (demo || !user?.id || !productionKey) return;
+    let cancelled = false;
+    void api<CommissionProductionView>(`/commissions/${id}/production`, {
+      cache: "no-store",
+    })
+      .then((data) => {
+        if (!cancelled) setProductionSnapshot({ key: productionKey, data });
+      })
+      .catch(() => {
+        if (!cancelled) setProductionSnapshot(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, id, user?.id, productionKey]);
+  const paymentKey =
+    commission?.lifecycle && commission.approvedSnapshot?.quote
+      ? `${user?.id ?? ""}:${id}:${commission.lifecycle.revision}`
+      : null;
+  const paymentData =
+    paymentSummary?.key === paymentKey ? paymentSummary?.data : undefined;
+
+  useEffect(() => {
+    if (demo || !user?.id || !paymentKey) return;
+    let cancelled = false;
+    void fetchCommissionPaymentSummary(id)
+      .then((data) => {
+        if (!cancelled) setPaymentSummary({ key: paymentKey, data });
+      })
+      .catch(() => {
+        if (!cancelled) setPaymentSummary(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, id, user?.id, paymentKey]);
+
+  useEffect(() => {
+    const apply = () => {
+      const next = readCommissionTab(
+        window.location.search,
+        window.location.hash,
+      );
+      setTab(next);
+      setSeen((current) =>
+        current[next] ? current : { ...current, [next]: true },
+      );
+    };
+    apply();
+    window.addEventListener("hashchange", apply);
+    return () => window.removeEventListener("hashchange", apply);
+  }, []);
+
+  /* commission-fetch */
+  useEffect(() => {
+    const requestKey = commissionDetailFetchKey(id, user?.id ?? "");
+    if (demo || !user || !requestKey) return;
+    let cancelled = false;
+    setDetailError(null);
+    fetchCommission(id)
+      .then((item) => {
+        if (!cancelled) setRemote(item);
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        if (error instanceof ApiError && error.status === 404) {
+          setDetailError("missing");
+        } else if (
+          error instanceof ApiError &&
+          (error.status === 401 || error.status === 403)
+        ) {
+          setDetailError("denied");
+        } else {
+          setDetailError(isNetworkError(error) ? "failed" : "failed");
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [demo, id, user]);
+  /* commission-fetch-end */
+
+  function selectTab(next: CustomerDetailTab) {
+    writeCommissionTabHash(next);
+    setSeen((current) =>
+      current[next] ? current : { ...current, [next]: true },
+    );
+    setTab(next);
+  }
+
+  function onTabKey(event: KeyboardEvent<HTMLDivElement>) {
+    const order: CustomerDetailTab[] = [
+      "summary",
+      "journey",
+      "conversation",
+      "agreement",
+    ];
+    const index = order.indexOf(tab);
+    const step =
+      event.key === "ArrowLeft"
+        ? fa
+          ? 1
+          : -1
+        : event.key === "ArrowRight"
+          ? fa
+            ? -1
+            : 1
+          : event.key === "Home"
+            ? -index
+            : event.key === "End"
+              ? order.length - 1 - index
+              : 0;
+    if (!step && event.key !== "Home" && event.key !== "End") return;
+    event.preventDefault();
+    const next = order[(index + step + order.length) % order.length]!;
+    selectTab(next);
+    event.currentTarget
+      .querySelector<HTMLButtonElement>(`#commission-tab-${next}`)
+      ?.focus();
+  }
+
+  const wrap = (children: ReactNode) =>
+    demo ? (
+      children
+    ) : (
+      <AccountShell requireAuth commissionDetail>
+        {children}
+      </AccountShell>
+    );
+
+  if (!ready || (!demo && user && !commission && !detailError)) {
+    return wrap(
+      <section className="making-page section">
+        <CardListSkeleton count={2} />
+      </section>,
+    );
+  }
+  if (!commission || detailError === "denied" || detailError === "missing") {
+    const denied = detailError === "denied";
+    const failed = detailError === "failed";
+    return wrap(
+      <section className="making-page section">
+        <div className={styles.alert} role="alert">
+          <h1>
+            {denied
+              ? fa
+                ? "به این سفارش دسترسی نداری"
+                : "You cannot open this order"
+              : failed
+                ? fa
+                  ? "سفارش بارگذاری نشد"
+                  : "The order could not be loaded"
+                : t("makingMissing")}
+          </h1>
+          {failed ? (
+            <button
+              type="button"
+              className="button"
+              onClick={() => {
+                setDetailError(null);
+                void fetchCommission(id)
+                  .then(setRemote)
+                  .catch(() => setDetailError("failed"));
+              }}
+            >
+              {fa ? "تلاش دوباره" : "Try again"}
+            </button>
+          ) : (
+            <ButtonLink href="/account/making" outline>
+              {t("makingBack")}
+            </ButtonLink>
+          )}
+        </div>
+      </section>,
+    );
+  }
+
+  const view = presentCustomerCommission({
+    lifecycle: commission.lifecycle,
+    legacyStage: commission.lifecycle ? null : commission.stage,
+    pendingSpecification: commission.specifications?.some(
+      (item) => item.status === "submitted",
+    ),
+    pendingQuote: commission.quotes?.some(
+      (item) => item.status === "pending" && item.validUntil > Date.now(),
+    ),
+    production:
+      production?.queueBucket === "delayed"
+        ? "delayed"
+        : production?.queueBucket === "paused"
+          ? "paused"
+          : production?.queueBucket === "in_production"
+            ? "active"
+            : null,
+    dispute: production?.cases.some(
+      (item) => item.blocking && item.status !== "resolved",
+    ),
+    refund: paymentData?.refunds.some((item) => item.status === "pending")
+      ? "pending"
+      : paymentData?.refunds.some((item) => item.status === "completed")
+        ? "completed"
+        : null,
+  });
+  const thumb = safeAttachmentSrc(
+    commission.brief.image ?? commission.brief.images?.[0],
+  );
+  const artist =
+    commission.lifecycle?.assignedArtistId && commission.artistName
+      ? commission.artistName
+      : !commission.lifecycle && commission.artistName
+        ? commission.artistName
+        : "";
+  const latest = [...commission.messages]
+    .reverse()
+    .find((item) => !item.internal);
+  const quote = commission.approvedSnapshot?.quote;
+  const money = paymentData?.financial;
+  const windowLabel = production?.estimatedCompletionAt
+    ? formatWhen(production.estimatedCompletionAt, locale)
+    : completionLabel(quote?.completionWindow, locale);
+  const latestProgress = production?.updates
+    .filter((item) => item.visibility === "customer")
+    .slice()
+    .sort((a, b) => b.createdAt - a.createdAt)[0];
+  const showEstimate = Boolean(windowLabel) || view.index >= 5;
+  const action =
+    production &&
+    view.primaryAction === "confirm_address" &&
+    !production.actions.includes("confirm_address")
+      ? null
+      : production &&
+          view.primaryAction === "confirm_delivery" &&
+          !production.actions.includes("confirm_delivery")
+        ? null
+        : money?.requiresReconciliation &&
+            (view.primaryAction === "pay_deposit" ||
+              view.primaryAction === "pay_balance")
+          ? null
+          : view.primaryAction;
+
+  return wrap(
+    <section className="making-page making-detail section">
+      {detailError === "failed" ? (
+        <p className={styles.quiet} role="status">
+          {fa
+            ? "تازه‌سازی ناموفق بود. همین نسخهٔ ذخیره‌شده را می‌بینی."
+            : "Refresh failed. The saved version stays on screen."}
+        </p>
+      ) : null}
+      <div className={styles.layout}>
+        <header className={styles.header}>
+          <a className={styles.back} href={href("/account/making")}>
+            {fa ? "سفارش‌ها" : "Orders"}
+          </a>
+          {thumb ? <img className={styles.thumb} src={thumb} alt="" /> : null}
+          <div className={styles.heading}>
+            <h1>{copy(commission.title, locale)}</h1>
+            <p className={styles.meta}>
+              <span>{commission.id}</span>
+              {commission.brief.category ? (
+                <span>{commission.brief.category}</span>
+              ) : null}
+              {commission.createdAt ? (
+                <span>{formatWhen(commission.createdAt, locale)}</span>
+              ) : null}
+            </p>
+          </div>
+        </header>
+
+        <StatusCard
+          locale={locale}
+          index={view.index}
+          label={view.label[locale]}
+          heading={view.heading[locale]}
+          description={view.description[locale]}
+          action={action ? ACTION_LABEL[action][locale] : null}
+          waiting={!action && view.responsible !== "none"}
+          onAction={action ? () => selectTab(actionTab(action)) : undefined}
+          notices={noticeCopy(view.notices, locale)}
+        />
+
+        <div
+          className={styles.tabs}
+          role="tablist"
+          aria-label={fa ? "بخش‌های سفارش" : "Order sections"}
+          onKeyDown={onTabKey}
+        >
+          {(["summary", "journey", "conversation", "agreement"] as const).map(
+            (item) => (
+              <button
+                key={item}
+                id={`commission-tab-${item}`}
+                className={styles.tab}
+                type="button"
+                role="tab"
+                aria-selected={tab === item}
+                aria-controls={`commission-panel-${item}`}
+                tabIndex={tab === item ? 0 : -1}
+                onClick={() => selectTab(item)}
+              >
+                {TAB_LABEL[item][locale]}
+              </button>
+            ),
+          )}
+        </div>
+
+        <div className={styles.panels}>
+          <div
+            id="commission-panel-summary"
+            className={styles.panel}
+            role="tabpanel"
+            aria-labelledby="commission-tab-summary"
+            hidden={tab !== "summary"}
+          >
+            {view.index <= 2 ? <CustomerBrief commission={commission} /> : null}
+            <section className={styles.block}>
+              <h3>{fa ? "هنرمند" : "Artist"}</h3>
+              {artist ? (
+                <p>{artist}</p>
+              ) : (
+                <p>{fa ? "هنوز هنرمندی انتخاب نشده." : "No artist yet."}</p>
+              )}
+              {artist ? (
+                <button
+                  type="button"
+                  className="button outline"
+                  onClick={() => selectTab("conversation")}
+                >
+                  {fa ? "گفتگو" : "Conversation"}
+                </button>
+              ) : null}
+            </section>
+            <section className={styles.block}>
+              <h3>{fa ? "آخرین خبر" : "Latest update"}</h3>
+              <p>
+                {latestProgress &&
+                (!latest || latestProgress.createdAt >= latest.createdAt)
+                  ? latestProgress.description
+                  : latest
+                    ? copy(latest.body, locale)
+                    : fa
+                      ? "هنوز خبر تازه‌ای ثبت نشده."
+                      : "No update yet."}
+              </p>
+            </section>
+            {showEstimate ? (
+              <section className={styles.block}>
+                <h3>{fa ? "زمان آماده شدن" : "Estimated completion"}</h3>
+                <p>
+                  {windowLabel ??
+                    (view.index >= 5
+                      ? formatWhen(commission.estimatedCompletion, locale)
+                      : fa
+                        ? "هنوز زمانی توافق نشده."
+                        : "No agreed date yet.")}
+                </p>
+              </section>
+            ) : null}
+            {money ? (
+              <section className={styles.block}>
+                <h3>{fa ? "حساب" : "Account"}</h3>
+                <dl className={styles.money}>
+                  <div>
+                    <dt>{fa ? "مبلغ توافق‌شده" : "Accepted total"}</dt>
+                    <dd>{formatToman(money.totalToman, locale)}</dd>
+                  </div>
+                  <div>
+                    <dt>{fa ? "پرداخت تأییدشده" : "Verified"}</dt>
+                    <dd>
+                      {formatToman(
+                        money.verifiedDepositToman + money.verifiedBalanceToman,
+                        locale,
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>{fa ? "مانده" : "Outstanding"}</dt>
+                    <dd>{formatToman(money.outstandingToman, locale)}</dd>
+                  </div>
+                </dl>
+                {money.refundedToman > 0 ? (
+                  <p>
+                    {fa ? "بازپرداخت" : "Refunds"}:{" "}
+                    {formatToman(money.refundedToman, locale)}
+                  </p>
+                ) : null}
+                {paymentData?.receipts.some(
+                  (item) => item.status === "pending_review",
+                ) ? (
+                  <p>
+                    {fa
+                      ? "رسید در حال بررسی است و هنوز پرداخت تأییدشده حساب نمی‌شود."
+                      : "A receipt is in review and is not counted as verified."}
+                  </p>
+                ) : null}
+              </section>
+            ) : null}
+          </div>
+
+          <div
+            id="commission-panel-journey"
+            className={styles.panel}
+            role="tabpanel"
+            aria-labelledby="commission-tab-journey"
+            hidden={tab !== "journey"}
+          >
+            <ol className={styles.steps}>
+              {CUSTOMER_MILESTONES.map((item, index) => {
+                const label = item[locale];
+                const position = index + 1;
+                return (
+                  <li
+                    key={item.id}
+                    data-state={
+                      position < view.index
+                        ? "done"
+                        : position === view.index
+                          ? "current"
+                          : "upcoming"
+                    }
+                  >
+                    {position < view.index
+                      ? fa
+                        ? `${label} — انجام شد`
+                        : `${label} — done`
+                      : position === view.index
+                        ? fa
+                          ? `${label} — اکنون`
+                          : `${label} — now`
+                        : label}
+                  </li>
+                );
+              })}
+            </ol>
+            {demo || !seen.journey ? null : (
+              <CommissionProductionPanel
+                commissionId={commission.id}
+                role="customer"
+              />
+            )}
+          </div>
+
+          <div
+            id="commission-panel-conversation"
+            className={styles.panel}
+            role="tabpanel"
+            aria-labelledby="commission-tab-conversation"
+            hidden={tab !== "conversation"}
+          >
+            {artist ? <p className={styles.quiet}>{artist}</p> : null}
+            {seen.conversation ? (
+              <CustomerMakingSidebar
+                commission={commission}
+                readOnly={demo}
+                messagesOnly
+              />
+            ) : null}
+          </div>
+
+          <div
+            id="commission-panel-agreement"
+            className={styles.panel}
+            role="tabpanel"
+            aria-labelledby="commission-tab-agreement"
+            hidden={tab !== "agreement"}
+          >
+            {demo || !seen.agreement ? null : (
+              <CommissionNegotiationPanel commission={commission} />
+            )}
+            {demo || !commission.lifecycle || !seen.agreement ? null : (
+              <CommissionPaymentPanel
+                commission={commission}
+                onRefresh={async () => {
+                  await refreshCommission(id);
+                  setRemote(await fetchCommission(id));
+                }}
+              />
+            )}
+            {view.index < 4 ? (
+              <p className={styles.quiet}>
+                {fa
+                  ? "پرداخت بعد از توافق نهایی باز می‌شود."
+                  : "Payment opens after the agreement."}
+              </p>
+            ) : null}
+          </div>
+        </div>
+
+        <aside className={styles.rail}>
+          <p className={styles.quiet}>
+            {artist
+              ? artist
+              : fa
+                ? "هنوز هنرمندی انتخاب نشده."
+                : "No artist yet."}
+          </p>
+          {showEstimate ? (
+            <p className={styles.quiet}>
+              {windowLabel ??
+                formatWhen(commission.estimatedCompletion, locale)}
+            </p>
+          ) : null}
+        </aside>
+      </div>
+    </section>,
+  );
+}
+
+function StatusCard({
+  locale,
+  index,
+  label,
+  heading,
+  description,
+  action,
+  waiting,
+  onAction,
+  notices,
+}: {
+  locale: "fa" | "en";
+  index: number;
+  label: string;
+  heading: string;
+  description: string;
+  action: string | null;
+  waiting: boolean;
+  onAction?: () => void;
+  notices: string[];
+}) {
+  return (
+    <section
+      className={styles.status}
+      data-testid="commission-status"
+      data-milestone={index}
+    >
+      <p className={styles.kicker}>
+        {locale === "fa" ? `مرحله ${index} از ۸` : `Stage ${index} of 8`}
+        {" · "}
+        {label}
+      </p>
+      <ol className={styles.meter} aria-hidden="true">
+        {Array.from({ length: 8 }, (_, item) => (
+          <li
+            key={item}
+            data-state={
+              item + 1 < index
+                ? "done"
+                : item + 1 === index
+                  ? "current"
+                  : "upcoming"
+            }
+          />
+        ))}
+      </ol>
+      <h2>{heading}</h2>
+      <p>{description}</p>
+      {notices.map((item) => (
+        <p key={item} className={styles.notice} role="status">
+          {item}
+        </p>
+      ))}
+      {action && onAction ? (
+        <button type="button" className={styles.action} onClick={onAction}>
+          {action}
+        </button>
+      ) : waiting ? (
+        <p className={styles.notice}>
+          {locale === "fa"
+            ? "کاری از طرف تو لازم نیست."
+            : "Nothing is needed from you."}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function noticeCopy(
+  notices: ReturnType<typeof presentCustomerCommission>["notices"],
+  locale: "fa" | "en",
+) {
+  const labels: Partial<
+    Record<(typeof notices)[number], { fa: string; en: string }>
+  > = {
+    production_paused: {
+      fa: "ساخت موقتاً متوقف شده است.",
+      en: "Making is paused.",
+    },
+    production_delayed: {
+      fa: "زمان‌بندی ساخت تغییر کرده است.",
+      en: "The making schedule has changed.",
+    },
+    dispute: {
+      fa: "یک مورد باز روی همین مرحله ثبت شده است.",
+      en: "An open case is attached to this stage.",
+    },
+    reconciliation: {
+      fa: "وضعیت بانک و سامانه در حال تطبیق است. دوباره پرداخت نکنید.",
+      en: "The bank and the ledger are being matched. Do not pay again.",
+    },
+    refund_pending: {
+      fa: "بازپرداخت در حال بررسی است.",
+      en: "A refund is pending.",
+    },
+    refund_completed: {
+      fa: "بازپرداخت ثبت شده است.",
+      en: "The refund is recorded.",
+    },
+    declined: {
+      fa: "این درخواست ادامه پیدا نکرد.",
+      en: "This request did not continue.",
+    },
+  };
+  return notices.flatMap((item) => {
+    const label = labels[item];
+    return label ? [label[locale]] : [];
+  });
+}
+
+function completionLabel(
+  value: { fa: string; en: string } | undefined,
+  locale: "fa" | "en",
+) {
+  if (!value) return null;
+  const text = value[locale]?.trim();
+  return text || null;
+}
+
+function formatToman(amount: number, locale: "fa" | "en") {
+  return `${new Intl.NumberFormat(locale === "fa" ? "fa-IR" : "en-US").format(amount)} ${locale === "fa" ? "تومان" : "toman"}`;
+}

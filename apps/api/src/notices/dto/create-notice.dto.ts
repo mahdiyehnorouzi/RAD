@@ -16,6 +16,7 @@ const noticeKinds = [
   "commission_firing",
   "commission_balance",
   "commission_shipped",
+  "commission_assigned",
 ] as const satisfies readonly StoredNoticeKind[];
 
 export class CreateNoticeDto {

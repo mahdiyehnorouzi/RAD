@@ -184,3 +184,15 @@ html[dir="ltr"] .making-note img {
     grid-template-columns: 1fr !important;
   }
 }
+
+.making-card-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+
+.making-card header p {
+  overflow-wrap: anywhere;
+}

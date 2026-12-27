@@ -11,7 +11,8 @@ export function toCustomerDamageReport(
 ): CustomerDamageReport {
   return {
     id: report.id,
-    orderId: report.orderId,
+    orderId: report.orderId ?? "",
+    commissionId: report.commissionId ?? undefined,
     status: report.status as DamageReportStatus,
     resolution: (report.resolution as DamageResolution | null) ?? undefined,
     note: report.note ?? undefined,

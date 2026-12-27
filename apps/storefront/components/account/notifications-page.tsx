@@ -17,6 +17,8 @@ import "./notifications-page.css";
 
 function noticeHref(notice: Notice) {
   if (notice.kind.startsWith("commission") && notice.productSlug) {
+    if (notice.kind === "commission_assigned")
+      return `/workshop/${notice.productSlug}`;
     return `/making/${notice.productSlug}`;
   }
   if (notice.kind.startsWith("order")) return "/orders";
@@ -66,6 +68,56 @@ export function NotificationsPage({
       return t("noticeCommissionBalance");
     if (notice.kind === "commission_shipped")
       return t("noticeCommissionShipped");
+    if (notice.kind === "commission_assigned")
+      return "یک سفارش اختصاصی به شما واگذار شد.";
+    if (notice.kind === "commission_deposit_verified")
+      return t("noticeCommissionDepositVerified");
+    if (notice.kind === "commission_receipt_submitted")
+      return t("noticeCommissionReceiptSubmitted");
+    if (notice.kind === "commission_receipt_approved")
+      return t("noticeCommissionReceiptApproved");
+    if (notice.kind === "commission_receipt_rejected")
+      return t("noticeCommissionReceiptRejected");
+    if (notice.kind === "commission_payment_reconciliation")
+      return t("noticeCommissionPaymentReconciliation");
+    if (notice.kind === "commission_settlement_requested")
+      return t("noticeCommissionSettlementRequested");
+    if (notice.kind === "commission_settlement_verified")
+      return t("noticeCommissionSettlementVerified");
+    if (notice.kind === "commission_refund_updated")
+      return t("noticeCommissionRefundUpdated");
+    if (notice.kind === "commission_production_started")
+      return t("noticeCommissionProductionStarted");
+    if (notice.kind === "commission_production_progress")
+      return t("noticeCommissionProductionProgress");
+    if (notice.kind === "commission_feedback_requested")
+      return t("noticeCommissionFeedbackRequested");
+    if (notice.kind === "commission_delay_reported")
+      return t("noticeCommissionDelayReported");
+    if (notice.kind === "commission_change_proposed")
+      return t("noticeCommissionChangeProposed");
+    if (notice.kind === "commission_change_decided")
+      return t("noticeCommissionChangeDecided");
+    if (notice.kind === "commission_production_suspended")
+      return t("noticeCommissionProductionSuspended");
+    if (notice.kind === "commission_remake_requested")
+      return t("noticeCommissionRemakeRequested");
+    if (notice.kind === "commission_dispute_updated")
+      return t("noticeCommissionDisputeUpdated");
+    if (notice.kind === "commission_artwork_ready")
+      return t("noticeCommissionArtworkReady");
+    if (notice.kind === "commission_artwork_revealed")
+      return t("noticeCommissionArtworkRevealed");
+    if (notice.kind === "commission_packaging_completed")
+      return t("noticeCommissionPackagingCompleted");
+    if (notice.kind === "commission_dispatched")
+      return t("noticeCommissionDispatched");
+    if (notice.kind === "commission_delivery_confirmed")
+      return t("noticeCommissionDeliveryConfirmed");
+    if (notice.kind === "commission_damage_reported")
+      return t("noticeCommissionDamageReported");
+    if (notice.kind === "commission_completed")
+      return t("noticeCommissionCompleted");
     return t("noticeWelcome");
   };
 

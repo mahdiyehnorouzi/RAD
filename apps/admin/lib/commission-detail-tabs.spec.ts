@@ -17,11 +17,11 @@ test("permitted Custom Order tabs always include summary, files, messages, and h
   });
   assert.deepEqual(
     tabs.map((tab) => tab.id),
-    ["summary", "files", "messages", "history"],
+    ["summary", "files", "messages", "history", "production"],
   );
   assert.deepEqual(
     tabs.map((tab) => tab.label),
-    ["خلاصه", "فایل‌ها", "پیام‌ها", "تاریخچه مراحل"],
+    ["خلاصه", "فایل‌ها", "پیام‌ها", "تاریخچه مراحل", "تولید و ارسال"],
   );
 });
 
@@ -57,6 +57,54 @@ test("the decision tab is added only for the existing review gate, not every sta
       nextActor: "studio",
     }),
     "summary",
+  );
+});
+
+test("assignment and receipt-review tabs follow their independent permissions", () => {
+  const stage = { stage: "making", nextActor: "artist" };
+  assert.deepEqual(
+    commissionDetailTabs({ ...stage, canAssign: true }).map((tab) => tab.id),
+    ["summary", "files", "messages", "history", "production", "assignment"],
+  );
+  assert.deepEqual(
+    commissionDetailTabs({ ...stage, canReviewFinance: true }).map(
+      (tab) => tab.id,
+    ),
+    ["summary", "files", "messages", "history", "production", "payments"],
+  );
+  assert.deepEqual(
+    commissionDetailTabs({
+      ...stage,
+      canAssign: true,
+      canReviewFinance: true,
+    }).map((tab) => tab.id),
+    [
+      "summary",
+      "files",
+      "messages",
+      "history",
+      "production",
+      "assignment",
+      "payments",
+    ],
+  );
+  assert.ok(
+    commissionDetailTabs({ ...stage, canWrite: true }).some(
+      (tab) => tab.id === "agreement",
+    ),
+    "agreement authoring is gated independently by commission.write",
+  );
+  assert.ok(
+    !commissionDetailTabs({
+      ...stage,
+      canAssign: true,
+      canReviewFinance: true,
+    }).some((tab) => tab.id === "agreement"),
+    "assignment and finance permissions do not reveal agreement authoring",
+  );
+  assert.deepEqual(
+    commissionDetailTabs(stage).map((tab) => tab.id),
+    ["summary", "files", "messages", "history", "production"],
   );
 });
 
@@ -97,4 +145,27 @@ test("mobile CSS keeps the tab strip a real scrollport instead of clipping it on
     "Safari collapses overflow-x flex rows without an explicit min-height",
   );
   assert.match(css, /\.commission-tabs[\s\S]{0,400}overflow-x:\s*auto/);
+});
+
+test("notification monitoring is a separate tab and does not replace the base tabs", () => {
+  const without = commissionDetailTabs({
+    stage: "in_production",
+    nextActor: "studio",
+    canWrite: true,
+  }).map((tab) => tab.id);
+  assert.equal(without.includes("notifications"), false);
+  const withAccess = commissionDetailTabs({
+    stage: "in_production",
+    nextActor: "studio",
+    canWrite: true,
+    canReadNotifications: true,
+  }).map((tab) => tab.id);
+  assert.ok(withAccess.includes("notifications"));
+  assert.deepEqual(withAccess.slice(0, 5), [
+    "summary",
+    "files",
+    "messages",
+    "history",
+    "production",
+  ]);
 });

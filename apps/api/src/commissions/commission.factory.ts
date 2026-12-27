@@ -18,9 +18,11 @@ export function createSubmittedCommission(input: {
   const createdAt = Date.now();
   return {
     id: newCommissionId(),
-    title: input.title ?? loc(input.brief.concept.slice(0, 42), input.brief.concept.slice(0, 42)),
+    title:
+      input.title ??
+      loc(input.brief.concept.slice(0, 42), input.brief.concept.slice(0, 42)),
     customerName: input.customerName,
-    artistName: "سحر میرزایی",
+    artistName: "در انتظار تخصیص",
     brief: input.brief,
     stage: "design_submitted",
     nextActor: "artist",
@@ -38,7 +40,10 @@ export function createSubmittedCommission(input: {
             {
               id: newEntityId("u"),
               stageId: "design_submitted",
-              note: loc("تصویرهای مرجع همراه طرح ثبت شد.", "Reference images were filed with the design."),
+              note: loc(
+                "تصویرهای مرجع همراه طرح ثبت شد.",
+                "Reference images were filed with the design.",
+              ),
               photoKind: "concept",
               requiresApproval: false,
               createdAt,
