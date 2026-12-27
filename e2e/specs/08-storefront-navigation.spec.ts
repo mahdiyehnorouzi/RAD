@@ -78,7 +78,11 @@ for (const locale of ["fa", "en"] as const) {
     const search = nav.locator("input[name=q]");
     await search.fill("ceramic");
     await search.press("Enter");
-    await expect(page).toHaveURL(/\/products\?[^#]*q=ceramic/);
+    // A cold Next.js route compilation can exceed the default 5-second assertion.
+    // Still require actual client navigation and the same query; never retry the submit.
+    await expect(page).toHaveURL(/\/products\?[^#]*q=ceramic/, {
+      timeout: 30_000,
+    });
     if (locale === "en") await expect(page).toHaveURL(/lang=en/);
     // Browser location (rather than the internal Next locale route) owns active state.
     await expect(nav.locator(".header-ready")).toHaveAttribute(

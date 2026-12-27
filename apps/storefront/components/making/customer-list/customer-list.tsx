@@ -17,7 +17,7 @@ export function CustomerMakingList({
 }: {
   embedded?: boolean;
 }) {
-  const { commissions, ready } = useMaking();
+  const { commissions, ready, loadError, reload } = useMaking();
   const { t } = useLocale();
   const mine = commissions.filter((item) => !isDemoCommission(item.id));
   const loading = (
@@ -48,7 +48,19 @@ export function CustomerMakingList({
           height={116}
         />
       </aside>
-      {mine.length ? (
+      {loadError && !mine.length ? (
+        <div className="account-empty making-empty" role="alert">
+          <h2>{t("makingListError")}</h2>
+          <p>{t("makingListErrorBody")}</p>
+          <button
+            type="button"
+            className="button"
+            onClick={() => void reload()}
+          >
+            {t("makingRetry")}
+          </button>
+        </div>
+      ) : mine.length ? (
         <div className="making-grid">
           {mine.map((item) => (
             <CommissionCard

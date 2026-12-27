@@ -7,6 +7,7 @@ export type DamageResolution = (typeof DAMAGE_RESOLUTIONS)[number];
 export type CustomerDamageReport = {
   id: string;
   orderId: string;
+  commissionId?: string;
   status: DamageReportStatus;
   resolution?: DamageResolution;
   note?: string;

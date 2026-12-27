@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  commissionListStage,
   mergeFreshCommission,
   mergeFreshCommissions,
   resolveCommissionSelection,
@@ -99,4 +100,57 @@ test("a full-list poll response adds a commission that was not loaded locally ye
   ];
   const merged = mergeFreshCommissions(current, poll);
   assert.deepEqual(merged.map((item) => item.id).sort(), ["a", "b"]);
+});
+
+test("commission list stage uses persisted lifecycle, not stale deposit-stage payload", () => {
+  const lifecycle: NonNullable<AdminCommission["lifecycle"]> = {
+    version: 1,
+    phase: "balance",
+    assignedArtistId: "artist",
+    specificationRevision: 1,
+    acceptedSpecificationRevision: 1,
+    quoteRevision: 1,
+    acceptedQuoteRevision: 1,
+    depositStatus: "verified",
+    balanceStatus: "pending",
+    shipmentStatus: "not_ready",
+    blocked: false,
+    reconciliation: [],
+    revision: 12,
+  };
+  const row = commission({ stage: "approval_deposit", lifecycle });
+  assert.equal(commissionListStage(row).id, "reveal");
+  assert.equal(commissionListStage(row).label, "رونمایی و تسویه");
+  assert.equal(
+    commissionListStage({
+      ...row,
+      lifecycle: { ...lifecycle, phase: "fulfillment" },
+    }).id,
+    "shipment",
+  );
+  assert.equal(
+    commissionListStage({
+      ...row,
+      lifecycle: { ...lifecycle, phase: "delivered" },
+    }).id,
+    "delivery",
+  );
+  assert.equal(
+    commissionListStage({
+      ...row,
+      lifecycle: { ...lifecycle, phase: "cancelled" },
+    }).id,
+    "cancelled",
+  );
+  assert.equal(
+    commissionListStage({
+      ...row,
+      lifecycle: { ...lifecycle, phase: "declined" },
+    }).id,
+    "declined",
+  );
+  assert.equal(
+    commissionListStage(commission({ stage: "pre_kiln" })).id,
+    "production",
+  );
 });

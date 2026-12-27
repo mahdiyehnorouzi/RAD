@@ -18,9 +18,12 @@ import "./account-shell.css";
 export function AccountShell({
   children,
   requireAuth = false,
+  commissionDetail = false,
 }: {
   children: ReactNode;
   requireAuth?: boolean;
+  /** Commission detail keeps the desktop account rail and hides the phone strip. */
+  commissionDetail?: boolean;
 }) {
   const pathname = usePublicPathname();
   const tabs = useProfileTabs();
@@ -47,7 +50,11 @@ export function AccountShell({
     return children;
   }
   return (
-    <div className="account-shell" data-hub={hub ? "" : undefined}>
+    <div
+      className="account-shell"
+      data-hub={hub ? "" : undefined}
+      data-commission={commissionDetail ? "" : undefined}
+    >
       <AccountNav />
       <div className="account-shell-main">{children}</div>
     </div>

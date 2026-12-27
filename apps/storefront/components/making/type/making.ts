@@ -1,4 +1,9 @@
-import type { PolicyAcceptance } from "@rad/types";
+import type {
+  CommissionLifecycle,
+  CommissionQuoteVersion,
+  CommissionSpecificationVersion,
+  PolicyAcceptance,
+} from "@rad/types";
 import type { LocaleCopy } from "@/types/locale";
 
 export type { LocaleCopy };
@@ -60,6 +65,14 @@ export interface StageMessage {
   body: LocaleCopy;
   createdAt: number;
   internal?: boolean;
+  attachments?: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    mediaKind: "image" | "audio" | "document";
+    downloadPath: string;
+  }>;
 }
 
 export interface ChangeRequest {
@@ -75,14 +88,14 @@ export interface ChangeRequest {
 
 export interface QuoteProposal {
   specification: LocaleCopy;
-  artistName: string;
+  artistName?: string;
   priceToman: number;
   priceUsd: number;
   depositToman: number;
   depositUsd: number;
-  completionWindow: LocaleCopy;
-  includedRevisions: number;
-  cancellationRules: LocaleCopy;
+  completionWindow?: LocaleCopy;
+  includedRevisions?: number;
+  cancellationRules?: LocaleCopy;
   createdAt: number;
 }
 
@@ -164,4 +177,7 @@ export interface MakingCommission {
   internalNotes: StageMessage[];
   /** Custom-order rule versions accepted when the request was sent. */
   policyAcceptance?: PolicyAcceptance;
+  lifecycle?: CommissionLifecycle;
+  specifications?: CommissionSpecificationVersion[];
+  quotes?: CommissionQuoteVersion[];
 }

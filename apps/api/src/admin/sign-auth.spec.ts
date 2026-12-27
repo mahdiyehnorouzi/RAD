@@ -57,6 +57,33 @@ describe("admin sign-upload endpoint authorization", () => {
   test("undefined/unknown role is rejected (unauthenticated-shaped request)", () => {
     assert.equal(canAdmin(undefined, "product.write"), false);
     assert.equal(canAdmin("not-a-role", "product.write"), false);
+    assert.equal(canAdmin("toString", "product.write"), false);
+  });
+
+  test("commission access is separated from order writes and financial review", () => {
+    const permissions = [
+      "commission.read",
+      "commission.write",
+      "commission.assign",
+      "commission.artist.manage",
+      "commission.finance.review",
+    ] as const;
+    const expected: Record<string, readonly boolean[]> = {
+      owner: [true, true, true, true, true],
+      manager: [true, true, true, true, false],
+      editor: [false, false, false, false, false],
+      viewer: [false, false, false, false, false],
+      finance: [true, false, false, false, true],
+    };
+    for (const [role, matrix] of Object.entries(expected)) {
+      assert.deepEqual(
+        permissions.map((permission) => canAdmin(role, permission)),
+        matrix,
+        `${role} commission permission matrix`,
+      );
+    }
+    assert.equal(canAdmin("finance", "product.write"), false);
+    assert.equal(canAdmin("editor", "order.write"), true);
   });
 
   test("AdminService.assert throws ForbiddenException for a role without product.write", () => {

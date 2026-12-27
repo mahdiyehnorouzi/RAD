@@ -6,6 +6,7 @@ import {
   PrimaryColumn,
   UpdateDateColumn,
 } from "typeorm";
+import type { CommissionLifecycle } from "@rad/types";
 
 @Entity("Commission")
 export class Commission {
@@ -18,6 +19,14 @@ export class Commission {
 
   @Column("jsonb")
   payload!: unknown;
+
+  /** Additive, server-owned normalized lifecycle state; null only during rollout. */
+  @Column("jsonb", { nullable: true })
+  lifecycle!: CommissionLifecycle | null;
+
+  @Index()
+  @Column("text", { nullable: true })
+  categoryId!: string | null;
 
   @CreateDateColumn({ type: "timestamptz" })
   createdAt!: Date;

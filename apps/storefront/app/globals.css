@@ -19,6 +19,7 @@
   }
 
   html {
+    overflow-x: clip;
     scroll-behavior: smooth;
     scroll-padding-top: var(--header-height);
     scrollbar-color: var(--clay) var(--canvas);
@@ -30,6 +31,7 @@
   }
 
   body {
+    overflow-x: clip;
     margin: 0;
     background: var(--canvas);
     color: var(--ink);

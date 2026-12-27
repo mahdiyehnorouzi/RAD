@@ -37,6 +37,7 @@ function withMessage(
 
 export type MakingActions = {
   submitDesign: (input: {
+    operationId?: string;
     customerName: string;
     brief: MakingBrief;
     title?: LocaleCopy;
@@ -51,7 +52,7 @@ export type MakingActions = {
       internal?: boolean;
       operationId?: string;
     },
-  ) => Promise<void>;
+  ) => Promise<MakingCommission | void>;
   artistDecide: (
     id: string,
     decision: FeasibilityDecision,

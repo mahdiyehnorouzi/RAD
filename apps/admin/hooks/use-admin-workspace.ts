@@ -1,7 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { AdminCategory, AuthUser } from "@rad/types";
+import type {
+  AdminCategory,
+  AuthUser,
+  CommissionCommandResult,
+  CommissionNegotiationCommand,
+} from "@rad/types";
 import { api } from "../lib/api";
 import {
   isRemoteMediaStorage,
@@ -9,10 +14,14 @@ import {
   mergeFreshCommissions,
   permissions,
   type AdminCommission,
+  type AdminCommissionArtist,
   type AdminContactMessage,
   type AdminDamageReport,
   type AdminMember,
   type AdminOrder,
+  type AdminCommissionPaymentEvidence,
+  type AdminCommissionFinancialSummary,
+  type AdminCommissionReconciliation,
   type AdminPermission,
   type AdminProduct,
   type AdminRemoteMediaStorage,
@@ -882,14 +891,194 @@ export function useAdminWorkspace() {
         );
       },
       async beginCommissionReview(id: string) {
-        const saved = await api<AdminCommission>(
-          `/admin/commissions/${id}/review`,
+        const commission = commissions.find((item) => item.id === id);
+        if (!commission) throw new Error("سفارش برای بررسی در دسترس نیست.");
+        await api<CommissionCommandResult>(
+          `/admin/commissions/${id}/commands`,
           {
             method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              expectedRevision: commission.lifecycle?.revision ?? 0,
+              type: "start_review",
+            }),
           },
         );
+        const saved = await api<AdminCommission>(`/admin/commissions/${id}`);
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
+      },
+      async negotiateCommission(
+        id: string,
+        command: CommissionNegotiationCommand,
+        operationId = crypto.randomUUID(),
+      ) {
+        const commission = commissions.find((item) => item.id === id);
+        if (!commission) throw new Error("سفارش برای مذاکره در دسترس نیست.");
+        await api(`/admin/commissions/${id}/negotiation`, {
+          method: "POST",
+          body: JSON.stringify({
+            operationId,
+            expectedRevision: commission.lifecycle?.revision ?? 0,
+            command,
+          }),
+        });
+        const saved = await api<AdminCommission>(`/admin/commissions/${id}`);
+        bumpWrite("commissions");
+        setCommissions((items) => mergeFreshCommission(items, saved));
+        return saved;
+      },
+      async listCommissionArtists(commissionId?: string) {
+        return api<AdminCommissionArtist[]>(
+          `/admin/commission-artists${commissionId ? `?commissionId=${encodeURIComponent(commissionId)}` : ""}`,
+        );
+      },
+      async assignCommissionArtist(
+        id: string,
+        artistId: string | null,
+        reason: string,
+      ) {
+        const commission = commissions.find((item) => item.id === id);
+        if (!commission) throw new Error("سفارش برای تخصیص در دسترس نیست.");
+        await api<CommissionCommandResult>(
+          `/admin/commissions/${id}/commands`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              expectedRevision: commission.lifecycle?.revision ?? 0,
+              type: "assign",
+              data: {
+                artistId,
+                reason: { fa: reason.trim(), en: reason.trim() },
+              },
+            }),
+          },
+        );
+        const saved = await api<AdminCommission>(`/admin/commissions/${id}`);
+        bumpWrite("commissions");
+        setCommissions((items) => mergeFreshCommission(items, saved));
+        return saved;
+      },
+      async listCommissionPaymentEvidence(id: string) {
+        return api<AdminCommissionPaymentEvidence[]>(
+          `/admin/commissions/${id}/payment-evidence`,
+        );
+      },
+      async listCommissionPaymentReceipts(filters: {
+        status?: "pending_review" | "verified" | "rejected";
+        kind?: "deposit" | "balance";
+        commissionId?: string;
+      }) {
+        const query = new URLSearchParams();
+        if (filters.status) query.set("status", filters.status);
+        if (filters.kind) query.set("kind", filters.kind);
+        if (filters.commissionId)
+          query.set("commissionId", filters.commissionId);
+        return api<AdminCommissionPaymentEvidence[]>(
+          `/commissions/finance/receipts${query.size ? `?${query}` : ""}`,
+        );
+      },
+      async getCommissionFinancialSummary(id: string) {
+        return api<AdminCommissionFinancialSummary>(
+          `/commissions/${encodeURIComponent(id)}/payments`,
+        );
+      },
+      async listCommissionReconciliation() {
+        return api<AdminCommissionReconciliation>(
+          "/commissions/finance/reconciliation",
+        );
+      },
+      async resolveCommissionPaymentAttempt(input: {
+        attemptId: string;
+        expectedRevision: number;
+        decision: "confirm_payment" | "confirm_not_paid";
+        providerReference?: string;
+        reason: string;
+      }) {
+        return api(
+          `/commissions/finance/attempts/${encodeURIComponent(input.attemptId)}/resolve`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              expectedRevision: input.expectedRevision,
+              decision: input.decision,
+              providerReference: input.providerReference,
+              reason: input.reason,
+            }),
+          },
+        );
+      },
+      async requestCommissionRefund(input: {
+        id: string;
+        paymentEventId: string;
+        amountToman: number;
+        reason: string;
+      }) {
+        const result = await api(
+          `/commissions/${encodeURIComponent(input.id)}/refunds`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              paymentEventId: input.paymentEventId,
+              amountToman: input.amountToman,
+              reason: input.reason,
+            }),
+          },
+        );
+        return result;
+      },
+      async reviewCommissionRefund(input: {
+        id: string;
+        refundId: string;
+        decision: "complete" | "reject";
+        providerReference?: string;
+        completionEvidence?: string;
+        reason?: string;
+      }) {
+        return api(
+          `/commissions/${encodeURIComponent(input.id)}/refunds/${encodeURIComponent(input.refundId)}/review`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              decision: input.decision,
+              providerReference: input.providerReference,
+              completionEvidence: input.completionEvidence,
+              reason: input.reason,
+            }),
+          },
+        );
+      },
+      async reviewCommissionPaymentEvidence(input: {
+        id: string;
+        evidenceId: string;
+        decision: "approve" | "reject";
+        reason?: { fa: string; en: string };
+      }) {
+        const commission = commissions.find((item) => item.id === input.id);
+        if (!commission)
+          throw new Error("سفارش برای بررسی رسید در دسترس نیست.");
+        const result = await api<CommissionCommandResult>(
+          `/admin/commissions/${input.id}/payment-evidence/${input.evidenceId}/review`,
+          {
+            method: "POST",
+            body: JSON.stringify({
+              operationId: crypto.randomUUID(),
+              expectedRevision: commission.lifecycle?.revision ?? 0,
+              decision: input.decision,
+              reason: input.reason,
+            }),
+          },
+        );
+        const saved = await api<AdminCommission>(
+          `/admin/commissions/${input.id}`,
+        );
+        bumpWrite("commissions");
+        setCommissions((items) => mergeFreshCommission(items, saved));
+        return result;
       },
       async decideCommission(input: {
         id: string;
@@ -904,17 +1093,28 @@ export function useAdminWorkspace() {
           timeImpact: { fa: string; en: string };
         };
       }) {
-        const saved = await api<AdminCommission>(
-          `/admin/commissions/${input.id}/decide`,
+        const commission = commissions.find((item) => item.id === input.id);
+        if (!commission)
+          throw new Error("سفارش برای تصمیم‌گیری در دسترس نیست.");
+        await api<CommissionCommandResult>(
+          `/admin/commissions/${input.id}/commands`,
           {
             method: "POST",
             body: JSON.stringify({
-              decision: input.decision,
-              reason: input.reason,
-              alternative: input.alternative,
-              change: input.change,
+              operationId: crypto.randomUUID(),
+              expectedRevision: commission.lifecycle?.revision ?? 0,
+              type: "decide",
+              data: {
+                decision: input.decision,
+                reason: input.reason,
+                alternative: input.alternative,
+                change: input.change,
+              },
             }),
           },
+        );
+        const saved = await api<AdminCommission>(
+          `/admin/commissions/${input.id}`,
         );
         setCommissions((items) => mergeFreshCommission(items, saved));
         return saved;
@@ -924,15 +1124,32 @@ export function useAdminWorkspace() {
         body: { fa: string; en: string },
         internal?: boolean,
         operationId?: string,
+        attachmentIds?: string[],
       ) {
         const epoch = sessionEpochRef.current;
-        const saved = await api<AdminCommission>(
+        let saved = await api<AdminCommission>(
           `/admin/commissions/${id}/messages`,
           {
             method: "POST",
             body: JSON.stringify({ body, internal, operationId }),
           },
         );
+        if (attachmentIds?.length) {
+          if (internal) throw new Error("فایل به یادداشت داخلی پیوست نمی‌شود.");
+          const message =
+            saved.messages.find((item) =>
+              item.id.includes(operationId ?? ""),
+            ) ?? saved.messages.at(-1);
+          if (!message) throw new Error("شناسه پیام برای پیوست پیدا نشد.");
+          await api(
+            `/commissions/${id}/messages/${encodeURIComponent(message.id)}/attachments`,
+            {
+              method: "POST",
+              body: JSON.stringify({ messageId: message.id, attachmentIds }),
+            },
+          );
+          saved = await api<AdminCommission>(`/admin/commissions/${id}`);
+        }
         if (epoch === sessionEpochRef.current) {
           bumpWrite("commissions");
           setCommissions((items) => mergeFreshCommission(items, saved));

@@ -67,9 +67,10 @@ before(async () => {
     password: "rad",
     port,
     persistent: false,
+    postgresFlags: ["-c", "unix_socket_directories="],
     onLog: () => {},
     onError: () => {},
-  });
+  } as never);
   await pg.initialise();
   await pg.start();
   await pg.createDatabase("rad_test");

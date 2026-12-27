@@ -1,3 +1,9 @@
+import { randomUUID } from "node:crypto";
+import type {
+  CommissionLifecycle,
+  CommissionQuoteVersion,
+  CommissionSpecificationVersion,
+} from "@rad/types";
 import type { PolicyAcceptance } from "../policies/type";
 
 export type LocaleCopy = { fa: string; en: string };
@@ -37,6 +43,14 @@ export type StageMessage = {
   body: LocaleCopy;
   createdAt: number;
   internal?: boolean;
+  attachments?: Array<{
+    id: string;
+    fileName: string;
+    mimeType: string;
+    sizeBytes: number;
+    mediaKind: "image" | "audio" | "document";
+    downloadPath: string;
+  }>;
 };
 
 export type MakingCommission = {
@@ -49,9 +63,14 @@ export type MakingCommission = {
   nextActor: NextActor;
   estimatedCompletion: number;
   deadlineAt?: number;
+  tracking?: string;
   createdAt: number;
   updatedAt: number;
   kilnLocked: boolean;
+  quote?: unknown;
+  approvedSnapshot?: unknown;
+  specifications?: CommissionSpecificationVersion[];
+  quotes?: CommissionQuoteVersion[];
   /** Custom-order rule versions the customer accepted when sending the request. */
   policyAcceptance?: PolicyAcceptance;
   messages: StageMessage[];
@@ -66,6 +85,8 @@ export type MakingCommission = {
     status: "open" | "accepted" | "withdrawn";
   }>;
   updates: unknown[];
+  preKiln?: unknown;
+  firing?: unknown;
   payments: unknown[];
   audit: Array<{
     id: string;
@@ -75,6 +96,7 @@ export type MakingCommission = {
     action: LocaleCopy;
   }>;
   internalNotes: StageMessage[];
+  lifecycle?: CommissionLifecycle;
 };
 
 export function loc(fa: string, en: string): LocaleCopy {
@@ -86,6 +108,5 @@ export function newEntityId(prefix: string) {
 }
 
 export function newCommissionId() {
-  const n = Math.floor(100 + Math.random() * 900);
-  return `RAD-M-1405-${n}`;
+  return `RAD-M-1405-${randomUUID().replaceAll("-", "").slice(0, 8).toUpperCase()}`;
 }
