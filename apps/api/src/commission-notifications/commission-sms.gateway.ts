@@ -1,6 +1,10 @@
 import { Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import { templateByKey } from "./const/templates";
+import {
+  configuredPatterns,
+  smsPattern,
+  validOrderCode,
+} from "./const/live-patterns";
 
 const BASE_SERVICE_NUMBER_URL =
   "https://rest.payamak-panel.com/api/SendSMS/BaseServiceNumber";
@@ -16,6 +20,7 @@ export interface CommissionSmsGateway {
   send(input: {
     to: string;
     templateKey: string;
+    recipientRole: string;
     variables: string[];
     financial: boolean;
   }): Promise<SmsSendResult>;
@@ -31,6 +36,7 @@ export class MemoryCommissionSmsGateway implements CommissionSmsGateway {
   async send(input: {
     to: string;
     templateKey: string;
+    recipientRole: string;
     variables: string[];
     financial: boolean;
   }): Promise<SmsSendResult> {
@@ -53,36 +59,65 @@ export class MelipayamakCommissionSmsGateway implements CommissionSmsGateway {
 
   constructor(private readonly config: ConfigService) {}
 
-  private bodyId(templateKey: string) {
-    const raw = this.config.get<string>("RAD_COMMISSION_SMS_TEMPLATES");
-    if (!raw?.trim()) return undefined;
+  private credentials() {
+    const username = this.config.get<string>("MELIPAYAMAK_USERNAME")?.trim();
+    const password = (
+      this.config.get<string>("RAD_COMMISSION_SMS_API_KEY") ||
+      this.config.get<string>("MELIPAYAMAK_PASSWORD")
+    )?.trim();
+    return username && password ? { username, password } : null;
+  }
+
+  /** REST documentation: Value=1 means delivered to handset. A pending
+   * or unknown status is not delivery; explicit failure requires review.
+   */
+  async deliveryStatus(
+    reference: string,
+  ): Promise<"delivered" | "failed" | "pending"> {
+    const credentials = this.credentials();
+    if (!credentials || !/^\d{16,40}$/.test(reference)) return "pending";
     try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      const value = parsed[templateKey];
-      return typeof value === "string" && /^[1-9]\d{0,17}$/.test(value)
-        ? value
-        : undefined;
+      const response = await fetch(
+        "https://rest.payamak-panel.com/api/SendSMS/GetDeliveries2",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...credentials, recID: reference }),
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
+      );
+      if (!response.ok) return "pending";
+      const payload = (await response.json()) as Record<string, unknown>;
+      if (String(payload.RetStatus) !== "1") return "pending";
+      const status = String(payload.Value);
+      if (status === "1") return "delivered";
+      if (["2", "3", "16", "35", "300", "500"].includes(status))
+        return "failed";
+      return "pending";
     } catch {
-      return undefined;
+      return "pending";
     }
   }
 
   async send(input: {
     to: string;
     templateKey: string;
+    recipientRole: string;
     variables: string[];
     financial: boolean;
   }): Promise<SmsSendResult> {
-    const bodyId = this.bodyId(input.templateKey);
+    const pattern = smsPattern(input.templateKey, input.recipientRole);
+    if (!pattern) return { outcome: "permanent", category: "template_unknown" };
+    const bodyId = configuredPatterns(
+      this.config.get<string>("RAD_COMMISSION_SMS_TEMPLATES"),
+    )?.[pattern];
     if (!bodyId)
       return { outcome: "permanent", category: "template_unconfigured" };
-    const username = this.config.get<string>("MELIPAYAMAK_USERNAME")?.trim();
-    const password = this.config.get<string>("MELIPAYAMAK_PASSWORD")?.trim();
-    if (!username || !password)
+    const credentials = this.credentials();
+    if (!credentials)
       return { outcome: "permanent", category: "provider_unconfigured" };
-    const template = templateByKey(input.templateKey);
-    if (!template)
-      return { outcome: "permanent", category: "template_unknown" };
+    if (input.variables.length !== 1 || !validOrderCode(input.variables[0]))
+      return { outcome: "permanent", category: "invalid_order_code" };
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -90,11 +125,10 @@ export class MelipayamakCommissionSmsGateway implements CommissionSmsGateway {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          username,
-          password,
+          ...credentials,
           to: input.to,
           bodyId: Number(bodyId),
-          text: input.variables.join(";"),
+          text: input.variables[0],
         }),
         signal: controller.signal,
       });
@@ -104,14 +138,28 @@ export class MelipayamakCommissionSmsGateway implements CommissionSmsGateway {
       > | null;
       if (!response.ok) {
         return {
-          outcome: response.status >= 500 ? "transient" : "permanent",
+          outcome: response.status >= 500 ? "ambiguous" : "permanent",
           category: response.status >= 500 ? "http_5xx" : "provider_rejected",
         };
       }
-      const ret = Number(payload?.RetStatus ?? payload?.retStatus);
-      const receipt = String(payload?.Value ?? payload?.value ?? "").trim();
-      if (ret === 1 && /^\d+$/.test(receipt))
+      const ret = String(payload?.RetStatus ?? payload?.retStatus ?? "");
+      const receipt = payload?.Value ?? payload?.value;
+      // The provider defines a successful receipt as more than 15 digits.
+      // Keep it as a string to avoid losing precision in JavaScript.
+      if (
+        ret === "1" &&
+        typeof receipt === "string" &&
+        /^\d{16,40}$/.test(receipt)
+      )
         return { outcome: "submitted", reference: receipt };
+      if (
+        !payload ||
+        !ret ||
+        (ret === "1" &&
+          typeof receipt === "number" &&
+          !Number.isSafeInteger(receipt))
+      )
+        return { outcome: "ambiguous", category: "invalid_provider_response" };
       return { outcome: "permanent", category: "provider_rejected" };
     } catch (error) {
       const aborted = error instanceof Error && error.name === "AbortError";
@@ -119,7 +167,7 @@ export class MelipayamakCommissionSmsGateway implements CommissionSmsGateway {
         `Commission SMS request did not finish (${aborted ? "timeout" : "network"})`,
       );
       return {
-        outcome: input.financial ? "ambiguous" : "transient",
+        outcome: "ambiguous",
         category: aborted ? "timeout" : "network",
       };
     } finally {

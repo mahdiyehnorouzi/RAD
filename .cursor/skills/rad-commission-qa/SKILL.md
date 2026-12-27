@@ -93,10 +93,18 @@ are missing; screenshot-only checks are not assertions.
 | Payments | Online deposit and settlement using mock gateway (explicitly opted in only in isolated QA); card-only deployment mode for deposit and balance (no online UI, direct API 503, no duplicate attempt on refresh); card-to-card, receipt rejection with reason, resubmission, finance approval, retry/cancel/error/late and duplicate callbacks; private evidence, wrong amount, replay, refund and reconciliation, ledger invariants; no production before verified deposit, no dispatch before verified balance. |
 | Production | Progress stages, media, quality control, delays, amendments rejected/accepted, pause/remake/dispute, reveal and settlement request; blocked state stays blocked and snapshot unchanged. |
 | Fulfillment | Address selection and persisted snapshot, packaging, tracking, dispatch, untracked/studio handoff, delivered separately, damage/feedback, completion exactly once, capacity release, denied premature dispatch. |
-| Notifications | Customer, artist, manager/finance recipients, deep links, read/unread, outbox atomicity, retries/dedup/aggregation, SLA and worker failure, no live messages. |
+| Notifications | 16-provider-pattern policy v2 with role allowlist, one server-owned order code (no URL), in-app links/read/unread, outbox atomicity, 15-minute message aggregation, ambiguous send/expired lease reconciliation, explicit rejection, delivery status vs submission, no legacy or pre-activation sends, SLA and worker failure, no live messages. |
 | Phase 7 UX | Eight milestones and correct next actor/action, one primary CTA, summary/journey/conversation/agreement tabs, deep links/back/reload, no stale state or unnecessary requests; admin desktop table and mobile cards, search and category/artist/stage/payment/unread/delay/unassigned/my-action filters and reset; workshop own orders, queues, remaining capacity and leave; finance and viewer action restrictions. |
 | Security and regression | Direct API denial for other customer, former/unassigned artist, editor/viewer/finance where unauthorized; no raw sensitive data; normal browse/cart/checkout/payment, existing orders and unique inventory unchanged. |
 | Migration and recoverability | Test additive schema, legacy mapping without fabricated payments, mixed-version guards, rollback refusal after live-like writes, backup/restore rehearsal on disposable PostgreSQL only. Production backup/reconciliation are separate human gates. |
+
+For SMS, run the focused commission notification tests and inspect the provider
+mock request: exact Body ID lookup, one alphanumeric order code, no tracking
+or URL, long string receipt, explicit handset delivery status, separate OTP.
+For production-only verification follow docs/engineering/commission-notifications.md:
+real operator-reported template result, actual provider receipt and delivery
+query, staff allowlists, activation cutoff, offsite backup and compiled worker
+supervision. Do not call a live provider from this agent.
 
 Use the acceptance criteria from the current backlog as additional requirements.
 Each row requires specific evidence, even if the CI gate passes. Add missing

@@ -56,10 +56,16 @@ async function main() {
       .get(DataSource)
       .query('SELECT 1 FROM "CommissionNotification" LIMIT 0');
     logger.log(`Outbox ready; mode=${notifications.mode()}`);
+    if (
+      notifications.mode() === "live" &&
+      !(await notifications.checkLiveStaff())
+    )
+      throw new Error("Live SMS configuration incomplete");
     if (process.argv.includes("--check")) return;
     while (!stopped) {
       await notifications.evaluateSlas();
       await notifications.processBatch();
+      await notifications.pollDeliveryStatuses();
       const started = Date.now();
       while (!stopped && Date.now() - started < intervalMs) {
         await new Promise((resolve) => setTimeout(resolve, 250));

@@ -15,6 +15,7 @@ import { AddArtistAssignment1794700000000 } from "../database/migrations/1794700
 import { CURRENT_POLICY_VERSIONS } from "../policies/const/policy-versions";
 import type { Actor } from "../common/identity";
 import { CommissionsService } from "../commissions/commissions.service";
+import { SMS_PATTERN_KEYS } from "./const/live-patterns";
 import { CommissionNotificationsService } from "./commission-notifications.service";
 
 let source: DataSource;
@@ -247,8 +248,14 @@ test("registration persists notifications and a provider failure does not remove
   assert.ok(
     rows.some(
       (row: { templateKey: string }) =>
-        row.templateKey === "commission.unassigned.manager",
+        row.templateKey === "commission.registered.manager",
     ),
+  );
+  assert.equal(
+    rows.filter(
+      (row: { recipientRole: string }) => row.recipientRole === "manager",
+    ).length,
+    1,
   );
   notifications.memoryGateway.send = async () => {
     throw new Error("provider down");
@@ -320,9 +327,10 @@ test("duplicate operations and concurrent workers do not double-send", async () 
     (call) => call.templateKey === "commission.message.customer",
   );
   assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].variables, ["commission-1"]);
 });
 
-test("transient failure schedules a retry and an expired lease can be claimed again", async () => {
+test("transient failure schedules a retry and an expired processing lease requires reconciliation", async () => {
   const commission = await source
     .getRepository(Commission)
     .findOneByOrFail({ id: "commission-1" });
@@ -333,24 +341,24 @@ test("transient failure schedules a retry and an expired lease can be claimed ag
   await source.transaction((manager) =>
     notifications.persist(manager, {
       commissionId: commission.id,
-      eventType: "commission.production.started",
+      eventType: "commission.quote.submitted",
       operationId: "retry-1",
       recipients: [
         {
           userId: "customer-1",
           role: "customer",
-          templateKey: "commission.production.started",
+          templateKey: "commission.quote.submitted",
         },
       ],
     }),
   );
   await notifications.processBatch();
   const scheduled = await source.query(
-    `SELECT status FROM "CommissionNotification" WHERE "eventType"='commission.production.started'`,
+    `SELECT status FROM "CommissionNotification" WHERE "eventType"='commission.quote.submitted'`,
   );
   assert.equal(scheduled[0].status, "retry_scheduled");
   await source.query(
-    `UPDATE "CommissionNotification" SET status='processing', "leaseUntil"=now() - interval '5 minutes' WHERE "eventType"='commission.production.started'`,
+    `UPDATE "CommissionNotification" SET status='processing', "leaseUntil"=now() - interval '5 minutes' WHERE "eventType"='commission.quote.submitted'`,
   );
   notifications.memoryGateway.result = {
     outcome: "submitted",
@@ -358,10 +366,26 @@ test("transient failure schedules a retry and an expired lease can be claimed ag
   };
   await notifications.processBatch();
   const submitted = await source.query(
-    `SELECT status,"providerReference" FROM "CommissionNotification" WHERE "eventType"='commission.production.started'`,
+    `SELECT status,"providerReference" FROM "CommissionNotification" WHERE "eventType"='commission.quote.submitted'`,
   );
-  assert.equal(submitted[0].status, "submitted");
-  assert.equal(submitted[0].providerReference, "2002");
+  assert.equal(submitted[0].status, "reconciliation_required");
+  assert.equal(submitted[0].providerReference, null);
+  // A fresh operation can be sent and later confirmed by a callback.
+  await source.transaction((manager) =>
+    notifications.persist(manager, {
+      commissionId: commission.id,
+      eventType: "commission.quote.submitted",
+      operationId: "fresh-quote",
+      recipients: [
+        {
+          userId: "customer-1",
+          role: "customer",
+          templateKey: "commission.quote.submitted",
+        },
+      ],
+    }),
+  );
+  await notifications.processBatch();
 });
 
 test("an ambiguous financial send waits for reconciliation and cannot be blindly resent", async () => {
@@ -495,13 +519,13 @@ test("disabled SMS mode keeps the outbox row and does not send", async () => {
     await source.transaction((manager) =>
       notifications.persist(manager, {
         commissionId: "commission-1",
-        eventType: "commission.message",
+        eventType: "commission.delay.reported",
         operationId: "mode-off",
         recipients: [
           {
             userId: "customer-1",
             role: "customer",
-            templateKey: "commission.message.customer",
+            templateKey: "commission.delay.reported",
           },
         ],
       }),
@@ -526,20 +550,20 @@ test("a permanent provider rejection is not retried and the attempt limit fails 
   await source.transaction((manager) =>
     notifications.persist(manager, {
       commissionId: "commission-1",
-      eventType: "commission.production.progress",
+      eventType: "commission.delay.reported",
       operationId: "permanent-1",
       recipients: [
         {
           userId: "customer-1",
           role: "customer",
-          templateKey: "commission.production.progress",
+          templateKey: "commission.delay.reported",
         },
       ],
     }),
   );
   await notifications.processBatch();
   const failed = await source.query(
-    `SELECT status,"errorCategory" FROM "CommissionNotification" WHERE "eventType"='commission.production.progress'`,
+    `SELECT status,"errorCategory" FROM "CommissionNotification" WHERE "eventType"='commission.delay.reported'`,
   );
   assert.equal(failed[0].status, "failed");
   assert.equal(failed[0].errorCategory, "provider_rejected");
@@ -640,4 +664,107 @@ test("a verified deposit stays verified when the provider later fails, and the c
     `SELECT status FROM "CommissionNotification" WHERE "dedupKey" LIKE '%gateway:attempt-1%'`,
   );
   assert.notEqual(notice[0].status, "delivered");
+});
+
+test("deprecated events do not queue SMS; old queued rows never send", async () => {
+  const count = await source.transaction((manager) =>
+    notifications.persist(manager, {
+      commissionId: "commission-1",
+      eventType: "internal-progress",
+      operationId: "no-sms",
+      recipients: [
+        {
+          userId: "customer-1",
+          role: "customer",
+          templateKey: "commission.production.progress",
+        },
+        {
+          userId: "customer-1",
+          role: "customer",
+          templateKey: "commission.quote.expired",
+        },
+      ],
+    }),
+  );
+  assert.equal(count, 0);
+  await source.transaction((manager) =>
+    notifications.persist(manager, {
+      commissionId: "commission-1",
+      eventType: "legacy",
+      operationId: "never-send",
+      recipients: [
+        {
+          userId: "customer-1",
+          role: "customer",
+          templateKey: "commission.registered.customer",
+        },
+      ],
+    }),
+  );
+  await source.query(
+    `UPDATE "CommissionNotification" SET "templateVersion"=1 WHERE "eventType"='legacy'`,
+  );
+  await notifications.processBatch();
+  const [row] = await source.query(
+    `SELECT status, "errorCategory" FROM "CommissionNotification" WHERE "eventType"='legacy'`,
+  );
+  assert.equal(row.status, "suppressed");
+  assert.equal(row.errorCategory, "obsolete_sms_policy");
+});
+
+test("live mode refuses incomplete configuration and excludes pre-activation orders without contacting provider", async (t) => {
+  const calls = t.mock.method(globalThis, "fetch", async () => {
+    throw new Error("No live network in QA");
+  });
+  env.RAD_COMMISSION_SMS_MODE = "live";
+  try {
+    assert.equal(notifications.liveReady(), false);
+    assert.deepEqual(await notifications.processBatch(), {
+      processed: 0,
+      skipped: true,
+    });
+    env.RAD_COMMISSION_SMS_TEMPLATES = JSON.stringify(
+      Object.fromEntries(
+        SMS_PATTERN_KEYS.map((key, index) => [key, String(10000 + index)]),
+      ),
+    );
+    env.RAD_COMMISSION_SMS_LIVE_FROM = new Date(Date.now() - 10).toISOString();
+    env.MELIPAYAMAK_USERNAME = "fake";
+    env.MELIPAYAMAK_PASSWORD = "fake";
+    env.RAD_COMMISSION_SMS_MANAGER_USER_IDS = "manager-1";
+    env.RAD_COMMISSION_SMS_FINANCE_USER_IDS = "finance-1";
+    assert.equal(await notifications.checkLiveStaff(), true);
+    await source.transaction((manager) =>
+      notifications.persist(manager, {
+        commissionId: "commission-1",
+        eventType: "activation-cutoff",
+        operationId: "legacy-qa",
+        recipients: [
+          {
+            userId: "customer-1",
+            role: "customer",
+            templateKey: "commission.registered.customer",
+          },
+        ],
+      }),
+    );
+    await notifications.processBatch({ batchSize: 20 });
+    const [row] = await source.query(
+      `SELECT status, "errorCategory" FROM "CommissionNotification" WHERE "eventType"='activation-cutoff'`,
+    );
+    assert.equal(row.status, "suppressed");
+    assert.equal(row.errorCategory, "before_live_activation");
+    assert.equal(calls.mock.callCount(), 0);
+  } finally {
+    env.RAD_COMMISSION_SMS_MODE = "test";
+    for (const key of [
+      "RAD_COMMISSION_SMS_TEMPLATES",
+      "RAD_COMMISSION_SMS_LIVE_FROM",
+      "MELIPAYAMAK_USERNAME",
+      "MELIPAYAMAK_PASSWORD",
+      "RAD_COMMISSION_SMS_MANAGER_USER_IDS",
+      "RAD_COMMISSION_SMS_FINANCE_USER_IDS",
+    ])
+      delete env[key];
+  }
 });

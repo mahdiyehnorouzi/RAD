@@ -17,10 +17,11 @@ import { CommissionProductionState } from "../database/entities/commission-produ
 import { User } from "../database/entities/user.entity";
 import { templateByKey } from "./const/templates";
 import {
-  absoluteLink,
-  commissionPath,
-  safeLocale,
-} from "./commission-notification.links";
+  configuredPatterns,
+  smsPattern,
+  SMS_PATTERN_VERSION,
+  validOrderCode,
+} from "./const/live-patterns";
 import {
   CommissionSmsGateway,
   MelipayamakCommissionSmsGateway,
@@ -97,54 +98,95 @@ export class CommissionNotificationsService {
     };
   }
 
-  private origin(role: string) {
-    if (role === "manager" || role === "finance")
-      return this.config.get<string>("RAD_ADMIN_ORIGIN")?.trim();
+  private liveFrom() {
+    const value = this.config.get<string>("RAD_COMMISSION_SMS_LIVE_FROM") ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/.test(value))
+      return null;
+    const date = Date.parse(value);
+    return Number.isFinite(date) ? date : null;
+  }
+
+  liveReady() {
     return (
-      this.config.get<string>("STOREFRONT_ORIGIN")?.trim() ||
-      this.config.get<string>("RAD_STOREFRONT_ORIGIN")?.trim()
+      this.liveFrom() !== null &&
+      this.liveFrom()! <= Date.now() &&
+      configuredPatterns(
+        this.config.get<string>("RAD_COMMISSION_SMS_TEMPLATES"),
+      ) !== null &&
+      Boolean(this.config.get<string>("MELIPAYAMAK_USERNAME")?.trim()) &&
+      Boolean(
+        (
+          this.config.get<string>("RAD_COMMISSION_SMS_API_KEY") ||
+          this.config.get<string>("MELIPAYAMAK_PASSWORD")
+        )?.trim(),
+      ) &&
+      [
+        "RAD_COMMISSION_SMS_MANAGER_USER_IDS",
+        "RAD_COMMISSION_SMS_FINANCE_USER_IDS",
+      ].every((key) =>
+        this.config
+          .get<string>(key)
+          ?.split(",")
+          .some((id) => id.trim()),
+      )
     );
   }
 
-  private linkFor(role: string, commissionId: string, locale?: string) {
-    const template =
-      role === "artist_former"
-        ? null
-        : commissionPath({
-            role,
-            commissionId,
-            locale,
-          });
-    return absoluteLink(this.origin(role), template);
+  async checkLiveStaff() {
+    if (!this.liveReady()) return false;
+    for (const role of ["manager", "finance"] as const) {
+      const key =
+        role === "manager"
+          ? "RAD_COMMISSION_SMS_MANAGER_USER_IDS"
+          : "RAD_COMMISSION_SMS_FINANCE_USER_IDS";
+      const configured = new Set(
+        this.config
+          .get<string>(key)
+          ?.split(",")
+          .map((id) => id.trim())
+          .filter(Boolean),
+      );
+      const staff = await this.staffRecipients(role);
+      if (
+        staff.length !== configured.size ||
+        !staff.length ||
+        staff.some((user) => !normalizeIranianMobile(user.phone ?? undefined))
+      )
+        return false;
+    }
+    return true;
   }
 
   async persist(manager: EntityManager, draft: NotificationDraft) {
-    const locale = safeLocale(draft.locale);
     const bucket = Math.floor(Date.now() / this.aggregationMs());
-    const tracking = (draft.variables?.trackingCode ?? "").replace(
-      /[\s-]/g,
-      "",
-    );
-    const safeTracking = /^[A-Za-z0-9]{4,32}$/.test(tracking) ? tracking : "";
+    let created = 0;
     for (const recipient of draft.recipients) {
-      const template = templateByKey(recipient.templateKey);
-      if (!template) continue;
-      const link = template.includeLink
-        ? this.linkFor(recipient.role, draft.commissionId, locale)
-        : "";
+      const pattern = smsPattern(recipient.templateKey, recipient.role);
+      if (!pattern || !validOrderCode(draft.commissionId)) continue;
+      // Registration already alerts the manager. Do not send a second SMS
+      // or call a later unassignment a new order.
+      if (
+        recipient.templateKey === "commission.unassigned.manager" &&
+        (draft.eventType !== "commission.registered" ||
+          draft.recipients.some(
+            (r) => r.templateKey === "commission.registered.manager",
+          ))
+      )
+        continue;
+      const aggregate = draft.aggregate || pattern === "message";
       const dedupKey =
         draft.dedupKey ??
-        (draft.aggregate
-          ? `agg:${draft.eventType}:${draft.commissionId}:${recipient.templateKey}:${recipient.role}:${recipient.userId ?? "role"}:${bucket}`
-          : `evt:${draft.eventType}:${draft.commissionId}:${draft.operationId}:${recipient.templateKey}:${recipient.role}:${recipient.userId ?? "role"}`);
-      await manager.query(
+        (aggregate
+          ? `agg:${pattern}:${draft.commissionId}:${recipient.role}:${recipient.userId ?? "role"}:${bucket}`
+          : `evt:${draft.eventType}:${draft.commissionId}:${draft.operationId}:${pattern}:${recipient.role}:${recipient.userId ?? "role"}`);
+      const inserted = await manager.query(
         `
         INSERT INTO "CommissionNotification" (
           "commissionId","eventType","lifecycleRevision","recipientUserId","recipientRole",
           "channel","templateKey","templateVersion","variables","dedupKey","status",
           "correlationId"
         ) VALUES ($1,$2,$3,$4,$5,'sms',$6,$7,$8::jsonb,$9,'pending',$10)
-        ON CONFLICT ("dedupKey") DO NOTHING
+        ON CONFLICT ("dedupKey") DO NOTHING RETURNING id
         `,
         [
           draft.commissionId,
@@ -152,18 +194,16 @@ export class CommissionNotificationsService {
           draft.lifecycleRevision ?? null,
           recipient.userId,
           recipient.role,
-          template.key,
-          template.version,
-          JSON.stringify({
-            link,
-            trackingCode: safeTracking,
-            locale,
-          }),
+          recipient.templateKey,
+          SMS_PATTERN_VERSION,
+          JSON.stringify({ orderCode: draft.commissionId }),
           dedupKey,
           randomUUID(),
         ],
       );
+      created += inserted.length;
     }
+    return created;
   }
 
   async suppressPendingForUser(
@@ -199,17 +239,26 @@ export class CommissionNotificationsService {
   }
 
   async processBatch(options?: { now?: number; batchSize?: number }) {
-    if (this.mode() === "off") return { processed: 0, skipped: true };
-    const batchSize = options?.batchSize ?? 20;
+    if (
+      this.mode() === "off" ||
+      (this.mode() === "live" && !(await this.checkLiveStaff()))
+    )
+      return { processed: 0, skipped: true };
+    const batchSize = Math.max(1, Math.min(20, options?.batchSize ?? 20));
     const maxAttempts = this.numberConfig("RAD_COMMISSION_SMS_MAX_ATTEMPTS", 5);
     const claimed = await this.dataSource.transaction(async (manager) => {
+      // A crash can happen after the provider accepted a request. Never resend
+      // an expired processing lease automatically.
+      await manager.query(`
+        UPDATE "CommissionNotification" SET status='reconciliation_required',
+          "leaseUntil"=NULL, "errorCategory"='expired_processing_lease'
+        WHERE status='processing' AND "leaseUntil" < now()
+      `);
       const rows = (await manager.query(
         `
         SELECT id FROM "CommissionNotification"
         WHERE (
           status IN ('pending','retry_scheduled') AND "nextAttemptAt" <= now()
-        ) OR (
-          status = 'processing' AND "leaseUntil" < now()
         )
         ORDER BY "createdAt"
         FOR UPDATE SKIP LOCKED
@@ -227,7 +276,7 @@ export class CommissionNotificationsService {
             "leaseUntil"=now() + ($2 || ' milliseconds')::interval
         WHERE id = ANY($1::uuid[])
         `,
-        [ids, String(LEASE_MS)],
+        [ids, String(LEASE_MS + batchSize * 20_000)],
       );
       return manager
         .getRepository(CommissionNotification)
@@ -244,8 +293,35 @@ export class CommissionNotificationsService {
     const commission = await this.dataSource.getRepository(Commission).findOne({
       where: { id: row.commissionId },
     });
+    const pattern = smsPattern(row.templateKey, row.recipientRole);
+    if (row.templateVersion !== SMS_PATTERN_VERSION || !pattern) {
+      await this.finish(row.id, "suppressed", "obsolete_sms_policy");
+      return;
+    }
     if (!commission || !template) {
       await this.finish(row.id, "suppressed", "missing_commission");
+      return;
+    }
+    if (
+      this.mode() === "live" &&
+      (row.createdAt.getTime() < this.liveFrom()! ||
+        commission.createdAt.getTime() < this.liveFrom()!)
+    ) {
+      await this.finish(row.id, "suppressed", "before_live_activation");
+      return;
+    }
+    if (
+      row.eventType.startsWith("sla.") &&
+      row.lifecycleRevision !== commission.lifecycle?.revision
+    ) {
+      await this.finish(row.id, "suppressed", "stale_sla");
+      return;
+    }
+    if (
+      row.recipientRole === "customer" &&
+      commission.ownerKey !== `user:${row.recipientUserId}`
+    ) {
+      await this.finish(row.id, "suppressed", "recipient_not_owner");
       return;
     }
     if (
@@ -295,27 +371,26 @@ export class CommissionNotificationsService {
       await this.finish(row.id, "suppressed", "invalid_phone");
       return;
     }
-    const variables = template.variables.map(
-      (name) => row.variables[name] ?? "",
-    );
     if (
-      template.variables.includes("trackingCode") &&
-      !row.variables.trackingCode
+      !validOrderCode(commission.id) ||
+      row.variables.orderCode !== commission.id
     ) {
-      await this.finish(row.id, "suppressed", "missing_tracking");
+      await this.finish(row.id, "suppressed", "invalid_order_code");
       return;
     }
+    const variables = [commission.id];
     let result;
     try {
       result = await this.gateway().send({
         to: phone,
-        templateKey: template.key,
+        templateKey: row.templateKey,
+        recipientRole: row.recipientRole,
         variables,
         financial: template.financial,
       });
     } catch {
       result = {
-        outcome: template.financial ? "ambiguous" : "transient",
+        outcome: "ambiguous",
         category: "gateway_threw",
       } as const;
     }
@@ -324,7 +399,7 @@ export class CommissionNotificationsService {
         `
         UPDATE "CommissionNotification"
         SET status='submitted', "providerReference"=$2, "submittedAt"=now(),
-            "leaseUntil"=NULL, "errorCategory"=NULL
+            "leaseUntil"=NULL, "errorCategory"=NULL, "nextAttemptAt"=now() + interval '5 minutes'
         WHERE id=$1
         `,
         [row.id, result.reference],
@@ -366,6 +441,47 @@ export class CommissionNotificationsService {
     );
   }
 
+  async pollDeliveryStatuses() {
+    if (this.mode() !== "live" || !this.liveReady()) return;
+    const provider = new MelipayamakCommissionSmsGateway(this.config);
+    const rows = await this.dataSource.transaction(async (manager) => {
+      await manager.query(
+        `UPDATE "CommissionNotification" SET status='reconciliation_required', "errorCategory"='delivery_status_timeout'
+         WHERE status='submitted' AND "templateVersion"=$1 AND "submittedAt" < now() - interval '72 hours'`,
+        [SMS_PATTERN_VERSION],
+      );
+      const due = (await manager.query(
+        `SELECT id, "providerReference" FROM "CommissionNotification"
+         WHERE status='submitted' AND "templateVersion"=$1
+           AND "providerReference" IS NOT NULL AND "nextAttemptAt" <= now()
+         ORDER BY "nextAttemptAt" FOR UPDATE SKIP LOCKED LIMIT 10`,
+        [SMS_PATTERN_VERSION],
+      )) as Array<{ id: string; providerReference: string }>;
+      if (due.length)
+        await manager.query(
+          `UPDATE "CommissionNotification" SET "nextAttemptAt"=now() + interval '15 minutes'
+         WHERE id=ANY($1::uuid[])`,
+          [due.map((row) => row.id)],
+        );
+      return due;
+    });
+    for (const row of rows) {
+      const status = await provider.deliveryStatus(row.providerReference);
+      if (status === "delivered")
+        await this.dataSource.query(
+          `UPDATE "CommissionNotification" SET status='delivered', "deliveredAt"=now()
+         WHERE id=$1 AND status='submitted'`,
+          [row.id],
+        );
+      else if (status === "failed")
+        await this.dataSource.query(
+          `UPDATE "CommissionNotification" SET status='reconciliation_required', "errorCategory"='delivery_failed'
+         WHERE id=$1 AND status='submitted'`,
+          [row.id],
+        );
+    }
+  }
+
   private async finish(
     id: string,
     status: "suppressed" | "failed" | "reconciliation_required",
@@ -401,7 +517,7 @@ export class CommissionNotificationsService {
       );
       if (!allowed) return false;
       if (configured?.length) return configured.includes(user.id);
-      return true;
+      return this.mode() !== "live";
     });
   }
 
@@ -444,9 +560,10 @@ export class CommissionNotificationsService {
         errorCategory: row.errorCategory,
         maskedPhone: maskPhone(phones.get(row.recipientUserId ?? "") ?? null),
       })),
-      templatesConfigured: Boolean(
-        this.config.get<string>("RAD_COMMISSION_SMS_TEMPLATES")?.trim(),
-      ),
+      templatesConfigured:
+        configuredPatterns(
+          this.config.get<string>("RAD_COMMISSION_SMS_TEMPLATES"),
+        ) !== null,
       mode: this.mode(),
     };
   }
@@ -457,6 +574,11 @@ export class CommissionNotificationsService {
       .findOne({ where: { id } });
     if (!row) throw new NotFoundException("اعلان پیدا نشد.");
     const template = templateByKey(row.templateKey);
+    if (
+      row.templateVersion !== SMS_PATTERN_VERSION ||
+      !smsPattern(row.templateKey, row.recipientRole)
+    )
+      throw new ForbiddenException("این الگوی پیامک دیگر فعال نیست.");
     if (template?.financial) {
       this.assertFinance(actor);
       if (row.status === "submitted" || row.status === "delivered")
@@ -547,12 +669,17 @@ export class CommissionNotificationsService {
   }
 
   async evaluateSlas(now = Date.now()) {
-    if (this.mode() === "off") return { created: 0 };
+    if (this.mode() === "off" || (this.mode() === "live" && !this.liveReady()))
+      return { created: 0 };
     const config = this.slaConfig(now);
     const rows = await this.dataSource.getRepository(Commission).find();
     let created = 0;
     for (const row of rows) {
-      if (!row.lifecycle) continue;
+      if (
+        !row.lifecycle ||
+        (this.mode() === "live" && row.createdAt.getTime() < this.liveFrom()!)
+      )
+        continue;
       const production = await this.dataSource
         .getRepository(CommissionProductionState)
         .findOne({ where: { commissionId: row.id } });
@@ -595,10 +722,11 @@ export class CommissionNotificationsService {
           [dedupKey],
         )) as unknown[];
         if (existing.length) continue;
-        await this.persist(this.dataSource.manager, {
+        created += await this.persist(this.dataSource.manager, {
           commissionId: row.id,
           eventType: action.escalate ? "sla.escalation" : "sla.reminder",
           operationId: `${action.action}:${bucket}`,
+          lifecycleRevision: row.lifecycle.revision,
           dedupKey,
           recipients: [
             {
@@ -608,7 +736,6 @@ export class CommissionNotificationsService {
             },
           ],
         });
-        created += 1;
       }
     }
     return { created };
