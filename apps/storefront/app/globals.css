@@ -6,6 +6,7 @@
 
 @import "../styles/tokens.css";
 @import "../styles/fonts.css";
+@import "../styles/photo-mark.css";
 @import "@rad/ui/tokens.css";
 
 @layer reset {

@@ -1,6 +1,6 @@
 .heroCard {
   --side: calc(var(--o) * var(--end));
-  --lift: 0rem;
+  --lift: calc(var(--abs) * 0.42rem);
   --peek: 0rem;
   --card-transform: translate3d(
       calc(var(--side) * (var(--spread) + var(--peek))),
@@ -9,7 +9,7 @@
     )
     rotateY(calc(var(--side) * var(--fan-turn) * -1))
     rotateZ(calc(var(--side) * var(--fan-tilt)))
-    scale(calc(1 - var(--abs) * 0.12));
+    scale(calc(1 - var(--abs) * 0.045));
   position: absolute;
   inset: 0;
   transform: var(--card-transform);
@@ -20,6 +20,10 @@
 
 .heroCard[data-turned="true"] {
   --lift: -0.5rem;
+}
+
+.heroCard[hidden] {
+  display: none;
 }
 
 /* A card wrapping round slips behind the fan instead of crossing in front of it. */
@@ -62,8 +66,7 @@
     inset 0 0 0 1px rgba(120, 96, 64, 0.1);
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
-  /* Safari/WebKit bug: a `filter` on a descendant (here `.heroCardMark`'s
-     drop-shadow) can break an ancestor's `backface-visibility: hidden`,
+  /* Safari/WebKit bug: some effects on a descendant can break an ancestor's `backface-visibility: hidden`,
      letting the front face's content keep compositing through once the
      card has flipped to show its back — visible on iPhone as the RAD
      number bleeding onto the back face. Forcing this element onto its own
@@ -249,8 +252,13 @@
   width: 100%;
   height: 100%;
   object-fit: cover;
-  filter: saturate(0.94) contrast(1.03);
   pointer-events: none;
+  backface-visibility: hidden;
+  transform: translateZ(0.001px);
+}
+
+.heroCard[data-active="true"] .heroCardWindow img {
+  transform: translateZ(0.1px);
 }
 
 .heroCard[data-tone="textile"] img {
@@ -263,52 +271,27 @@
 
 .heroCard[data-tone="metal"] img {
   object-position: 50% 56%;
-  filter: saturate(0.8) contrast(1.06);
 }
 
-/* The maker's pencilled number, drawn the same way as on product cards. */
+/* Placement only — ink styles live in styles/photo-mark.css */
 
 .heroCardMark {
   position: absolute;
-  top: 8cqi;
-  inset-inline-end: 8cqi;
+  top: clamp(0.7rem, 8cqi, 1.15rem);
+  inset-inline-end: clamp(0.8rem, 8cqi, 1.35rem);
   z-index: 2;
   display: grid;
   justify-items: center;
-  color: color-mix(in srgb, #2b2a26 88%, transparent);
-  line-height: 1;
   pointer-events: none;
   transform: rotate(-6deg);
   transform-origin: center;
-  filter: drop-shadow(0 0 10px color-mix(in srgb, #f4ecdf 75%, transparent));
 }
 
-.heroCardMark b {
-  font-size: max(1.35rem, 11.5cqi);
-  font-weight: 200;
-  letter-spacing: 0.08em;
-  direction: ltr;
-}
-
-.heroCardMark svg {
-  width: 112%;
-  height: 0.5rem;
-  margin-top: 0.1rem;
-  overflow: visible;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.1;
-  stroke-linecap: round;
-  opacity: 0.7;
-}
-
-.heroCardMark small {
-  margin-top: 0.2rem;
-  font-size: max(0.55rem, 3.6cqi);
-  font-weight: 400;
-  letter-spacing: 0.34em;
-  padding-inline-start: 0.34em;
-  direction: ltr;
+@media (--phone) {
+  .heroCardMark {
+    top: clamp(0.55rem, 7cqi, 0.9rem);
+    inset-inline-end: clamp(0.65rem, 7cqi, 1rem);
+  }
 }
 
 .heroCardBack > :not(.heroCardHit) {

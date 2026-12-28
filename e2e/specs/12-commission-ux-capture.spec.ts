@@ -147,12 +147,28 @@ async function save(
     // budget separate; still fail the test if a required image cannot be made.
     const started = Date.now();
     console.info(`[commission-capture] ${name} ${width}px started`);
-    await page.screenshot({
-      path: file,
-      fullPage: true,
-      animations: "disabled",
-      timeout: 45_000,
-    });
+    const capture = () =>
+      page.screenshot({
+        path: file,
+        fullPage: true,
+        animations: "disabled",
+        timeout: 45_000,
+      });
+    try {
+      await capture();
+    } catch (error) {
+      // A transient renderer timeout during a viewport change can interrupt
+      // PNG capture even after fonts have loaded. Retry only that error once;
+      // the required screenshot and all business-flow assertions must pass.
+      if (!(error instanceof Error) || error.name !== "TimeoutError") {
+        throw error;
+      }
+      console.warn(
+        `[commission-capture] ${name} ${width}px timed out; retrying once`,
+      );
+      await page.bringToFront();
+      await capture();
+    }
     console.info(
       `[commission-capture] ${name} ${width}px saved in ${Date.now() - started}ms`,
     );

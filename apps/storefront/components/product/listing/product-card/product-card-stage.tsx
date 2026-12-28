@@ -1,4 +1,5 @@
 "use client";
+import { useRef } from "react";
 import Link from "next/link";
 import type { Product } from "@rad/types";
 import { FavoriteButton } from "@/components/commerce";
@@ -7,6 +8,7 @@ import { LinkPending } from "../link-pending";
 import type { ProductBadgeTone, ProductCardSlide } from "../type";
 import { ProductCardArtwork } from "./product-card-artwork";
 import { ProductCardBadge } from "./product-card-badge";
+import { useProductCardMarkTone } from "./hooks";
 
 /** The photograph with the maker's pencilled number, the heart and one status badge. */
 export function ProductCardStage({
@@ -27,9 +29,17 @@ export function ProductCardStage({
   // Apple Store-style PDP entry: expand this exact card's photograph into
   // the fullscreen PDP overlay (see features/product-detail/transition).
   const { ref, onClick } = useOpenProductTransition(product.slug, productHref);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const slideKey =
+    slide?.kind === "photo" ? `photo-${slide.index}` : (slide?.kind ?? "photo");
+  const markTone = useProductCardMarkTone(
+    stageRef,
+    Boolean(markDigits),
+    `${product.slug}:${slideKey}`,
+  );
 
   return (
-    <div className="rad-card-stage">
+    <div className="rad-card-stage" ref={stageRef}>
       {/* `prefetch={false}`: on a grid of up to 18 cards, each card's own
           photo Link auto-prefetching the full PDP RSC payload as it enters
           the viewport was the bulk of the PLP's request/byte overhead — and
@@ -56,7 +66,11 @@ export function ProductCardStage({
         <LinkPending />
       </Link>
       {markDigits ? (
-        <span className="rad-card-mark" aria-hidden="true">
+        <span
+          className="rad-card-mark"
+          data-mark-tone={markTone}
+          aria-hidden="true"
+        >
           <b>{markDigits}</b>
           <svg viewBox="0 0 64 8" focusable="false">
             <path d="M2 5.6c8.6-2.8 18.4-3.5 28.6-2.5 9.6.9 19.2 1.1 31.4-1.9" />

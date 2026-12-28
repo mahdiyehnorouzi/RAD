@@ -5,7 +5,7 @@ import { heroCardCopy, heroCards } from "@/features/home/const";
 import { useInView } from "@/features/home/hooks";
 import { useLocale } from "@/components/i18n";
 import { HeroCard } from "./hero-card";
-import { useCardSwipe, useHeroCycle } from "./hooks";
+import { useCardSwipe, useHeroCycle, useHeroVisibleRange } from "./hooks";
 import styles from "./hero-cards.module.css";
 
 function signedOffset(index: number, active: number, count: number) {
@@ -28,6 +28,7 @@ export function HeroCards() {
   });
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
+  const visibleRange = useHeroVisibleRange();
   const { active, from, turned, goTo, next, prev, turn } = useHeroCycle(
     cards.length,
     hovered || focused || !inView,
@@ -86,6 +87,7 @@ export function HeroCards() {
               offset={offset}
               wrapping={Math.abs(offset - previous) > 1}
               turned={turned}
+              visible={Math.abs(offset) <= visibleRange}
               onSelect={() => goTo(index)}
               onTurn={turn}
             />

@@ -182,6 +182,22 @@ html[dir="rtl"] .footer-thread {
   overflow-wrap: anywhere;
 }
 
+.footer-group-contact .footer-group-title {
+  margin-bottom: 0.4rem;
+}
+
+.footer-group-contact .footer-group-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.2rem 1rem;
+}
+
+.footer-group-contact .footer-group-links a {
+  padding-block: 0;
+}
+
 .footer-group-links a,
 .footer-legal a {
   color: var(--footer-ink);

@@ -1,0 +1,101 @@
+/* Pencilled RĀD number on photographs — hero fan + product cards. */
+
+.rad-card-mark,
+.photo-mark {
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+  font-family: var(--font-sans);
+  line-height: 1;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: geometricPrecision;
+}
+
+.rad-card-mark[data-mark-tone="light"],
+.photo-mark[data-mark-tone="light"] {
+  color: color-mix(in srgb, #f7f1e6 96%, white);
+}
+
+.rad-card-mark[data-mark-tone="dark"],
+.photo-mark[data-mark-tone="dark"] {
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+}
+
+.rad-card-mark b,
+.photo-mark b {
+  font-family: inherit;
+  font-size: clamp(1.45rem, 11cqi, 2.35rem);
+  font-weight: 100;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+  direction: ltr;
+}
+
+.rad-card-mark[data-mark-tone="light"] b,
+.photo-mark[data-mark-tone="light"] b {
+  text-shadow:
+    0 1px 2px rgb(12 10 8 / 0.42),
+    0 0 1px rgb(12 10 8 / 0.28);
+}
+
+.rad-card-mark[data-mark-tone="dark"] b,
+.photo-mark[data-mark-tone="dark"] b {
+  text-shadow:
+    0 0 1px color-mix(in srgb, var(--paper) 90%, white),
+    0 0 14px color-mix(in srgb, var(--paper) 72%, transparent);
+}
+
+.rad-card-mark svg,
+.photo-mark svg {
+  width: 112%;
+  height: 0.5rem;
+  margin-top: 0.1rem;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  opacity: 0.72;
+}
+
+.rad-card-mark small,
+.photo-mark small {
+  font-family: inherit;
+  margin-top: 0.2rem;
+  font-size: clamp(0.56rem, 3.4cqi, 0.7rem);
+  font-weight: 300;
+  letter-spacing: 0.34em;
+  padding-inline-start: 0.34em;
+  direction: ltr;
+  text-transform: uppercase;
+}
+
+.rad-card-mark[data-mark-tone="light"] small,
+.photo-mark[data-mark-tone="light"] small {
+  text-shadow: 0 1px 2px rgb(12 10 8 / 0.38);
+}
+
+.rad-card-mark[data-mark-tone="dark"] small,
+.photo-mark[data-mark-tone="dark"] small {
+  text-shadow: 0 0 10px color-mix(in srgb, var(--paper) 70%, transparent);
+}
+
+.rad-card-mark svg path {
+  stroke-dasharray: 70;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 900ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (--phone) {
+  .photo-mark b {
+    font-size: clamp(1.15rem, 10cqi, 1.55rem);
+  }
+
+  .photo-mark small {
+    font-size: clamp(0.5rem, 3.2cqi, 0.62rem);
+  }
+}
+
+@media (--hero-wide) {
+  .photo-mark b {
+    font-size: clamp(1.45rem, 11.5cqi, 2.5rem);
+  }
+}

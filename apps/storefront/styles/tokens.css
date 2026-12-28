@@ -8,6 +8,7 @@
 @custom-media --tablet (max-width: 900px);
 @custom-media --desktop (min-width: 901px);
 @custom-media --wide (min-width: 960px);
+@custom-media --hero-wide (min-width: 1280px);
 @custom-media --reduced-motion (prefers-reduced-motion: reduce);
 @custom-media --motion-ok (prefers-reduced-motion: no-preference);
 @custom-media --fine-pointer (hover: hover) and (pointer: fine);

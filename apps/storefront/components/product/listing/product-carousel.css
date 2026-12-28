@@ -50,9 +50,9 @@
   place-items: center;
   border: 0;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--paper) 62%, #fff);
-  box-shadow: 0 8px 18px -10px color-mix(in srgb, #3b2616 60%, transparent) !important;
-  color: var(--ink);
+  background: var(--moss);
+  box-shadow: 0 8px 18px -10px color-mix(in srgb, #1c2622 55%, transparent) !important;
+  color: #f5f1e8;
   cursor: pointer;
   translate: 0 -50%;
   transition:
@@ -126,7 +126,7 @@
 
 @media (--fine-pointer) {
   .product-carousel-arrow:hover {
-    background: var(--moss);
+    background: color-mix(in srgb, var(--moss) 82%, #000);
     color: #f5f1e8;
   }
 }
