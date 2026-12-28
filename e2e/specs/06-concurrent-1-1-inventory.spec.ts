@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 import { E2E_TEST_PRODUCT_SLUGS, urls } from "../support/flows";
 
 test("two concurrent buyers can never both reserve the same 1/1 item", async ({
@@ -25,26 +25,67 @@ test("two concurrent buyers can never both reserve the same 1/1 item", async ({
     }),
   ]);
 
-  const clickAddAndWait = async (page: typeof pageA) => {
-    const response = page.waitForResponse(
-      (res) =>
-        res.url().includes("/backend/cart/items") &&
-        res.request().method() === "POST",
-    );
-    await page.getByRole("button", { name: /add to bag/i }).click();
-    await response;
-  };
-
-  const [resultA, resultB] = await Promise.allSettled([
-    clickAddAndWait(pageA),
-    clickAddAndWait(pageB),
+  // Wait for BOTH independent sessions to finish hydration and cart loading
+  // before either can obtain the hold. A faster buyer must not reserve the
+  // product while the slower buyer is still showing a disabled loading CTA.
+  const buttonA = pageA.getByRole("button", { name: /add to bag/i });
+  const buttonB = pageB.getByRole("button", { name: /add to bag/i });
+  await Promise.all([
+    expect(buttonA).toBeEnabled({ timeout: 30_000 }),
+    expect(buttonB).toBeEnabled({ timeout: 30_000 }),
   ]);
 
-  // Both clicks resolve (one as a successful add, one as a visible "taken"
-  // error) — what matters is checked against the API below, not which
-  // promise settled how.
-  expect(resultA.status).toBe("fulfilled");
-  expect(resultB.status).toBe("fulfilled");
+  // Stage each real browser POST until both buyers reach the API boundary.
+  // Never mock the response or bypass the UI: release the original requests
+  // together so this always exercises backend reservation concurrency.
+  const arrived = new Set<"A" | "B">();
+  let releaseBoth: (proceed: boolean) => void = () => {};
+  const bothReady = new Promise<boolean>((resolve) => {
+    releaseBoth = resolve;
+  });
+  const waitForOtherBuyer = (buyer: "A" | "B") => async (route: Route) => {
+    if (route.request().method() !== "POST") {
+      await route.continue();
+      return;
+    }
+    arrived.add(buyer);
+    if (arrived.size === 2) releaseBoth(true);
+    if (await bothReady) await route.continue();
+    else await route.abort();
+  };
+  await Promise.all([
+    pageA.route("**/backend/cart/items", waitForOtherBuyer("A")),
+    pageB.route("**/backend/cart/items", waitForOtherBuyer("B")),
+  ]);
+
+  const clickAddAndWait = async (
+    page: typeof pageA,
+    button: typeof buttonA,
+  ) => {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url().includes("/backend/cart/items") &&
+          res.request().method() === "POST",
+        { timeout: 30_000 },
+      ),
+      button.click(),
+    ]);
+    return response;
+  };
+
+  try {
+    const [responseA, responseB] = await Promise.all([
+      clickAddAndWait(pageA, buttonA),
+      clickAddAndWait(pageB, buttonB),
+    ]);
+    // Exactly one request acquires the hold; the other is a real API conflict.
+    expect(arrived.size).toBe(2);
+    expect([responseA.status(), responseB.status()].sort()).toEqual([201, 409]);
+  } finally {
+    // Unblock a pending route if the other buyer failed to issue its POST.
+    releaseBoth(false);
+  }
 
   // Let the React state update from each POST's response settle before
   // reading button text/error copy.

@@ -12,9 +12,7 @@ function markSampleRegion() {
  * Average linear luminance (0–1) under the mark corner. Same-origin photos only;
  * returns null when the canvas is tainted or dimensions are missing.
  */
-export function samplePhotoMarkLuminance(
-  img: HTMLImageElement,
-): number | null {
+export function samplePhotoMarkLuminance(img: HTMLImageElement): number | null {
   const { naturalWidth: nw, naturalHeight: nh } = img;
   if (!nw || !nh) return null;
 

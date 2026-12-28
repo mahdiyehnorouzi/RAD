@@ -48,11 +48,7 @@ export function HeroCard({
   const showsBack = isActive && turned;
   const digits = formatRadDigits(position, number, locale);
   const photoRef = useRef<HTMLImageElement>(null);
-  const markTone = usePhotoMarkTone(
-    photoRef,
-    visible && !showsBack,
-    card.src,
-  );
+  const markTone = usePhotoMarkTone(photoRef, visible && !showsBack, card.src);
   const photoSize = HERO_PHOTO_SIZE[card.src];
 
   return (
