@@ -502,14 +502,20 @@ test.describe("@commission Phase 5 production browser", () => {
       artist.page.getByTestId("production-stage").first(),
     ).toHaveAttribute("data-state", "current");
     await shots(artist.page, testInfo, "production-timeline");
-    const faWorkshop = artist.page.url();
-    const enWorkshop = faWorkshop.includes("lang=")
-      ? faWorkshop.replace(/lang=[a-z]+/, "lang=en")
-      : `${faWorkshop}${faWorkshop.includes("?") ? "&" : "?"}lang=en`;
-    await artist.page.goto(enWorkshop, { waitUntil: "domcontentloaded" });
+    // The locale screenshots exercise the canonical localized route directly.
+    // The legacy, unprefixed route is already exercised by bootstrap above.
+    const faWorkshop = `${state.storefrontUrl}/fa/workshop/${commissionId}`;
+    const enWorkshop = `${state.storefrontUrl}/en/workshop/${commissionId}`;
+    const enResponse = await artist.page.goto(enWorkshop, {
+      waitUntil: "domcontentloaded",
+    });
+    expect(enResponse?.ok()).toBe(true);
     await expect(artist.page.locator("html")).toHaveAttribute("dir", "ltr");
     await shots(artist.page, testInfo, "production-timeline-ltr");
-    await artist.page.goto(faWorkshop, { waitUntil: "domcontentloaded" });
+    const faResponse = await artist.page.goto(faWorkshop, {
+      waitUntil: "domcontentloaded",
+    });
+    expect(faResponse?.ok()).toBe(true);
     await expect(artist.page.locator("html")).toHaveAttribute("dir", "rtl");
 
     const form = artist.page.locator('[data-testid="progress-form"]');

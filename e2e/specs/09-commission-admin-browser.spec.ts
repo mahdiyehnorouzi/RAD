@@ -443,8 +443,15 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       },
     );
     await expect(
-      other.page.getByText(/پیدا نشد|یافت نشد|سفارشی وجود ندارد/),
+      other.page.getByRole("heading", {
+        name: "این سفارش اینجا نیست",
+        exact: true,
+      }),
     ).toBeVisible();
+    await expect(other.page.getByTestId("commission-status")).toHaveCount(0);
+    await expect(
+      other.page.getByText("ماگ آزمایشی برای سفارش اختصاصی", { exact: true }),
+    ).toHaveCount(0);
 
     const manager = await openAs(browser, "manager", 1440);
     await manager.page.goto(`${state.adminUrl}/commissions`, {
