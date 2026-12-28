@@ -474,6 +474,9 @@ export const fa = {
   makingRetry: "تلاش دوباره",
   makingBack: "بازگشت به سفارش‌های اختصاصی",
   makingMissing: "این مسیر ساخت پیدا نشد.",
+  makingDetailMissingTitle: "این سفارش اینجا نیست",
+  makingDetailMissingBody:
+    "ممکن است لینک قدیمی باشد یا سفارش از حسابت حذف شده باشد. از فهرست سفارش‌های اختصاصی دوباره انتخاب کن یا ایده‌ی تازه بفرست.",
   workshopEyebrow: "کارگاه هنرمند",
   workshopTitle: "کارگاه هنرمند",
   workshopBody:

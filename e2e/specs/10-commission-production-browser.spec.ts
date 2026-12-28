@@ -502,14 +502,20 @@ test.describe("@commission Phase 5 production browser", () => {
       artist.page.getByTestId("production-stage").first(),
     ).toHaveAttribute("data-state", "current");
     await shots(artist.page, testInfo, "production-timeline");
-    const faWorkshop = artist.page.url();
-    const enWorkshop = faWorkshop.includes("lang=")
-      ? faWorkshop.replace(/lang=[a-z]+/, "lang=en")
-      : `${faWorkshop}${faWorkshop.includes("?") ? "&" : "?"}lang=en`;
-    await artist.page.goto(enWorkshop, { waitUntil: "domcontentloaded" });
+    // The locale screenshots exercise the canonical localized route directly.
+    // The legacy, unprefixed route is already exercised by bootstrap above.
+    const faWorkshop = `${state.storefrontUrl}/fa/workshop/${commissionId}`;
+    const enWorkshop = `${state.storefrontUrl}/en/workshop/${commissionId}`;
+    const enResponse = await artist.page.goto(enWorkshop, {
+      waitUntil: "domcontentloaded",
+    });
+    expect(enResponse?.ok()).toBe(true);
     await expect(artist.page.locator("html")).toHaveAttribute("dir", "ltr");
     await shots(artist.page, testInfo, "production-timeline-ltr");
-    await artist.page.goto(faWorkshop, { waitUntil: "domcontentloaded" });
+    const faResponse = await artist.page.goto(faWorkshop, {
+      waitUntil: "domcontentloaded",
+    });
+    expect(faResponse?.ok()).toBe(true);
     await expect(artist.page.locator("html")).toHaveAttribute("dir", "rtl");
 
     const form = artist.page.locator('[data-testid="progress-form"]');
@@ -527,9 +533,15 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.production.progress",
     );
     await openCustomerTab(customer.page, "journey");
+    const customerJourney = customer.page.getByTestId(
+      "customer-journey-timeline",
+    );
+    await expect(customerJourney).toBeVisible();
+    await expect(customerJourney.getByRole("listitem")).toHaveCount(8);
     await expect(
-      customer.page.getByTestId("production-timeline"),
-    ).toBeVisible();
+      customerJourney.locator('[aria-current="step"]'),
+    ).toHaveAttribute("data-milestone", "production");
+    await expect(customer.page.getByTestId("production-panel")).toBeVisible();
 
     await artist.page.reload({ waitUntil: "domcontentloaded" });
     await walkStages(artist.page);
@@ -1053,9 +1065,14 @@ test.describe("@commission Phase 5 production browser", () => {
     expect(revealBody.reveals?.length ?? 0).toBeGreaterThan(0);
     await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("artwork-reveal")).toBeVisible();
+    const completedJourney = customer.page.getByTestId(
+      "customer-journey-timeline",
+    );
+    await expect(completedJourney).toBeVisible();
+    await expect(completedJourney.getByRole("listitem")).toHaveCount(8);
     await expect(
-      customer.page.getByTestId("production-timeline"),
-    ).toBeVisible();
+      completedJourney.locator('[aria-current="step"]'),
+    ).toHaveAttribute("data-milestone", "delivery");
     await shots(customer.page, testInfo, "completed-commission");
     await customer.page.goto(
       `${state.storefrontUrl}/making/${commissionId}?lang=en`,

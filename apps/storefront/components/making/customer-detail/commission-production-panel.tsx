@@ -53,9 +53,12 @@ const copy = {
 export function CommissionProductionPanel({
   commissionId,
   role,
+  embeddedJourney = false,
 }: {
   commissionId: string;
   role: "customer" | "artist";
+  /** Hides duplicate journey chrome when nested under the Journey tab (RAD-230). */
+  embeddedJourney?: boolean;
 }) {
   const { locale } = useLocale();
   const t = copy[locale];
@@ -148,14 +151,16 @@ export function CommissionProductionPanel({
 
   return (
     <section className="production-panel" data-testid="production-panel">
-      <header>
-        <h2>{t.title}</h2>
-        {view ? (
-          <p data-testid="production-status">
-            {view.operationalStatus} · {view.phase}
-          </p>
-        ) : null}
-      </header>
+      {embeddedJourney ? null : (
+        <header>
+          <h2>{t.title}</h2>
+          {view ? (
+            <p data-testid="production-status">
+              {view.operationalStatus} · {view.phase}
+            </p>
+          ) : null}
+        </header>
+      )}
       {error ? (
         <p
           className="production-error"
@@ -176,28 +181,35 @@ export function CommissionProductionPanel({
               {view.outstandingCustomerActions.join(" · ")}
             </p>
           ) : null}
-          <p data-testid="production-milestone">
-            {t.milestone}: {view.milestone.completed}/{view.milestone.total} (
-            {view.milestone.share}%)
-          </p>
-          <ol className="production-stages" data-testid="production-timeline">
-            {view.stages.map((stage) => (
-              <li
-                key={stage.id}
-                data-state={stage.state}
-                data-testid="production-stage"
+          {embeddedJourney ? null : (
+            <>
+              <p data-testid="production-milestone">
+                {t.milestone}: {view.milestone.completed}/{view.milestone.total}{" "}
+                ({view.milestone.share}%)
+              </p>
+              <ol
+                className="production-stages"
+                data-testid="production-timeline"
               >
-                <span>
-                  {stage.state === "completed"
-                    ? t.done
-                    : stage.state === "current"
-                      ? t.current
-                      : t.upcoming}
-                </span>
-                {locale === "fa" ? stage.label.fa : stage.label.en}
-              </li>
-            ))}
-          </ol>
+                {view.stages.map((stage) => (
+                  <li
+                    key={stage.id}
+                    data-state={stage.state}
+                    data-testid="production-stage"
+                  >
+                    <span>
+                      {stage.state === "completed"
+                        ? t.done
+                        : stage.state === "current"
+                          ? t.current
+                          : t.upcoming}
+                    </span>
+                    {locale === "fa" ? stage.label.fa : stage.label.en}
+                  </li>
+                ))}
+              </ol>
+            </>
+          )}
           <p>
             {t.original}:{" "}
             {formatDate(view.originalEstimatedCompletionAt, locale)} ·{" "}
@@ -392,7 +404,9 @@ export function CommissionProductionPanel({
                 }
               />
             ) : null}
-            {role === "customer" && view.actions.includes("open_case") ? (
+            {role === "customer" &&
+            view.actions.includes("open_case") &&
+            !embeddedJourney ? (
               <FileAction
                 label={
                   locale === "fa" ? "گزارش مغایرت" : "Report a discrepancy"
@@ -544,21 +558,57 @@ export function CommissionProductionPanel({
                 </button>
               </form>
             ) : null}
-            {role === "customer" && view.actions.includes("report_damage") ? (
-              <FileAction
-                label={locale === "fa" ? "گزارش آسیب" : "Report damage"}
-                disabled={saving}
-                testId="damage-report"
-                purpose="dispute_evidence"
-                onSubmit={(file, description) =>
-                  void run(
-                    "report_damage",
-                    { description },
-                    file,
-                    "dispute_evidence",
-                  )
-                }
-              />
+            {role === "customer" &&
+            (view.actions.includes("report_damage") ||
+              view.actions.includes("open_case")) ? (
+              <section
+                className="production-dispute"
+                data-testid="delivery-dispute"
+              >
+                <h3>
+                  {locale === "fa"
+                    ? "مشکل در تحویل یا مغایرت"
+                    : "Delivery issue or discrepancy"}
+                </h3>
+                {view.actions.includes("open_case") ? (
+                  <FileAction
+                    label={
+                      locale === "fa" ? "گزارش مغایرت" : "Report a discrepancy"
+                    }
+                    disabled={saving}
+                    testId="discrepancy-report"
+                    purpose="dispute_evidence"
+                    onSubmit={(file, description) =>
+                      void run(
+                        "open_case",
+                        {
+                          kind: "discrepancy",
+                          reason: description,
+                          description,
+                        },
+                        file,
+                        "dispute_evidence",
+                      )
+                    }
+                  />
+                ) : null}
+                {view.actions.includes("report_damage") ? (
+                  <FileAction
+                    label={locale === "fa" ? "گزارش آسیب" : "Report damage"}
+                    disabled={saving}
+                    testId="damage-report"
+                    purpose="dispute_evidence"
+                    onSubmit={(file, description) =>
+                      void run(
+                        "report_damage",
+                        { description },
+                        file,
+                        "dispute_evidence",
+                      )
+                    }
+                  />
+                ) : null}
+              </section>
             ) : null}
           </div>
         </>

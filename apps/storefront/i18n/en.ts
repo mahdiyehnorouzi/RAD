@@ -493,6 +493,9 @@ export const en = {
   makingRetry: "Try again",
   makingBack: "Back to custom orders",
   makingMissing: "This making path was not found.",
+  makingDetailMissingTitle: "This order is not here",
+  makingDetailMissingBody:
+    "The link may be outdated or the order is no longer on your account. Open it again from your custom orders list or send a new idea.",
   workshopEyebrow: "ARTIST WORKSHOP",
   workshopTitle: "Artist Workshop",
   workshopBody:

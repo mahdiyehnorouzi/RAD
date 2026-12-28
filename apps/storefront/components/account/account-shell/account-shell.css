@@ -17,6 +17,10 @@
   max-width: 62rem;
 }
 
+.account-shell[data-commission] .account-shell-main {
+  max-width: none;
+}
+
 .profile-panel {
   min-width: 0;
   width: 100%;
@@ -125,6 +129,16 @@
   font-size: 0.74rem;
   font-weight: 600;
   line-height: 1;
+}
+
+@media (--desktop) {
+  .account-shell[data-commission] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .account-shell[data-commission] .account-nav {
+    display: none;
+  }
 }
 
 /* Phones and tablets: the sidebar becomes a scrolling strip of pills. */
