@@ -355,6 +355,9 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     unreadCount > 0
       ? `${TAB_LABEL.conversation[locale]} (${unreadCount})`
       : TAB_LABEL.conversation[locale];
+  const reconciliationNotice = fa
+    ? "وضعیت بانک و سامانه در حال تطبیق است. دوباره پرداخت نکنید."
+    : "The bank and the ledger are being matched. Do not pay again.";
   const financialNotices = [
     ...noticeCopy(view.notices, locale),
     ...(paymentData?.receipts.some((item) => item.status === "pending_review")
@@ -364,13 +367,7 @@ export function CustomerMakingDetail({ id }: { id: string }) {
             : "A receipt is in review and is not counted as verified.",
         ]
       : []),
-    ...(money?.requiresReconciliation
-      ? [
-          fa
-            ? "وضعیت بانک و سامانه در حال تطبیق است. دوباره پرداخت نکنید."
-            : "The bank and the ledger are being matched. Do not pay again.",
-        ]
-      : []),
+    ...(money?.requiresReconciliation ? [reconciliationNotice] : []),
   ].filter((item, index, list) => list.indexOf(item) === index);
 
   return wrap(
@@ -392,6 +389,9 @@ export function CustomerMakingDetail({ id }: { id: string }) {
           </a>
           <div className={styles.heading}>
             <h1>{fa ? "سفارش اختصاصی من" : "My custom order"}</h1>
+            <h2 className={styles.orderTitle}>
+              {copy(commission.title, locale)}
+            </h2>
             <dl className={styles.identity}>
               <div>
                 <dt>{fa ? "شماره سفارش" : "Order number"}</dt>
@@ -604,6 +604,9 @@ export function CustomerMakingDetail({ id }: { id: string }) {
               {demo || !commission.lifecycle || !seen.agreement ? null : (
                 <CommissionPaymentPanel
                   commission={commission}
+                  reconciliationNoticeVisible={financialNotices.includes(
+                    reconciliationNotice,
+                  )}
                   onRefresh={async () => {
                     await refreshCommission(id);
                     setRemote(await fetchCommission(id));

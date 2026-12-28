@@ -62,6 +62,7 @@ export function CommissionJourneyTimeline({
     <ol
       className={styles.timeline}
       data-variant={variant}
+      data-testid={variant === "full" ? "customer-journey-timeline" : undefined}
       aria-label={fa ? "مسیر اثر" : "Journey"}
     >
       {CUSTOMER_MILESTONES.map((item, index) => {
@@ -73,7 +74,13 @@ export function CommissionJourneyTimeline({
               ? "current"
               : "upcoming";
         return (
-          <li key={item.id} className={styles.step} data-state={state}>
+          <li
+            key={item.id}
+            className={styles.step}
+            data-state={state}
+            data-milestone={item.id}
+            aria-current={state === "current" ? "step" : undefined}
+          >
             <span className={styles.marker} aria-hidden="true">
               <StudioIcon name={MILESTONE_ICON[item.id]} size={16} />
             </span>

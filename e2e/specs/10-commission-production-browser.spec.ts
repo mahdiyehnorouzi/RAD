@@ -527,9 +527,15 @@ test.describe("@commission Phase 5 production browser", () => {
       "commission.production.progress",
     );
     await openCustomerTab(customer.page, "journey");
+    const customerJourney = customer.page.getByTestId(
+      "customer-journey-timeline",
+    );
+    await expect(customerJourney).toBeVisible();
+    await expect(customerJourney.getByRole("listitem")).toHaveCount(8);
     await expect(
-      customer.page.getByTestId("production-timeline"),
-    ).toBeVisible();
+      customerJourney.locator('[aria-current="step"]'),
+    ).toHaveAttribute("data-milestone", "production");
+    await expect(customer.page.getByTestId("production-panel")).toBeVisible();
 
     await artist.page.reload({ waitUntil: "domcontentloaded" });
     await walkStages(artist.page);
@@ -1053,9 +1059,14 @@ test.describe("@commission Phase 5 production browser", () => {
     expect(revealBody.reveals?.length ?? 0).toBeGreaterThan(0);
     await openCustomerTab(customer.page, "journey");
     await expect(customer.page.getByTestId("artwork-reveal")).toBeVisible();
+    const completedJourney = customer.page.getByTestId(
+      "customer-journey-timeline",
+    );
+    await expect(completedJourney).toBeVisible();
+    await expect(completedJourney.getByRole("listitem")).toHaveCount(8);
     await expect(
-      customer.page.getByTestId("production-timeline"),
-    ).toBeVisible();
+      completedJourney.locator('[aria-current="step"]'),
+    ).toHaveAttribute("data-milestone", "delivery");
     await shots(customer.page, testInfo, "completed-commission");
     await customer.page.goto(
       `${state.storefrontUrl}/making/${commissionId}?lang=en`,

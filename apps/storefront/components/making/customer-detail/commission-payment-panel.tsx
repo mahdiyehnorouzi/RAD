@@ -18,8 +18,10 @@ const toman = new Intl.NumberFormat("fa-IR");
 export function CommissionPaymentPanel({
   commission,
   onRefresh,
+  reconciliationNoticeVisible = false,
 }: {
   commission: MakingCommission;
+  reconciliationNoticeVisible?: boolean;
   onRefresh: () => Promise<void>;
 }) {
   const { locale } = useLocale();
@@ -633,7 +635,8 @@ export function CommissionPaymentPanel({
           ))}
         </section>
       ) : null}
-      {returnState === "requires_reconciliation" ? (
+      {returnState === "requires_reconciliation" &&
+      !reconciliationNoticeVisible ? (
         <p role="alert">
           {locale === "fa"
             ? "وضعیت بانک و سامانه در حال تطبیق است. دوباره پرداخت نکنید."
