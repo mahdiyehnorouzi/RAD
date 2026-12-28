@@ -1034,13 +1034,19 @@ test.describe("@commission Phase 5 production browser", () => {
       "اثر همان توافق بود.",
       { timeout: 30_000 },
     );
-    const revealLoaded = customer.page.waitForResponse(
-      (response) =>
-        response.url().includes(`/commissions/${commissionId}/production`) &&
-        response.ok(),
-    );
-    await customer.page.reload({ waitUntil: "domcontentloaded" });
-    const revealResponse = await revealLoaded;
+    // After navigation, the isolated Next server can take longer than the
+    // normal action timeout to serve the first production request.
+    const [revealResponse] = await Promise.all([
+      customer.page.waitForResponse(
+        (response) =>
+          new URL(response.url()).pathname ===
+            `/backend/commissions/${commissionId}/production` &&
+          response.request().method() === "GET",
+        { timeout: 45_000 },
+      ),
+      customer.page.reload({ waitUntil: "domcontentloaded" }),
+    ]);
+    expect(revealResponse.ok(), await revealResponse.text()).toBe(true);
     const revealBody = (await revealResponse.json()) as {
       reveals?: unknown[];
     };

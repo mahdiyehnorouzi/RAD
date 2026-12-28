@@ -753,7 +753,19 @@ test("current commission journey screenshots", async ({ browser }) => {
     timeout: 30_000,
   });
   await save(customer.page, "customer", "customer-amendment", both, "making");
-  await customer.page.getByTestId("amendment-accept").click();
+  // Clicking initiates a command, not a completed amendment. Let the actual
+  // browser POST finish before checking the persisted state through the API.
+  const [amendmentAccepted] = await Promise.all([
+    customer.page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname ===
+          `/backend/commissions/${commissionId}/production` &&
+        response.request().method() === "POST",
+      { timeout: 45_000 },
+    ),
+    customer.page.getByTestId("amendment-accept").click(),
+  ]);
+  expect(amendmentAccepted.status(), await amendmentAccepted.text()).toBe(201);
   await expect
     .poll(async () => {
       const view = await artist.context.request.get(
