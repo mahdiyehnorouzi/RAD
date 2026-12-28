@@ -21,7 +21,7 @@ export function customerIdeaText(concept: string, locale: "fa" | "en"): string {
   return joined || lines[0]?.trim() || "";
 }
 
-export function commissionFormLabel(
+function commissionFormLabel(
   brief: MakingCommission["brief"],
   locale: "fa" | "en",
 ): string | null {
