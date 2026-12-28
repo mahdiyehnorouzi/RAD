@@ -3,7 +3,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { samplePhotoMarkLuminance } from "@/lib/image/sample-photo-luminance";
 
-export type PhotoMarkTone = "light" | "dark";
+type PhotoMarkTone = "light" | "dark";
 
 const MARK_LUMINANCE_THRESHOLD = 0.54;
 
@@ -25,7 +25,8 @@ export function usePhotoMarkTone(
     const img = imageRef.current;
     if (!img) return;
 
-    const measure = () => setTone(toneFromLuminance(samplePhotoMarkLuminance(img)));
+    const measure = () =>
+      setTone(toneFromLuminance(samplePhotoMarkLuminance(img)));
 
     measure();
     img.addEventListener("load", measure);
