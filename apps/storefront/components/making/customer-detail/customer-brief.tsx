@@ -8,6 +8,14 @@ import {
   permissionView,
   safeAttachmentSrc,
 } from "../brief-display";
+import {
+  commissionCategoryLabel,
+  commissionSizeLabel,
+  commissionSubcategoryLabel,
+  commissionTimelineLabel,
+  customerIdeaText,
+} from "@/lib/making/commission-summary";
+import styles from "./customer-brief.module.css";
 
 function BriefImage({ src, alt }: { src: string; alt: string }) {
   const { locale } = useLocale();
@@ -35,6 +43,11 @@ function BriefImage({ src, alt }: { src: string; alt: string }) {
   );
 }
 
+function meaningful(value: string | undefined | null) {
+  const text = value?.trim() ?? "";
+  return text || null;
+}
+
 export function CustomerBrief({
   commission,
 }: {
@@ -42,6 +55,7 @@ export function CustomerBrief({
 }) {
   const { locale, t } = useLocale();
   const fa = locale === "fa";
+  const idea = customerIdeaText(commission.brief.concept, locale);
   const images = [
     ...(commission.brief.images ?? []),
     ...(commission.brief.image &&
@@ -55,131 +69,144 @@ export function CustomerBrief({
   const voiceMissing = Boolean(commission.brief.voice) && !voice;
   const swatches = colorSwatches(commission.brief.colors, locale);
   const permission = permissionView(commission.brief.permission, locale);
-  const rows: Array<{ label: string; value: string }> = [
-    {
-      label: fa ? "چه چیزی می‌خواهید" : "What you want",
-      value: commission.brief.concept,
-    },
-    {
-      label: fa ? "اندازه" : "Size",
-      value: commission.brief.dimensions,
-    },
-    {
-      label: fa ? "جنس" : "Material",
-      value: commission.brief.material,
-    },
-    {
-      label: fa ? "کاربرد" : "How you will use it",
-      value: commission.brief.intendedUse,
-    },
-    {
-      label: fa ? "بودجه" : "Budget",
-      value: commission.brief.budget,
-    },
-    {
-      label: fa ? "حس کار" : "Mood",
-      value: commission.brief.feeling ?? "",
-    },
-    {
-      label: fa ? "آزادی سازنده" : "How free the maker is",
-      value:
-        typeof commission.brief.freedom === "number"
-          ? `${commission.brief.freedom}%`
-          : "",
-    },
-  ].filter((row) => Boolean(row.value.trim()));
+  const size = commissionSizeLabel(commission.brief, locale);
+  const timeline = commissionTimelineLabel(commission.brief, locale);
+  const usage = meaningful(commission.brief.intendedUse);
+  const category = commissionCategoryLabel(commission.brief, locale);
+  const subcategory = commissionSubcategoryLabel(commission.brief, locale);
   const [audioError, setAudioError] = useState(false);
-  const hasBody =
-    rows.length > 0 ||
+
+  const detailRows = [
+    usage ? { label: fa ? "کاربرد" : "Use", value: usage } : null,
+    category ? { label: fa ? "دسته‌بندی" : "Category", value: category } : null,
+    subcategory && subcategory !== category
+      ? { label: fa ? "زیردسته‌بندی" : "Subcategory", value: subcategory }
+      : null,
+    timeline
+      ? { label: fa ? "زمان درخواستی" : "Timing", value: timeline }
+      : null,
+    size ? { label: fa ? "ابعاد" : "Size", value: size } : null,
+    meaningful(commission.brief.budget)
+      ? {
+          label: fa ? "بودجه" : "Budget",
+          value: commission.brief.budget.trim(),
+        }
+      : null,
+    meaningful(commission.brief.material)
+      ? {
+          label: fa ? "جنس" : "Material",
+          value: commission.brief.material.trim(),
+        }
+      : null,
+    meaningful(commission.brief.feeling)
+      ? {
+          label: fa ? "حس کار" : "Mood",
+          value: commission.brief.feeling!.trim(),
+        }
+      : null,
+    typeof commission.brief.freedom === "number"
+      ? {
+          label: fa ? "آزادی سازنده" : "Maker freedom",
+          value: `${commission.brief.freedom}%`,
+        }
+      : null,
+  ].filter((row): row is { label: string; value: string } => Boolean(row));
+
+  const hasIdea =
+    Boolean(idea) || images.length > 0 || Boolean(voice) || voiceMissing;
+  const hasDetails =
+    detailRows.length > 0 ||
     swatches.length > 0 ||
-    permission.state !== "missing" ||
-    images.length > 0 ||
-    Boolean(voice) ||
-    voiceMissing;
-  if (!hasBody) return null;
+    permission.state !== "missing";
+  if (!hasIdea && !hasDetails) return null;
 
   return (
-    <section
-      className="making-brief-block"
-      aria-labelledby="making-brief-title"
-    >
-      <h2 id="making-brief-title">
-        {fa ? "آنچه برای ساخت فرستادید" : "What you sent to be made"}
-      </h2>
-      {rows.length ? (
-        <dl className="making-brief">
-          {rows.map((row) => (
-            <div key={row.label}>
-              <dt>{row.label}</dt>
-              <dd>{row.value}</dd>
-            </div>
-          ))}
-          {swatches.length ? (
-            <div>
-              <dt>{fa ? "رنگ‌های انتخاب‌شده" : "Selected colours"}</dt>
-              <dd>
-                <ul className="making-swatches">
-                  {swatches.map((swatch) => (
-                    <li key={swatch.key}>
-                      {swatch.background ? (
-                        <i
-                          style={{ background: swatch.background }}
-                          aria-hidden="true"
-                        />
-                      ) : null}
-                      <span>{swatch.label}</span>
-                    </li>
-                  ))}
-                </ul>
-              </dd>
+    <div className={styles.stack}>
+      {hasIdea ? (
+        <section className={styles.card} aria-labelledby="making-brief-title">
+          <h2 id="making-brief-title">{fa ? "ایده‌ی تو" : "Your idea"}</h2>
+          {idea ? <p className={styles.idea}>{idea}</p> : null}
+          {voice ? (
+            <div className="making-voice">
+              <audio
+                controls
+                src={voice}
+                aria-label={fa ? "صدای ایده‌ی شما" : "Your recorded idea"}
+                onError={() => setAudioError(true)}
+              />
+              {audioError ? (
+                <p className="making-file-error" role="alert">
+                  {fa
+                    ? "این فایل صوتی پخش نشد."
+                    : "This audio could not be played."}
+                </p>
+              ) : null}
+              <a href={voice} download>
+                {fa ? "دانلود صدا" : "Download audio"}
+              </a>
             </div>
           ) : null}
-          {permission.state === "missing" ? null : (
-            <div>
-              <dt>{fa ? "اجازه غافلگیری" : "Room for surprise"}</dt>
-              <dd>{permission.text}</dd>
-            </div>
-          )}
-        </dl>
-      ) : null}
-      {voice ? (
-        <div className="making-voice">
-          <audio
-            controls
-            src={voice}
-            aria-label={fa ? "صدای ایده‌ی شما" : "Your recorded idea"}
-            onError={() => setAudioError(true)}
-          />
-          {audioError ? (
-            <p className="making-file-error" role="alert">
+          {voiceMissing ? (
+            <p className="making-file-error">
               {fa
-                ? "این فایل صوتی پخش نشد."
-                : "This audio could not be played."}
+                ? "فایل صوتی این درخواست در دسترس نیست."
+                : "The audio for this request is not available."}
             </p>
           ) : null}
-          <a href={voice} download>
-            {fa ? "دانلود صدا" : "Download audio"}
-          </a>
-        </div>
+          {images.length ? (
+            <ul className="making-brief-images">
+              {images.map((src, index) => (
+                <BriefImage
+                  key={`${src.slice(0, 24)}-${index}`}
+                  src={src}
+                  alt={t("generatedAlt")}
+                />
+              ))}
+            </ul>
+          ) : null}
+        </section>
       ) : null}
-      {voiceMissing ? (
-        <p className="making-file-error">
-          {fa
-            ? "فایل صوتی این درخواست در دسترس نیست."
-            : "The audio for this request is not available."}
-        </p>
+      {hasDetails ? (
+        <section className={styles.card} aria-labelledby="making-details-title">
+          <h2 id="making-details-title">
+            {fa ? "جزئیات ثبت‌شده" : "Submitted details"}
+          </h2>
+          <dl className={styles.rows}>
+            {detailRows.map((row) => (
+              <div key={row.label}>
+                <dt>{row.label}</dt>
+                <dd>{row.value}</dd>
+              </div>
+            ))}
+            {swatches.length ? (
+              <div>
+                <dt>{fa ? "رنگ‌های انتخاب‌شده" : "Selected colours"}</dt>
+                <dd>
+                  <ul className={`making-swatches ${styles.swatches}`}>
+                    {swatches.map((swatch) => (
+                      <li key={swatch.key}>
+                        {swatch.background ? (
+                          <i
+                            style={{ background: swatch.background }}
+                            aria-hidden="true"
+                          />
+                        ) : null}
+                        <span>{swatch.label}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </dd>
+              </div>
+            ) : null}
+            {permission.state === "missing" ? null : (
+              <div>
+                <dt>{fa ? "آزادی خلاقه هنرمند" : "Artist creative freedom"}</dt>
+                <dd>{permission.text}</dd>
+              </div>
+            )}
+          </dl>
+        </section>
       ) : null}
-      {images.length ? (
-        <ul className="making-brief-images">
-          {images.map((src, index) => (
-            <BriefImage
-              key={`${src.slice(0, 24)}-${index}`}
-              src={src}
-              alt={t("generatedAlt")}
-            />
-          ))}
-        </ul>
-      ) : null}
-    </section>
+    </div>
   );
 }

@@ -1,0 +1,100 @@
+.timeline {
+  position: relative;
+  display: grid;
+  gap: 0.15rem;
+  margin: 0;
+  padding: 0.85rem 0.8rem;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--paper);
+}
+
+.timeline::before {
+  content: "";
+  position: absolute;
+  inset-block: 1.7rem 1.7rem;
+  inset-inline-start: 1.72rem;
+  width: 1.5px;
+  background: color-mix(in srgb, var(--sand) 65%, var(--line));
+}
+
+.step {
+  position: relative;
+  display: grid;
+  grid-template-columns: 2.15rem minmax(0, 1fr);
+  gap: 0.7rem;
+  align-items: start;
+  min-width: 0;
+  padding: 0.55rem 0.45rem;
+  border-radius: 12px;
+}
+
+.marker {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 2.15rem;
+  height: 2.15rem;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--muted);
+}
+
+.step[data-state="done"] .marker {
+  border-color: color-mix(in srgb, var(--moss) 45%, var(--line));
+  color: var(--moss);
+}
+
+.step[data-state="current"] {
+  background: color-mix(in srgb, var(--sand) 32%, var(--paper));
+}
+
+.step[data-state="current"] .marker {
+  border-color: var(--moss);
+  background: var(--moss);
+  color: var(--paper);
+}
+
+.step[data-state="upcoming"] .label {
+  color: var(--muted);
+}
+
+.body {
+  min-width: 0;
+  padding-top: 0.28rem;
+}
+
+.label {
+  margin: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.hint,
+.done {
+  margin: 0.25rem 0 0;
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.65;
+}
+
+.done {
+  color: var(--moss);
+  font-weight: 600;
+}
+
+.timeline[data-variant="sidebar"] {
+  padding: 0.7rem 0.55rem;
+}
+
+.timeline[data-variant="sidebar"] .step {
+  padding: 0.42rem 0.35rem;
+}
+
+.timeline[data-variant="sidebar"] .label {
+  font-size: 0.84rem;
+}

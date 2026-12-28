@@ -1,0 +1,60 @@
+.rad-skeleton {
+  display: block;
+  border-radius: var(--rad-radius-control);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--rad-color-border) 35%, transparent) 0%,
+    color-mix(in srgb, var(--rad-color-border) 55%, transparent) 45%,
+    color-mix(in srgb, var(--rad-color-border) 35%, transparent) 100%
+  );
+  background-size: 200% 100%;
+  animation: rad-skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+.rad-skeleton-screen {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.rad-skeleton-card {
+  display: grid;
+  gap: 0.55rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--rad-color-border);
+  border-radius: var(--rad-radius-control);
+  background: var(--rad-color-surface);
+}
+
+.rad-skeleton-line {
+  height: 0.85rem;
+}
+
+.rad-skeleton-line.short {
+  width: 42%;
+}
+
+.rad-skeleton-line.medium {
+  width: 68%;
+}
+
+.rad-skeleton-circle {
+  width: 2.5rem;
+  height: 2.5rem;
+  border-radius: 50%;
+}
+
+@keyframes rad-skeleton-pulse {
+  0% {
+    background-position: 100% 0;
+  }
+  100% {
+    background-position: -100% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rad-skeleton {
+    animation: none;
+    background: color-mix(in srgb, var(--rad-color-border) 45%, transparent);
+  }
+}

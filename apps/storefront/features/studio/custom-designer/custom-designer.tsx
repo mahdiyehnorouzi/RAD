@@ -227,7 +227,7 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
 
   if (sentId) {
     return (
-      <div className={styles.cdShell} ref={shell}>
+      <div className={styles.cdShell} data-sent="" ref={shell}>
         <SentNotice commissionId={sentId} onAnother={startAnother} />
       </div>
     );

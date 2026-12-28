@@ -116,6 +116,62 @@ export const STUDIO_ICONS = {
     ],
   },
   upload: { width: 1.8, shapes: [{ d: "M12 16V5m-4 4 4-4 4 4M5 14v5h14v-5" }] },
+  layers: {
+    width: 1.7,
+    shapes: [
+      { d: "m12 3 9 5-9 5-9-5 9-5Z" },
+      { d: "m3 12 9 5 9-5" },
+      { d: "m3 16 9 5 9-5" },
+    ],
+  },
+  chat: {
+    width: 1.7,
+    shapes: [{ d: "M5 6h14v9H9l-4 3V6Z" }],
+  },
+  handshake: {
+    width: 1.7,
+    shapes: [
+      { d: "M8 13 4.5 9.5 8 6l3.2 2.4" },
+      { d: "m16 13 3.5-3.5L16 6l-3.2 2.4" },
+      { d: "M8 13c1.6 2.2 6.4 2.2 8 0" },
+      { d: "M9.5 15.5 8 19M14.5 15.5 16 19" },
+    ],
+  },
+  card: {
+    width: 1.7,
+    shapes: [{ d: "M3.5 7h17v10h-17z" }, { d: "M3.5 10.5h17" }],
+  },
+  vase: {
+    width: 1.7,
+    shapes: [
+      {
+        d: "M9 3h6l-.8 3.2C16.6 8 18 10.6 18 14a6 6 0 0 1-12 0c0-3.4 1.4-6 3.8-7.8L9 3Z",
+      },
+    ],
+  },
+  gift: {
+    width: 1.7,
+    shapes: [
+      { d: "M4 11h16v9H4z" },
+      { d: "M12 11v9" },
+      { d: "M3.5 8h17v3h-17z" },
+      {
+        d: "M12 8c0-2.4-1.6-4-3.2-4S6.5 6 8.2 7.2C9.4 8 12 8 12 8Zm0 0c0-2.4 1.6-4 3.2-4S17.5 6 15.8 7.2C14.6 8 12 8 12 8Z",
+      },
+    ],
+  },
+  person: {
+    width: 1.7,
+    shapes: [{ cx: 12, cy: 8, r: 3 }, { d: "M5.5 19.5c1.4-3.4 11.6-3.4 13 0" }],
+  },
+  leaf: {
+    width: 1.6,
+    shapes: [
+      { d: "M12 20c.2-6.4 3.6-11.2 8.4-13.2C19.2 12.2 16 16.4 12 20Z" },
+      { d: "M12 20c-.2-6.4-3.6-11.2-8.4-13.2C4.8 12.2 8 16.4 12 20Z" },
+      { d: "M12 20V8.5" },
+    ],
+  },
 } satisfies Record<string, { width: number; shapes: IconShape[] }>;
 
 export type StudioIconName = keyof typeof STUDIO_ICONS;

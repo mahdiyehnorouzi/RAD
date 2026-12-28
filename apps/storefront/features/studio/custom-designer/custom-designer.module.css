@@ -6,6 +6,12 @@
   scroll-margin-top: calc(var(--header-height) + 1rem);
 }
 
+.cdShell[data-sent] {
+  width: min(100%, 72rem);
+  margin-inline: auto;
+  padding: clamp(1rem, 3vw, 2rem) var(--page) clamp(2.5rem, 6vw, 4rem);
+}
+
 /* Step frame */
 
 .cdForm {
