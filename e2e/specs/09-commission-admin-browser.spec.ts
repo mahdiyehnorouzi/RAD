@@ -481,6 +481,8 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await manager.page.setViewportSize({ width: 1440, height: 900 });
     await expect(commissionCard).toBeVisible();
     await openAdminCommission(manager.page, state.adminUrl, commissionId!);
+    // New requests open on the decision tab; select the submitted brief.
+    await manager.page.getByRole("tab", { name: "خلاصه", exact: true }).click();
     await expect(
       manager.page
         .locator(".commission-facts")
