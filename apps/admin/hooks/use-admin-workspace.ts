@@ -461,6 +461,30 @@ export function useAdminWorkspace() {
         setUser(payload.user);
         setAuthStatus("authenticated");
       },
+      async requestAdminOtp(phone: string) {
+        return api<{ message: string; expiresInSeconds: number }>(
+          "/auth/admin/otp/request",
+          { method: "POST", body: JSON.stringify({ phone }) },
+        );
+      },
+      async loginWithOtp(input: { phone: string; code: string }) {
+        setError("");
+        const payload = await api<{ user: AuthUser }>(
+          "/auth/admin/otp/signin",
+          {
+            method: "POST",
+            body: JSON.stringify(input),
+          },
+        );
+        if (!payload.user.adminRole) {
+          await api("/auth/logout", { method: "POST" });
+          setUser(null);
+          setAuthStatus("unauthenticated");
+          throw new Error("این حساب به دفتر کوره دسترسی ندارد.");
+        }
+        setUser(payload.user);
+        setAuthStatus("authenticated");
+      },
       async forgotPassword(email: string) {
         return api<{ message: string }>("/auth/password/forgot", {
           method: "POST",
@@ -858,12 +882,13 @@ export function useAdminWorkspace() {
           items.map((item) => (item.id === saved.id ? saved : item)),
         );
       },
-      async inviteMember(member: AdminMember) {
+      async inviteMember(member: AdminMember & { phone?: string }) {
         const saved = await api<AdminMember>("/admin/members", {
           method: "POST",
           body: JSON.stringify({
             name: member.name,
-            email: member.email,
+            ...(member.email?.trim() ? { email: member.email.trim() } : {}),
+            ...(member.phone?.trim() ? { phone: member.phone.trim() } : {}),
             role: member.role,
           }),
         });

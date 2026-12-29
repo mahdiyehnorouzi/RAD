@@ -1,7 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button } from "@rad/ui";
+import { Button, NativeSelect } from "@rad/ui";
+import {
+  COMMISSION_NOTIFICATION_STATUS_OPTIONS,
+  commissionNotificationEventLabel,
+  commissionNotificationRoleLabel,
+  commissionNotificationStatusLabel,
+  commissionSmsModeLabel,
+} from "@rad/types";
 import { api } from "../lib/api";
 
 type NotificationRow = {
@@ -24,17 +31,15 @@ type NotificationList = {
   mode: string;
 };
 
-const statuses = [
-  "",
-  "pending",
-  "processing",
-  "submitted",
-  "delivered",
-  "retry_scheduled",
-  "failed",
-  "suppressed",
-  "reconciliation_required",
-];
+function formatWhen(value: string | null) {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("fa-IR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(date);
+}
 
 export function CommissionNotificationPanel({
   commissionId,
@@ -88,24 +93,25 @@ export function CommissionNotificationPanel({
   return (
     <section data-testid="commission-notifications">
       <p>
-        حالت پیامک: {rows?.mode ?? "…"} · قالب تأییدشده:{" "}
+        حالت پیامک: {rows ? commissionSmsModeLabel(rows.mode) : "…"} · قالب
+        تأییدشده:{" "}
         {rows?.templatesConfigured
           ? "پیکربندی شده"
           : "هنوز شناسه قالب زنده ندارد"}
       </p>
       <label>
         وضعیت
-        <select
+        <NativeSelect
           value={status}
           data-testid="notification-status-filter"
           onChange={(event) => setStatus(event.target.value)}
         >
-          {statuses.map((item) => (
+          {COMMISSION_NOTIFICATION_STATUS_OPTIONS.map((item) => (
             <option key={item || "all"} value={item}>
-              {item || "همه"}
+              {item ? commissionNotificationStatusLabel(item) : "همه"}
             </option>
           ))}
-        </select>
+        </NativeSelect>
       </label>
       {error ? <p role="alert">{error}</p> : null}
       <div className="commission-notification-scroll">
@@ -133,14 +139,20 @@ export function CommissionNotificationPanel({
               const canAct = financial ? canReviewFinance : canWrite;
               return (
                 <tr key={row.id} data-testid={`notification-${row.status}`}>
-                  <td>{row.eventType}</td>
-                  <td>{row.recipientRole}</td>
+                  <td>
+                    <span title={row.eventType}>
+                      {commissionNotificationEventLabel(row.eventType)}
+                    </span>
+                  </td>
+                  <td>{commissionNotificationRoleLabel(row.recipientRole)}</td>
                   <td>{row.maskedPhone ?? "—"}</td>
-                  <td>{row.status}</td>
+                  <td>{commissionNotificationStatusLabel(row.status)}</td>
                   <td>{row.attemptCount}</td>
-                  <td>{row.providerReference ?? "—"}</td>
+                  <td className="commission-card-id">
+                    {row.providerReference ?? "—"}
+                  </td>
                   <td>{row.errorCategory ?? "—"}</td>
-                  <td>{row.nextAttemptAt ?? "—"}</td>
+                  <td>{formatWhen(row.nextAttemptAt)}</td>
                   <td>
                     {canAct &&
                     [

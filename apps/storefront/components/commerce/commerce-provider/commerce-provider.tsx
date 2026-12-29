@@ -45,7 +45,11 @@ type CommerceContextValue = {
     password: string;
   }) => Promise<void>;
   /** Texts a sign-in code; the API enforces cooldown and rate limits. */
-  requestOtp: (phone: string) => Promise<{ expiresInSeconds: number }>;
+  requestOtp: (phone: string) => Promise<{
+    expiresInSeconds: number;
+    message?: string;
+    devCode?: string;
+  }>;
   /** `/auth/otp/signin`: the API signs in by verified phone only. */
   signInWithOtp: (input: { phone: string; code: string }) => Promise<AuthUser>;
   logout: () => Promise<void>;
@@ -316,7 +320,7 @@ export function CommerceProvider({ children }: { children: React.ReactNode }) {
         await syncSession();
       },
       requestOtp: (phone) =>
-        api<{ message: string; expiresInSeconds: number }>(
+        api<{ message: string; expiresInSeconds: number; devCode?: string }>(
           "/auth/otp/request",
           {
             method: "POST",

@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { Plus, ShieldCheck } from "lucide-react";
-import { Button } from "@rad/ui";
+import { Button, NativeSelect } from "@rad/ui";
 import {
   roleLabels,
   type AdminMember,
@@ -120,7 +120,7 @@ export function Members({
                   label={member.status === "active" ? "فعال" : "دعوت‌شده"}
                   tone={member.status === "active" ? "green" : "muted"}
                 />
-                <select
+                <NativeSelect
                   value={member.role}
                   disabled={
                     !canWrite || member.role === "owner" || pendingId !== null
@@ -138,7 +138,7 @@ export function Members({
                       {label}
                     </option>
                   ))}
-                </select>
+                </NativeSelect>
                 {canWrite && member.status === "invited" && (
                   <Button
                     className="member-resend"
@@ -183,6 +183,7 @@ export function InviteDialog({
 }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [phone, setPhone] = useState("");
   const [role, setRole] = useState<AdminRole>("viewer");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -199,8 +200,16 @@ export function InviteDialog({
         onSubmit={(event) => {
           event.preventDefault();
           if (saving) return;
-          if (!name.trim() || !/^\S+@\S+\.\S+$/.test(email.trim())) {
-            setError("نام و ایمیل معتبر را وارد کنید.");
+          const emailValue = email.trim().toLowerCase();
+          const phoneDigits = phone.replace(/\D/g, "");
+          const hasEmail = /^\S+@\S+\.\S+$/.test(emailValue);
+          const hasPhone = /^09\d{9}$/.test(
+            phoneDigits.length === 10 && phoneDigits.startsWith("9")
+              ? `0${phoneDigits}`
+              : phoneDigits,
+          );
+          if (!name.trim() || (!hasEmail && !hasPhone)) {
+            setError("نام و ایمیل یا شماره موبایل معتبر را وارد کنید.");
             return;
           }
           setError("");
@@ -210,10 +219,15 @@ export function InviteDialog({
               await onInvite({
                 id: crypto.randomUUID(),
                 name: name.trim(),
-                email: email.trim().toLowerCase(),
+                email: hasEmail ? emailValue : "",
+                phone: hasPhone
+                  ? phoneDigits.length === 10 && phoneDigits.startsWith("9")
+                    ? `0${phoneDigits}`
+                    : phoneDigits
+                  : undefined,
                 role,
                 status: "invited",
-              });
+              } as AdminMember & { phone?: string });
             } catch (caught) {
               setError(
                 caught instanceof Error && caught.message
@@ -232,7 +246,7 @@ export function InviteDialog({
             onChange={(event) => setName(event.target.value)}
           />
         </Field>
-        <Field label="ایمیل" error={error}>
+        <Field label="ایمیل (اختیاری اگر موبایل دارید)" error={error}>
           <input
             dir="ltr"
             type="email"
@@ -241,8 +255,18 @@ export function InviteDialog({
             aria-invalid={Boolean(error)}
           />
         </Field>
+        <Field label="شماره موبایل (برای دعوت پیامکی)">
+          <input
+            dir="ltr"
+            inputMode="tel"
+            autoComplete="tel"
+            value={phone}
+            onChange={(event) => setPhone(event.target.value)}
+            placeholder="۰۹۱۲۳۴۵۶۷۸۹"
+          />
+        </Field>
         <Field label="سطح دسترسی">
-          <select
+          <NativeSelect
             value={role}
             onChange={(event) => setRole(event.target.value as AdminRole)}
           >
@@ -253,7 +277,7 @@ export function InviteDialog({
                   {label}
                 </option>
               ))}
-          </select>
+          </NativeSelect>
         </Field>
         <div className="dialog-actions">
           <Button variant="secondary" type="button" onClick={onClose}>

@@ -1,18 +1,32 @@
-import { ApiProperty } from "@nestjs/swagger";
-import { IsEmail, IsIn, IsString, MinLength } from "class-validator";
+import { ApiPropertyOptional } from "@nestjs/swagger";
+import {
+  IsEmail,
+  IsIn,
+  IsOptional,
+  IsString,
+  MinLength,
+  ValidateIf,
+} from "class-validator";
 import type { AdminRole } from "@rad/types";
 
 export class InviteMemberDto {
-  @ApiProperty({ example: "Sara Ahmadi" })
+  @ApiPropertyOptional({ example: "Sara Ahmadi" })
   @IsString()
   @MinLength(1)
   name!: string;
 
-  @ApiProperty({ example: "editor@rad.studio" })
+  @ApiPropertyOptional({ example: "editor@rad.studio" })
+  @ValidateIf((body: InviteMemberDto) => !body.phone?.trim())
   @IsEmail()
-  email!: string;
+  email?: string;
 
-  @ApiProperty({
+  @ApiPropertyOptional({ example: "09123456789" })
+  @ValidateIf((body: InviteMemberDto) => !body.email?.trim())
+  @IsString()
+  @MinLength(10)
+  phone?: string;
+
+  @ApiPropertyOptional({
     example: "editor",
     enum: ["manager", "editor", "viewer", "finance"],
   })

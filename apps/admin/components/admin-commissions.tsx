@@ -27,7 +27,18 @@ import {
   Tag,
   X,
 } from "lucide-react";
-import { AdminMessageComposer, AdminSearchField, Button } from "@rad/ui";
+import {
+  AdminMessageComposer,
+  AdminSearchField,
+  Button,
+  CardListSkeleton,
+  Checkbox,
+  FileInput,
+  NativeSelect,
+  Radio,
+  TextArea,
+  TextField,
+} from "@rad/ui";
 import { CommissionProductionPanel } from "./commission-production-panel";
 import { CommissionNotificationPanel } from "./commission-notification-panel";
 import {
@@ -347,11 +358,10 @@ export function AdminCommissions({
     };
   }, []);
 
-  const selectedId = useMemo(
+  const resolvedId = useMemo(
     () => resolveCommissionSelection(commissions, requestedId),
     [commissions, requestedId],
   );
-  const selected = commissions.find((item) => item.id === selectedId) ?? null;
 
   // Same scroll-to-top-on-open / restore-on-close fix as AdminOrders: on
   // mobile, opening a Custom Order replaces the list in place rather than
@@ -361,9 +371,6 @@ export function AdminCommissions({
   // Back (the popstate listener below, re-reading the hash) — both just
   // change this same value, so useDetailScrollRestore treats them the same
   // way and a test against one covers the other.
-  const detailScrollId = isMobile && selected ? selectedId : null;
-  const { saveScroll } = useDetailScrollRestore(detailScrollId);
-
   // BUG-03: merely opening a commission must not mark its messages read.
   // Each customer message is marked individually, only once it scrolls
   // into view. An order notice (no customer message) is marked from the
@@ -450,6 +457,19 @@ export function AdminCommissions({
     ],
   );
 
+  const activeId = useMemo(() => {
+    if (resolvedId && filtered.some((item) => item.id === resolvedId)) {
+      return resolvedId;
+    }
+    if (isMobile) return null;
+    return filtered[0]?.id ?? null;
+  }, [resolvedId, filtered, isMobile]);
+  const selected = commissions.find((item) => item.id === activeId) ?? null;
+  const showDetail =
+    Boolean(selected) && (!isMobile || resolvedId === selected?.id);
+  const detailScrollId = isMobile && showDetail ? activeId : null;
+  const { saveScroll } = useDetailScrollRestore(detailScrollId);
+
   const selectCommission = (id: string) => {
     if (isMobile) saveScroll();
     setRequestedId(id);
@@ -497,7 +517,7 @@ export function AdminCommissions({
 
   return (
     <section
-      className={`paper-panel data-view commission-view${selected ? " has-detail" : ""}`}
+      className={`paper-panel data-view orders-workspace commission-view${showDetail && isMobile ? " is-detail" : ""}`}
     >
       <div className="view-heading">
         <div>
@@ -522,7 +542,7 @@ export function AdminCommissions({
       <div className="toolbar">
         <label>
           صف عملیاتی
-          <select
+          <NativeSelect
             value={queueBucket}
             aria-label="صف عملیاتی سفارش اختصاصی"
             onChange={(event) => setQueueBucket(event.target.value)}
@@ -543,7 +563,7 @@ export function AdminCommissions({
             <option value="dispatched">ارسال‌شده</option>
             <option value="delivery_issue">مشکل تحویل</option>
             <option value="completed">تکمیل‌شده</option>
-          </select>
+          </NativeSelect>
         </label>
         <AdminSearchField
           ref={inputRef}
@@ -557,7 +577,7 @@ export function AdminCommissions({
       <div className="commission-filters">
         <label>
           دسته
-          <select
+          <NativeSelect
             aria-label="فیلتر دسته سفارش"
             value={categoryFilter}
             onChange={(event) => setCategoryFilter(event.target.value)}
@@ -568,11 +588,11 @@ export function AdminCommissions({
                 {category}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <label>
           هنرمند
-          <select
+          <NativeSelect
             aria-label="فیلتر هنرمند سفارش"
             value={artistFilter}
             onChange={(event) => setArtistFilter(event.target.value)}
@@ -584,11 +604,11 @@ export function AdminCommissions({
                 {name}
               </option>
             ))}
-          </select>
+          </NativeSelect>
         </label>
         <label>
           پرداخت
-          <select
+          <NativeSelect
             aria-label="فیلتر پرداخت سفارش"
             value={paymentFilter}
             onChange={(event) => setPaymentFilter(event.target.value)}
@@ -601,25 +621,19 @@ export function AdminCommissions({
             <option value="rejected">رسید رد شده</option>
             <option value="failed">ناموفق</option>
             <option value="refunded">بازپرداخت شده</option>
-          </select>
+          </NativeSelect>
         </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={unreadOnly}
-            disabled={!noticeKeysReady}
-            onChange={(event) => setUnreadOnly(event.target.checked)}
-          />{" "}
-          پیام خوانده‌نشده
-        </label>
-        <label>
-          <input
-            type="checkbox"
-            checked={actionOnly}
-            onChange={(event) => setActionOnly(event.target.checked)}
-          />{" "}
-          نیازمند اقدام مجاز من
-        </label>
+        <Checkbox
+          checked={unreadOnly}
+          disabled={!noticeKeysReady}
+          onChange={(event) => setUnreadOnly(event.target.checked)}
+          label="پیام خوانده‌نشده"
+        />
+        <Checkbox
+          checked={actionOnly}
+          onChange={(event) => setActionOnly(event.target.checked)}
+          label="نیازمند اقدام مجاز من"
+        />
         <Button
           variant="ghost"
           size="sm"
@@ -638,11 +652,15 @@ export function AdminCommissions({
         </Button>
       </div>
       <p role="status">{toman.format(filtered.length)} سفارش</p>
-      <div className="commission-filters">
+      <div
+        className="orders-filters commission-filters"
+        role="toolbar"
+        aria-label="فیلتر مرحله"
+      >
         <Button
           variant="ghost"
           size="sm"
-          className={stageFilter === "all" ? "active" : ""}
+          className={stageFilter === "all" ? "is-active" : ""}
           aria-pressed={stageFilter === "all"}
           onClick={() => setStageFilter("all")}
         >
@@ -653,7 +671,7 @@ export function AdminCommissions({
             key={stage.id}
             variant="ghost"
             size="sm"
-            className={stageFilter === stage.id ? "active" : ""}
+            className={stageFilter === stage.id ? "is-active" : ""}
             aria-pressed={stageFilter === stage.id}
             onClick={() => setStageFilter(stage.id)}
           >
@@ -670,110 +688,60 @@ export function AdminCommissions({
           <Button onClick={onRetry}>تلاش دوباره</Button>
         </div>
       ) : loading ? (
-        <p className="admin-loading">در حال بارگذاری سفارش‌های اختصاصی…</p>
+        <CardListSkeleton count={4} label="در حال بارگذاری سفارش‌های اختصاصی" />
       ) : (
-        <div
-          className="commission-layout"
-          style={
-            !selected ? { gridTemplateColumns: "minmax(0, 1fr)" } : undefined
-          }
-        >
-          <div className="commission-list">
-            {!selected && !isMobile && filtered.length ? (
-              <div className="admin-table-wrap commission-table-wrap">
-                <table
-                  className="products-table commission-table"
-                  aria-label="فهرست سفارش‌های اختصاصی"
-                >
-                  <thead>
-                    <tr>
-                      <th scope="col">سفارش و مشتری</th>
-                      <th scope="col">هنرمند</th>
-                      <th scope="col">مرحله فعلی</th>
-                      <th scope="col">تاریخ ثبت</th>
-                      <th scope="col">جزئیات</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {filtered.map((item) => (
-                      <tr key={item.id}>
-                        <td>
-                          <strong>{item.customerName}</strong>
-                          <span className="commission-card-id">{item.id}</span>
-                          <span>{briefExcerpt(item.concept, 96)}</span>
-                        </td>
-                        <td>
-                          {item.lifecycle?.assignedArtistId
-                            ? item.artistName || "تخصیص‌یافته"
-                            : "در صف تخصیص هنرمند"}
-                        </td>
-                        <td>
+        <div className="orders-layout commission-layout">
+          <div className="orders-queue commission-list">
+            {filtered.length ? (
+              <ul className="orders-list">
+                {filtered.map((item) => {
+                  const meter = commissionMeter(item);
+                  const payload = readPayload(item.payload);
+                  return (
+                    <li key={item.id}>
+                      <Button
+                        variant="ghost"
+                        fullWidth
+                        className={`orders-row commission-card${item.id === activeId ? " is-active" : ""}`}
+                        aria-current={item.id === activeId ? "true" : undefined}
+                        onClick={() => selectCommission(item.id)}
+                      >
+                        <header>
                           <span className={`status-badge ${statusTone(item)}`}>
                             {commissionListStage(item).label}
                           </span>
-                        </td>
-                        <td>{shortDate(item.createdAt)}</td>
-                        <td>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => selectCommission(item.id)}
-                            aria-label={`جزئیات سفارش ${item.id}`}
-                          >
-                            مشاهده
-                          </Button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : filtered.length ? (
-              filtered.map((item) => {
-                const meter = commissionMeter(item);
-                const payload = readPayload(item.payload);
-                return (
-                  <Button
-                    key={item.id}
-                    variant="ghost"
-                    fullWidth
-                    className={`commission-card${item.id === selectedId ? " active" : ""}`}
-                    onClick={() => selectCommission(item.id)}
-                  >
-                    <header>
-                      <span className={`status-badge ${statusTone(item)}`}>
-                        {commissionListStage(item).label}
-                      </span>
-                      <small>{shortDate(item.createdAt)}</small>
-                    </header>
-                    <strong>{item.customerName}</strong>
-                    <span className="commission-card-id">{item.id}</span>
-                    <span
-                      className={`commission-assignment-status${item.lifecycle?.assignedArtistId ? " assigned" : " unassigned"}`}
-                    >
-                      {item.lifecycle?.assignedArtistId
-                        ? `هنرمند: ${item.artistName || "تخصیص‌یافته"}`
-                        : "در صف تخصیص هنرمند"}
-                    </span>
-                    <p>{briefExcerpt(item.concept, 96)}</p>
-                    {payload.brief?.budget && (
-                      <span className="commission-card-budget">
-                        <CircleDollarSign /> {payload.brief.budget}
-                      </span>
-                    )}
-                    <StageMeter
-                      index={meter.index}
-                      total={meter.total}
-                      label={meter.label}
-                      countLabel={stageCountLabel(meter.index, meter.total)}
-                      kicker="مرحله فعلی"
-                      nextKicker="مرحله بعد"
-                      nextLabel={meter.nextLabel}
-                      compact
-                    />
-                  </Button>
-                );
-              })
+                          <small>{shortDate(item.createdAt)}</small>
+                        </header>
+                        <strong>{item.customerName}</strong>
+                        <span className="commission-card-id">{item.id}</span>
+                        <span
+                          className={`commission-assignment-status${item.lifecycle?.assignedArtistId ? " assigned" : " unassigned"}`}
+                        >
+                          {item.lifecycle?.assignedArtistId
+                            ? `هنرمند: ${item.artistName || "تخصیص‌یافته"}`
+                            : "در صف تخصیص هنرمند"}
+                        </span>
+                        <p>{briefExcerpt(item.concept, 96)}</p>
+                        {payload.brief?.budget && (
+                          <span className="commission-card-budget">
+                            <CircleDollarSign /> {payload.brief.budget}
+                          </span>
+                        )}
+                        <StageMeter
+                          index={meter.index}
+                          total={meter.total}
+                          label={meter.label}
+                          countLabel={stageCountLabel(meter.index, meter.total)}
+                          kicker="مرحله فعلی"
+                          nextKicker="مرحله بعد"
+                          nextLabel={meter.nextLabel}
+                          compact
+                        />
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
             ) : (
               <p className="commission-empty">
                 {commissions.length
@@ -782,7 +750,7 @@ export function AdminCommissions({
               </p>
             )}
           </div>
-          {selected ? (
+          {showDetail && selected ? (
             <CommissionDetail
               key={selected.id}
               commission={selected}
@@ -895,7 +863,7 @@ function CommissionReceiptQueue({
       <div className="commission-filters">
         <label>
           وضعیت
-          <select
+          <NativeSelect
             aria-label="فیلتر وضعیت رسید"
             value={status}
             onChange={(event) => setStatus(event.target.value as typeof status)}
@@ -904,11 +872,11 @@ function CommissionReceiptQueue({
             <option value="verified">تأییدشده</option>
             <option value="rejected">ردشده</option>
             <option value="all">همه وضعیت‌ها</option>
-          </select>
+          </NativeSelect>
         </label>
         <label>
           هدف پرداخت
-          <select
+          <NativeSelect
             aria-label="فیلتر هدف پرداخت"
             value={kind}
             onChange={(event) => setKind(event.target.value as typeof kind)}
@@ -916,11 +884,11 @@ function CommissionReceiptQueue({
             <option value="all">همه</option>
             <option value="deposit">بیعانه</option>
             <option value="balance">تسویه</option>
-          </select>
+          </NativeSelect>
         </label>
         <label>
           شناسه سفارش
-          <input
+          <TextField
             aria-label="فیلتر شناسه سفارش رسید"
             value={commissionId}
             onChange={(event) => setCommissionId(event.target.value)}
@@ -1599,7 +1567,7 @@ function CommissionAgreementPanel({
           onSubmit={(event) => void submit(event, "specification")}
         >
           <label htmlFor="agreement-fields">مشخصات ساخت (JSON)</label>
-          <textarea
+          <TextArea
             id="agreement-fields"
             name="fields"
             defaultValue={JSON.stringify(
@@ -1711,7 +1679,7 @@ function CommissionAgreementPanel({
             required
           />
           <label htmlFor="quote-explanation">توضیحات و شرایط</label>
-          <textarea id="quote-explanation" name="explanation" />
+          <TextArea id="quote-explanation" name="explanation" />
           <Button type="submit" disabled={busy}>
             {busy ? "در حال ثبت…" : "ارسال پیشنهاد"}
           </Button>
@@ -1822,7 +1790,7 @@ function CommissionAssignment({
       {!loading && artists.length ? (
         <div className="commission-operation-form">
           <label htmlFor="commission-artist">انتخاب هنرمند</label>
-          <select
+          <NativeSelect
             id="commission-artist"
             value={selectedArtistId}
             onChange={(event) => setSelectedArtistId(event.target.value)}
@@ -1842,7 +1810,7 @@ function CommissionAssignment({
                   : ""}
               </option>
             ))}
-          </select>
+          </NativeSelect>
           {artists.some((artist) => !artist.eligible) ? (
             <ul
               className="commission-assignment-reasons"
@@ -2226,17 +2194,14 @@ function CommissionPaymentReview({
                       disabled={refundPending}
                     />
                   </label>
-                  <label>
-                    مدرک خصوصی بازپرداخت
-                    <input
-                      type="file"
-                      accept="image/*,.pdf"
-                      onChange={(event) =>
-                        setRefundEvidenceFile(event.target.files?.[0] ?? null)
-                      }
-                      disabled={refundPending}
-                    />
-                  </label>
+                  <FileInput
+                    label="مدرک خصوصی بازپرداخت"
+                    accept="image/*,.pdf"
+                    onChange={(event) =>
+                      setRefundEvidenceFile(event.target.files?.[0] ?? null)
+                    }
+                    disabled={refundPending}
+                  />
                   {refundProgress > 0 ? (
                     <progress max={100} value={refundProgress}>
                       {refundProgress}%
@@ -2295,7 +2260,7 @@ function CommissionPaymentReview({
           <h5>درخواست بازپرداخت دستی</h5>
           <label>
             تراکنش تأییدشده
-            <select
+            <NativeSelect
               required
               value={refundEventId}
               onChange={(event) => setRefundEventId(event.target.value)}
@@ -2310,7 +2275,7 @@ function CommissionPaymentReview({
                     {item.providerReference ?? item.id}
                   </option>
                 ))}
-            </select>
+            </NativeSelect>
           </label>
           <label>
             مبلغ به تومان
@@ -2425,7 +2390,7 @@ function CommissionPaymentReview({
               <label htmlFor={`receipt-reason-${item.id}`}>
                 دلیل رد (برای رد الزامی است)
               </label>
-              <textarea
+              <TextArea
                 id={`receipt-reason-${item.id}`}
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
@@ -2944,7 +2909,7 @@ export function CommissionMessages({
           <label htmlFor="studio-private-note">
             یادداشت داخلی (برای مشتری ارسال نمی‌شود)
           </label>
-          <textarea
+          <TextArea
             id="studio-private-note"
             value={privateNote}
             disabled={noteSending}
@@ -3045,21 +3010,18 @@ export function CommissionMessages({
               </button>
             </span>
           ))}
-          <label>
-            افزودن تصویر، صدا یا فایل
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,audio/webm,audio/wav,audio/mpeg,audio/mp4,audio/ogg,application/pdf,text/plain"
-              multiple
-              disabled={sending || !canWrite}
-              onChange={(event) => {
-                const selected = Array.from(event.currentTarget.files ?? []);
-                uploadedAttachmentIds.current = [];
-                setFiles((items) => [...items, ...selected].slice(0, 8));
-                event.currentTarget.value = "";
-              }}
-            />
-          </label>
+          <FileInput
+            label="افزودن تصویر، صدا یا فایل"
+            accept="image/jpeg,image/png,image/webp,audio/webm,audio/wav,audio/mpeg,audio/mp4,audio/ogg,application/pdf,text/plain"
+            multiple
+            disabled={sending || !canWrite}
+            onChange={(event) => {
+              const selected = Array.from(event.currentTarget.files ?? []);
+              uploadedAttachmentIds.current = [];
+              setFiles((items) => [...items, ...selected].slice(0, 8));
+              event.currentTarget.value = "";
+            }}
+          />
           <button
             type="button"
             disabled={sending || recording || !canWrite}
@@ -3281,32 +3243,32 @@ function CommissionDecisionForm({
       )}
       <div className="commission-decision-grid">
         {decisionOptions.map((option) => (
-          <label
+          <Radio
             key={option.value}
             className={`commission-decision-card${decision === option.value ? " active" : ""}`}
-          >
-            <input
-              type="radio"
-              name="decision"
-              value={option.value}
-              checked={decision === option.value}
-              onChange={() => setDecision(option.value)}
-            />
-            <strong>{option.label}</strong>
-            <span>{option.note}</span>
-          </label>
+            name="decision"
+            value={option.value}
+            checked={decision === option.value}
+            onChange={() => setDecision(option.value)}
+            label={
+              <>
+                <strong>{option.label}</strong>
+                <span>{option.note}</span>
+              </>
+            }
+          />
         ))}
       </div>
       {decision === "request_change" ? (
         <>
           <label htmlFor="what">چه چیزی عوض می‌شود</label>
-          <textarea
+          <TextArea
             id="what"
             value={what}
             onChange={(event) => setWhat(event.target.value)}
           />
           <label htmlFor="why">چرا لازم است</label>
-          <textarea
+          <TextArea
             id="why"
             value={why}
             onChange={(event) => setWhy(event.target.value)}
@@ -3328,7 +3290,7 @@ function CommissionDecisionForm({
       {decision === "offer_alternative" ? (
         <>
           <label htmlFor="alternative">بدیل</label>
-          <textarea
+          <TextArea
             id="alternative"
             value={alternative}
             onChange={(event) => setAlternative(event.target.value)}
@@ -3338,7 +3300,7 @@ function CommissionDecisionForm({
       {decision === "decline" ? (
         <>
           <label htmlFor="reason">دلیل رد</label>
-          <textarea
+          <TextArea
             id="reason"
             value={reason}
             onChange={(event) => setReason(event.target.value)}

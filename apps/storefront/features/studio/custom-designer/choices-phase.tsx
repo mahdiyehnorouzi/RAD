@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Check, Pencil } from "lucide-react";
 import { useLocale } from "@/components/i18n";
+import { Checkbox, Radio } from "@rad/ui";
 import type { Designer } from "./hooks";
 import { validDimension, validFutureDate } from "./hooks/use-designer";
 import {
@@ -128,15 +129,14 @@ export function ChoicesPhase({
   ) => (
     <div className={styles.rows}>
       {options.map((o) => (
-        <label key={o.id} className={styles.radioRow}>
-          <input
-            type="radio"
-            name={name}
-            checked={value === o.id}
-            onChange={() => choose(o.id)}
-          />
-          <span>{o.label[locale]}</span>
-        </label>
+        <Radio
+          key={o.id}
+          className={styles.radioRow}
+          name={name}
+          checked={value === o.id}
+          onChange={() => choose(o.id)}
+          label={o.label[locale]}
+        />
       ))}
     </div>
   );
@@ -181,44 +181,45 @@ export function ChoicesPhase({
       <>
         <div className={styles.sizeGrid}>
           {SIZE_OPTIONS.map((o) => (
-            <label key={o.id} className={styles.sizeCard}>
-              <input
-                type="radio"
-                name="choices-size"
-                checked={d.size === o.id}
-                onChange={() => {
-                  d.setSize(o.id);
-                  // A preset size is a single, complete choice — advance
-                  // immediately. Custom dimensions still need the explicit
-                  // Continue button below, since there's more to fill in.
-                  if (!exact) advance("size");
-                }}
-              />
-              <span
-                className={styles.sizeDot}
-                style={{ scale: String(o.scale) }}
-                aria-hidden="true"
-              />
-              <b>{o.label[locale]}</b>
-              <small>{o.hint[locale]}</small>
-            </label>
+            <Radio
+              key={o.id}
+              className={styles.sizeCard}
+              name="choices-size"
+              checked={d.size === o.id}
+              onChange={() => {
+                d.setSize(o.id);
+                // A preset size is a single, complete choice — advance
+                // immediately. Custom dimensions still need the explicit
+                // Continue button below, since there's more to fill in.
+                if (!exact) advance("size");
+              }}
+              label={
+                <>
+                  <span
+                    className={styles.sizeDot}
+                    style={{ scale: String(o.scale) }}
+                    aria-hidden="true"
+                  />
+                  <b>{o.label[locale]}</b>
+                  <small>{o.hint[locale]}</small>
+                </>
+              }
+            />
           ))}
         </div>
-        <label className={styles.switchRow}>
-          <input
-            type="checkbox"
-            checked={exact}
-            onChange={(e) => {
-              setExactOpen(e.target.checked);
-              if (!e.target.checked) {
-                d.setLength("");
-                d.setWidth("");
-                d.setHeight("");
-              }
-            }}
-          />
-          {txt("من اندازه‌ی دقیق مد نظرم هست", "I have exact dimensions")}
-        </label>
+        <Checkbox
+          className={styles.switchRow}
+          checked={exact}
+          onChange={(e) => {
+            setExactOpen(e.target.checked);
+            if (!e.target.checked) {
+              d.setLength("");
+              d.setWidth("");
+              d.setHeight("");
+            }
+          }}
+          label={txt("من اندازه‌ی دقیق مد نظرم هست", "I have exact dimensions")}
+        />
         {exact && (
           <div className={styles.dimensions}>
             {[

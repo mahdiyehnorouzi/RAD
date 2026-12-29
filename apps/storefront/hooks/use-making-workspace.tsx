@@ -33,7 +33,9 @@ import {
   type MakingActions,
 } from "@/hooks/making-actions";
 import { useCommerce } from "@/components/commerce";
+import { usePublicPathname } from "@/hooks/use-public-pathname";
 import { logRecovered } from "@/lib/log";
+import { workshopRoute } from "@/lib/making-route";
 
 type MakingContextValue = Omit<MakingActions, "submitDesign"> & {
   ready: boolean;
@@ -61,7 +63,7 @@ const useCommissionIndex = create<{ get: CommissionLookup }>(() => ({
   get: noCommission,
 }));
 
-function isMaker(user: AuthUser | null) {
+function staffCanUseWorkshop(user: AuthUser | null) {
   if (!user) return false;
   return (
     user.role === "artist" ||
@@ -73,7 +75,8 @@ function isMaker(user: AuthUser | null) {
 
 export function MakingProvider({ children }: { children: ReactNode }) {
   const { user } = useCommerce();
-  const maker = isMaker(user);
+  const pathname = usePublicPathname();
+  const maker = staffCanUseWorkshop(user) && workshopRoute(pathname);
   return (
     <MakingSession key={`${user?.id ?? "guest"}:${maker}`} maker={maker}>
       {children}

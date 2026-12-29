@@ -1,5 +1,21 @@
 # Commission notification worker
 
+## Production incident notes (RAD-226)
+
+When Admin shows **SMS mode: off**, outbox rows stay `pending` with **zero delivery attempts**, and no handset messages arrive — that is **expected**: `CommissionNotificationsService.processBatch()` returns `{ skipped: true }` while `RAD_COMMISSION_SMS_MODE=off` (see `commission-notifications.service.ts`). Outbox rows are created at registration so templates and recipient resolution can be audited before activation; they are not a failure by themselves.
+
+**Operator verification (no real SMS without approval):**
+
+```bash
+# On the VPS, same env as the API unit
+cd /path/to/api-deploy
+node dist/commission-notification-worker.js --check
+systemctl status rad-commission-notification-worker.service   # must exist and match API env
+journalctl -u rad-commission-notification-worker.service -n 50 --no-pager
+```
+
+Confirm `RAD_COMMISSION_SMS_MODE=off`, worker unit is enabled only after checklist step 3, and manager phone resolution (`RAD_COMMISSION_SMS_MANAGER_USER_IDS` / `RAD_COMMISSION_SMS_STAFF_DESTINATIONS`) for order `RAD-M-1405-0BF4BBCD`. Do not switch to `live` or replay legacy pending rows without explicit human approval — follow the activation checklist below.
+
 Commission SMS is not sent inside the API request that changes a commission. The business transaction writes a `CommissionNotification` outbox row. A separate worker delivers it after commit.
 
 ## Start

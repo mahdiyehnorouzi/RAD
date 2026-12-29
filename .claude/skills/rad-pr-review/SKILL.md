@@ -38,6 +38,8 @@ From the reviewed tree: root `AGENTS.md`, the touched app's `AGENTS.md`, ADRs wh
 
 Correctness, security, regressions, and business invariants come before style. Do not file formatting or lint comments that CI already enforces, unless they hide a behavior bug.
 
+For UI diffs in Storefront or Admin, check **RAD-234** design-system compliance: primitives from `@rad/ui`, no new raw `<select>`, `<textarea>`, or `<input type="file">` in features, and `node scripts/check-design-system-primitives.cjs --base <baseSha>` on the PR file list when the script exists in the tree.
+
 Where the diff touches them, check:
 
 - Authentication, authorization, and ownership (`AuthGuard`, `AdminGuard`, `session.middleware.ts`). Re-derive ownership, availability, and price on the server.

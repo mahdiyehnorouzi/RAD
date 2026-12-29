@@ -13,10 +13,8 @@ import { OrderFlow } from "./order-flow";
 import { SentNotice } from "./sent-notice";
 import { useDesignerDraft, type Designer } from "./hooks";
 import {
-  BUDGET_OPTIONS,
   DATED_TIMELINE,
   FORM_OPTIONS,
-  SIZE_OPTIONS,
   TIMELINE_OPTIONS,
   USE_OPTIONS,
   colorLabel,
@@ -104,8 +102,6 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
     const uses = designer.uses.map((id) =>
       optionLabel(USE_OPTIONS, id, locale),
     );
-    const size = SIZE_OPTIONS.find((option) => option.id === designer.size);
-    const sizeText = size ? `${size.label[locale]} (${size.hint[locale]})` : "";
     const exact = [
       [c.length, designer.length],
       [c.width, designer.width],
@@ -114,7 +110,7 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
       .filter(([, value]) => value.trim())
       .map(([label, value]) => `${label} ${value.trim()} ${c.unit}`)
       .join(" × ");
-    const dimensions = [sizeText, exact].filter(Boolean).join(" — ");
+    const dimensions = exact || "";
     const time =
       designer.timeline === DATED_TIMELINE && designer.needBy.trim()
         ? `${optionLabel(TIMELINE_OPTIONS, designer.timeline, locale)}: ${designer.needBy.trim()}`
@@ -126,39 +122,30 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
       }),
       designer.colorNote.trim(),
     ].filter(Boolean);
-    const concept = [
-      designer.prompt.trim(),
-      form ? `${c.conceptForm}: ${form}` : "",
-      uses.length ? `${c.conceptUse}: ${uses.join(separator)}` : "",
-      dimensions ? `${c.conceptSize}: ${dimensions}` : "",
-      colors.length ? `${c.conceptColors}: ${colors.join(" / ")}` : "",
-      time ? `${c.conceptTime}: ${time}` : "",
-      designer.hasVoice ? c.conceptVoice : "",
-    ].filter(Boolean);
     const category =
       FORM_OPTIONS.find((option) => option.id === designer.form)?.category ??
       "ceramics";
     return {
-      concept: concept.join("\n"),
+      concept: designer.prompt.trim(),
       dimensions,
       material: "",
       intendedUse: [form, ...uses].filter(Boolean).join(separator),
       // No visible step sets budget or reference fidelity any more
       // (sectionOrder() in type/choices-section.ts) — sent empty rather
       // than the designer's unused, never-chosen defaults.
-      budget: optionLabel(BUDGET_OPTIONS, designer.budget, locale),
+      budget: "",
       permission: "",
       category,
       image: designer.sketch || designer.uploads[0],
       images: [designer.sketch, ...designer.uploads].filter(Boolean),
       colors: designer.colors,
-      freedom: designer.freedom,
+      freedom: undefined,
       sketch: designer.sketch || undefined,
       hasVoice: designer.hasVoice,
       voice: designer.voice || undefined,
       forms: designer.form ? [designer.form] : [],
-      size: size?.id,
-      timeline: time,
+      size: undefined,
+      timeline: time || undefined,
     };
   }
 

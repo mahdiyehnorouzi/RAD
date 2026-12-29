@@ -58,6 +58,7 @@ before(async () => {
       if (sendShouldFail) throw new Error("send failed");
       sent.push({ to, code });
     },
+    usesOtpLogDelivery: () => false,
   } as unknown as MelipayamakService;
 
   otp = new OtpService(

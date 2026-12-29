@@ -1,0 +1,52 @@
+.rad-text-field {
+  display: block;
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.85rem;
+  font-size: 1rem;
+  line-height: 1.35;
+  font-family: var(--rad-font-body, inherit);
+  border: 1px solid var(--rad-color-border);
+  border-radius: var(--rad-radius-control);
+  background: var(--rad-color-surface);
+  color: var(--rad-color-text);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.rad-text-field::placeholder {
+  color: var(--rad-color-muted);
+  opacity: 0.9;
+}
+
+.rad-text-field:hover:not(:disabled) {
+  border-color: color-mix(
+    in srgb,
+    var(--rad-color-accent) 25%,
+    var(--rad-color-border)
+  );
+}
+
+.rad-text-field:focus {
+  outline: none;
+  border-color: var(--rad-color-accent);
+  box-shadow: 0 0 0 3px
+    color-mix(in srgb, var(--rad-color-accent) 18%, transparent);
+}
+
+.rad-text-field:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  background: color-mix(
+    in srgb,
+    var(--rad-color-canvas) 40%,
+    var(--rad-color-surface)
+  );
+}
+
+.rad-text-field[aria-invalid="true"] {
+  border-color: var(--rad-color-highlight);
+  box-shadow: 0 0 0 2px
+    color-mix(in srgb, var(--rad-color-highlight) 20%, transparent);
+}

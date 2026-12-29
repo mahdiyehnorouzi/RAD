@@ -77,9 +77,13 @@ export function usePhoneOtp(options?: {
     try {
       clearMessages();
       setBusy(true);
-      await requestOtp(normalized);
+      const result = await requestOtp(normalized);
       toCodeStep(normalized);
-      if (step === "code") setNotice(t("otpResent"));
+      if (result.devCode) {
+        setNotice(`کد آزمایشی (پیامک واقعی ارسال نشده): ${result.devCode}`);
+      } else if (step === "code") {
+        setNotice(t("otpResent"));
+      }
       return true;
     } catch (err) {
       if (otpCodeAlreadySent(err)) {

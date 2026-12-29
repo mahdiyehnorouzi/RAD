@@ -350,6 +350,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     return (
       <AdminLogin
         onLogin={workspace.login}
+        onLoginWithOtp={workspace.loginWithOtp}
+        onRequestAdminOtp={workspace.requestAdminOtp}
         onForgotPassword={workspace.forgotPassword}
       />
     );

@@ -3,6 +3,7 @@ import type { AdminRole } from "./admin-permissions";
 export * from "./commission-lifecycle";
 export * from "./commission-production";
 export * from "./commission-customer-presentation";
+export * from "./commission-notification-labels";
 export * from "./admin-permissions";
 export * from "./artwork";
 export * from "./rad-identity";

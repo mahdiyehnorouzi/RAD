@@ -1,0 +1,78 @@
+.rad-checkbox {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 0.55rem;
+  cursor: pointer;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--rad-color-text);
+}
+
+.rad-checkbox input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.rad-checkbox-box {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: 0.12rem;
+  border: 1.5px solid var(--rad-color-border);
+  border-radius: calc(var(--rad-radius-control) * 0.35);
+  background: var(--rad-color-surface);
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.rad-checkbox-box svg {
+  width: 0.85rem;
+  height: 0.85rem;
+  opacity: 0;
+  color: #fff;
+  transform: scale(0.85);
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.rad-checkbox input:checked + .rad-checkbox-box {
+  border-color: var(--rad-color-accent);
+  background: var(--rad-color-accent);
+}
+
+.rad-checkbox input:checked + .rad-checkbox-box svg {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.rad-checkbox input:focus-visible + .rad-checkbox-box {
+  outline: 2px solid var(--rad-color-accent);
+  outline-offset: 2px;
+}
+
+.rad-checkbox input:disabled + .rad-checkbox-box {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.rad-checkbox:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.75;
+}
+
+.rad-checkbox-label {
+  flex: 1;
+  min-width: 0;
+}

@@ -146,6 +146,7 @@ before(async () => {
     storage,
     () => storage,
     mail,
+    { sendStaffInvite: async () => {} } as never,
     catalogRevalidation,
   );
 

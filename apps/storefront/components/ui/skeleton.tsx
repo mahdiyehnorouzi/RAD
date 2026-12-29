@@ -11,7 +11,13 @@ export function Skeleton({
   className?: string;
   style?: CSSProperties;
 }) {
-  return <span className={`skeleton ${className}`} style={style} aria-hidden="true" />;
+  return (
+    <span
+      className={`skeleton ${className}`}
+      style={style}
+      aria-hidden="true"
+    />
+  );
 }
 
 export function SkeletonScreen({

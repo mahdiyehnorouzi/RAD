@@ -4,6 +4,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  ServiceUnavailableException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 
@@ -142,6 +143,11 @@ export class MelipayamakService {
   constructor(private readonly config: ConfigService) {}
 
   isConfigured() {
+    if (this.otpDeliveryMode() !== "provider") return true;
+    return this.isProviderOtpReady();
+  }
+
+  private isProviderOtpReady() {
     return Boolean(
       configuredSetting(this.config.get<string>("MELIPAYAMAK_USERNAME")) &&
       configuredSetting(this.config.get<string>("MELIPAYAMAK_PASSWORD")) &&
@@ -151,8 +157,31 @@ export class MelipayamakService {
     );
   }
 
+  /** Independent from commission SMS (`RAD_COMMISSION_SMS_*`). */
+  private otpDeliveryMode(): "provider" | "log" {
+    const raw = this.config.get<string>("RAD_OTP_SMS_DELIVERY")?.trim();
+    const mode = raw?.toLowerCase();
+    if (mode === "log" || mode === "mock") {
+      return "log";
+    }
+    return "provider";
+  }
+
+  /** True when auth OTP is logged locally instead of sent through Melipayamak. */
+  usesOtpLogDelivery() {
+    return this.otpDeliveryMode() === "log";
+  }
+
   /** Called once at boot (see `main.ts`), same as `MailService.logConfigurationStatus`. */
   logConfigurationStatus() {
+    if (this.usesOtpLogDelivery()) {
+      this.logger.warn(
+        "Auth OTP uses log/mock delivery (RAD_OTP_SMS_DELIVERY=log). No real " +
+          "SMS is sent — see sms-send.log or the API devCode field on " +
+          "POST /auth/otp/request.",
+      );
+      return;
+    }
     if (this.isConfigured()) {
       this.logger.log(
         "Melipayamak shared-number OTP is configured; SMS OTP is enabled.",
@@ -172,6 +201,29 @@ export class MelipayamakService {
    * `OtpService` generated. Sent as the template's only variable.
    */
   async sendOtp(to: string, code: string): Promise<void> {
+    if (this.otpDeliveryMode() === "log") {
+      if (process.env.NODE_ENV === "production") {
+        throw new ServiceUnavailableException({
+          message: "ارسال پیامک ورود موقتاً در دسترس نیست.",
+          code: "otp_delivery_mock_forbidden",
+        });
+      }
+      const masked =
+        to.length > 5 ? `${to.slice(0, 4)}***${to.slice(-2)}` : "****";
+      this.logger.warn(
+        `[RAD_OTP_SMS_DELIVERY=log] OTP for ${masked} (code withheld from logs; see SMS_TRACE_FILE or dev console trace)`,
+      );
+      appendSmsTrace(
+        [
+          `===== ${new Date().toISOString()} =====`,
+          "OTP mock delivery (RAD_OTP_SMS_DELIVERY=log)",
+          `to ${masked}`,
+          `code ${code}`,
+          "",
+        ].join("\n"),
+      );
+      return;
+    }
     const username = configuredSetting(
       this.config.get<string>("MELIPAYAMAK_USERNAME"),
     );
@@ -182,16 +234,16 @@ export class MelipayamakService {
       this.config.get<string>("MELIPAYAMAK_BASE_SERVICE_BODY_ID"),
     );
     if (!username || !password) {
-      throw new InternalServerErrorException({
+      throw new ServiceUnavailableException({
         message:
-          "ارسال پیامک پیکربندی نشده است. MELIPAYAMAK_USERNAME و MELIPAYAMAK_PASSWORD را در apps/api/.env تنظیم کنید.",
+          "ارسال پیامک ورود موقتاً در دسترس نیست. لطفاً کمی بعد دوباره تلاش کنید.",
         code: "melipayamak_not_configured",
       });
     }
     if (!bodyId) {
-      throw new InternalServerErrorException({
+      throw new ServiceUnavailableException({
         message:
-          "ارسال پیامک پیکربندی نشده است. MELIPAYAMAK_BASE_SERVICE_BODY_ID را با شناسه قالب تأییدشده تنظیم کنید.",
+          "ارسال پیامک ورود موقتاً در دسترس نیست. لطفاً کمی بعد دوباره تلاش کنید.",
         code: "melipayamak_template_not_configured",
       });
     }
@@ -273,5 +325,70 @@ export class MelipayamakService {
     this.logger.log(
       `Melipayamak BaseServiceNumber accepted (receipt ${receipt ?? "withheld"})`,
     );
+  }
+
+  /**
+   * Staff invitation SMS (independent template from auth OTP —
+   * `RAD_STAFF_INVITE_SMS_BODY_ID`). Proposed template text for operator
+   * approval: «{name} شما به پنل مدیریت رَد دعوت شده‌اید. کد فعال‌سازی:
+   * {code}. rad.studio/admin»
+   */
+  async sendStaffInvite(to: string, code: string): Promise<void> {
+    const delivery = this.config
+      .get<string>("RAD_STAFF_INVITE_SMS_DELIVERY")
+      ?.trim()
+      .toLowerCase();
+    if (delivery === "log" || delivery === "mock") {
+      if (process.env.NODE_ENV === "production") {
+        throw new ServiceUnavailableException({
+          message: "ارسال دعوت پیامکی در محیط عملیاتی پیکربندی نشده است.",
+          code: "staff_invite_sms_mock_forbidden",
+        });
+      }
+      appendSmsTrace(
+        [
+          `===== ${new Date().toISOString()} =====`,
+          "Staff invite mock delivery (RAD_STAFF_INVITE_SMS_DELIVERY=log)",
+          `to ${to.slice(0, 4)}***`,
+          `code ${code}`,
+          "",
+        ].join("\n"),
+      );
+      return;
+    }
+    const username = configuredSetting(
+      this.config.get<string>("MELIPAYAMAK_USERNAME"),
+    );
+    const password = configuredSetting(
+      this.config.get<string>("MELIPAYAMAK_PASSWORD"),
+    );
+    const bodyId = templateBodyId(
+      this.config.get<string>("RAD_STAFF_INVITE_SMS_BODY_ID"),
+    );
+    if (!username || !password || !bodyId) {
+      throw new ServiceUnavailableException({
+        message: "ارسال دعوت پیامکی موقتاً در دسترس نیست.",
+        code: "staff_invite_sms_not_configured",
+      });
+    }
+    const body = new URLSearchParams({
+      username,
+      password,
+      text: code,
+      to,
+      bodyId,
+    });
+    const response = await fetch(BASE_SERVICE_NUMBER_URL, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body,
+      signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    const status = readProviderStatus(
+      JSON.parse((await response.text()).trim() || "null"),
+    );
+    if (!response.ok || !status || !accepted(status)) {
+      throw new InternalServerErrorException("ارسال دعوت پیامکی ناموفق بود.");
+    }
   }
 }

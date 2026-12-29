@@ -216,6 +216,38 @@ export class AuthController {
     return { user: result.user };
   }
 
+  /** Admin panel only — codes are stored under an `admin:` storage key. */
+  @Post("admin/otp/request")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async requestAdminOtp(@Body() body: OtpRequestDto) {
+    await this.auth.ensureAdminOtpPhoneEligible(body.phone);
+    return this.otp.requestAdminCode(body.phone);
+  }
+
+  @Post("admin/otp/signin")
+  @Throttle({ default: { limit: 8, ttl: 60_000 } })
+  async signInAdminWithOtp(
+    @Body() body: OtpVerifyDto,
+    @Req() request: AuthedRequest,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const { phone } = await this.otp.verifyCode(body.phone, body.code, "admin");
+    const actor = await this.identity.fromRequest(request);
+    const result = await this.auth.signInWithPhoneForAdmin(phone, actor);
+    if (!result.user.adminRole) {
+      throw new UnauthorizedException({
+        message: "این حساب به دفتر کوره دسترسی ندارد.",
+        code: "admin_phone_unauthorized",
+      });
+    }
+    response.cookie(
+      AUTH_COOKIE,
+      result.sessionToken,
+      sessionCookieOptions(result.maxAgeMs),
+    );
+    return { user: result.user };
+  }
+
   @Post("logout")
   logout(@Res({ passthrough: true }) response: Response) {
     response.clearCookie(AUTH_COOKIE, { path: "/" });

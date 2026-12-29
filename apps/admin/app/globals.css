@@ -1335,6 +1335,40 @@ td select,
 .remember-field input {
   margin-top: 4px;
 }
+.admin-otp-cells {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin: 8px 0 16px;
+}
+.admin-otp-cell {
+  display: grid;
+  place-items: center;
+  min-height: 48px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.admin-otp-cell[data-active] {
+  border-color: var(--oxide);
+  box-shadow: 0 0 0 1px var(--oxide);
+}
+.admin-otp-cells input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: text;
+}
+.login-method-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 16px;
+}
 .login-actions {
   display: grid;
   gap: 12px;
@@ -3214,6 +3248,13 @@ button.commission-card {
   border-radius: var(--radius-md);
   background: var(--paper);
   cursor: pointer;
+  align-content: start;
+  height: auto;
+  contain: layout;
+}
+
+button.commission-card > * {
+  min-width: 0;
 }
 .commission-card.active {
   border-color: var(--mineral);
@@ -3770,6 +3811,16 @@ button.commission-lightbox-nav {
   top: 14px;
   inset-inline-end: 14px;
   margin: 0;
+}
+.commission-decision-card .rad-radio-dot {
+  position: absolute;
+  top: 14px;
+  inset-inline-end: 14px;
+  margin: 0;
+}
+.commission-decision-card .rad-radio-label {
+  display: grid;
+  gap: 4px;
 }
 .commission-decision-card strong {
   font-size: 13px;

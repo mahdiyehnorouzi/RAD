@@ -230,6 +230,19 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleInit() {
+    void import("../database/commission-registration-bootstrap").then(
+      ({ ensureCommissionRegistrationTables }) =>
+        ensureCommissionRegistrationTables(
+          this.commissions.manager.connection,
+          this.logger,
+        ).catch((error: unknown) => {
+          this.logger.error(
+            `Commission registration schema ensure failed: ${
+              error instanceof Error ? error.message : "unknown"
+            }`,
+          );
+        }),
+    );
     this.attachmentCleanupTimer = setInterval(() => {
       void this.cleanupExpiredConversationAttachments();
     }, 60 * 60_000);
@@ -1126,17 +1139,25 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
   async listAll(actor: Actor) {
     this.requireAdminPermission(actor, "commission.read");
     const rows = await this.commissions.find({ order: { updatedAt: "DESC" } });
-    return Promise.all(
-      rows.map(async (row) =>
-        this.toAdmin({
-          ...row,
-          payload: await this.restoreAttachmentMessages(
-            row.id,
-            this.toCommission(row.payload),
-          ),
-        }),
-      ),
-    );
+    const items = [];
+    for (const row of rows) {
+      try {
+        let payload = this.toCommission(row.payload);
+        try {
+          payload = await this.restoreAttachmentMessages(row.id, payload);
+        } catch (error) {
+          this.logger.warn(
+            `Commission ${row.id}: attachment restore skipped (${error instanceof Error ? error.message : "error"})`,
+          );
+        }
+        items.push(this.toAdmin({ ...row, payload }));
+      } catch (error) {
+        this.logger.error(
+          `Commission ${row.id}: admin list serialization failed (${error instanceof Error ? error.message : "error"})`,
+        );
+      }
+    }
+    return items;
   }
 
   async listAssignableArtists(actor: Actor, commissionId?: string) {
@@ -3256,10 +3277,13 @@ export class CommissionsService implements OnModuleInit, OnModuleDestroy {
     const commission = this.toCommission(payload);
     const { internalNotes, ...customerPayload } = commission;
     void internalNotes;
+    const resolvedLifecycle = lifecycle ?? submittedLifecycle();
+    const assigned = resolvedLifecycle.assignedArtistId;
     return {
       ...customerPayload,
+      artistName: assigned ? customerPayload.artistName : "",
       messages: commission.messages.filter((message) => !message.internal),
-      lifecycle: lifecycle ?? submittedLifecycle(),
+      lifecycle: resolvedLifecycle,
     };
   }
 

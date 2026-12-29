@@ -20,6 +20,7 @@ import {
   User,
 } from "../database/entities";
 import { MailService } from "../mail/mail.service";
+import { normalizeIranianMobile } from "../sms/phone";
 import { InventoryService } from "../inventory/inventory.service";
 import { toAuthUser, type Actor, type AuthUser } from "../common/identity";
 import { isUniqueViolation } from "./profile.service";
@@ -170,6 +171,85 @@ export class AuthService {
     );
     await this.backfillContactPhone(created, phone);
     return this.openSession(toAuthUser(created), actor);
+  }
+
+  /**
+   * Admin-panel OTP sign-in only: never creates a customer account and never
+   * upgrades a storefront customer session. The caller must have already
+   * verified an admin-scoped OTP (`OtpService` with `admin` audience).
+   */
+  async findAdminStaffByPhone(phone: string) {
+    return this.users
+      .createQueryBuilder("user")
+      .where(`"user"."adminRole" IS NOT NULL`)
+      .andWhere(
+        `("user"."verifiedPhone" = :phone OR "user"."phone" = :phone)`,
+        { phone },
+      )
+      .getOne();
+  }
+
+  /**
+   * Refuse admin OTP SMS when the number is not on an active staff account,
+   * so Melipayamak is not wasted and the UI error appears before the code step.
+   */
+  async ensureAdminOtpPhoneEligible(rawPhone: string) {
+    const phone = normalizeIranianMobile(rawPhone);
+    if (!phone) {
+      throw new BadRequestException({
+        message: "شماره موبایل را به‌صورت صحیح وارد کنید (مثال: ۰۹۱۲۳۴۵۶۷۸۹).",
+        code: "phone_invalid",
+      });
+    }
+    const staff = await this.findAdminStaffByPhone(phone);
+    if (!staff?.adminRole) {
+      throw new UnauthorizedException({
+        message: "این شماره به حساب مدیریتی فعال متصل نیست.",
+        code: "admin_phone_unauthorized",
+      });
+    }
+    if (staff.status !== "active") {
+      throw new UnauthorizedException({
+        message: "این حساب فعال نیست.",
+        code: "account_inactive",
+      });
+    }
+    return phone;
+  }
+
+  async signInWithPhoneForAdmin(phone: string, actor: Actor) {
+    const staff = await this.findAdminStaffByPhone(phone);
+    if (!staff?.adminRole) {
+      throw new UnauthorizedException({
+        message: "این شماره به حساب مدیریتی فعال متصل نیست.",
+        code: "admin_phone_unauthorized",
+      });
+    }
+    if (staff.status === "invited") {
+      throw new UnauthorizedException({
+        message: "این حساب هنوز فعال نشده است.",
+        code: "account_inactive",
+      });
+    }
+    if (staff.status !== "active") {
+      throw new UnauthorizedException({
+        message: "این حساب فعال نیست.",
+        code: "account_inactive",
+      });
+    }
+    if (!staff.verifiedPhone) {
+      try {
+        await this.users.update(
+          { id: staff.id },
+          { verifiedPhone: phone, phone: staff.phone ?? phone },
+        );
+        staff.verifiedPhone = phone;
+        if (!staff.phone) staff.phone = phone;
+      } catch (error) {
+        if (!isUniqueViolation(error)) throw error;
+      }
+    }
+    return this.openSession(toAuthUser(staff), actor);
   }
 
   /**
@@ -423,14 +503,24 @@ export class AuthService {
   }
 
   async resetPassword(input: {
-    email: string;
+    email?: string;
+    phone?: string;
     code: string;
     password: string;
   }) {
-    const normalized = input.email.trim().toLowerCase();
+    const email = input.email?.trim().toLowerCase() || null;
+    const phoneRaw = input.phone?.trim() || null;
+    const phone = phoneRaw ? normalizeIranianMobile(phoneRaw) : null;
+    if (!email && !phone) {
+      throw new BadRequestException("ایمیل یا شماره موبایل را وارد کنید.");
+    }
     const code = input.code.trim();
     const tokenHash = createHash("sha256").update(code).digest("hex");
-    const user = await this.users.findOne({ where: { email: normalized } });
+    const user = email
+      ? await this.users.findOne({ where: { email } })
+      : await this.users.findOne({
+          where: [{ phone: phone! }, { verifiedPhone: phone! }],
+        });
     if (!user) {
       throw new NotFoundException("کد بازیابی نامعتبر یا منقضی شده است.");
     }
@@ -451,6 +541,7 @@ export class AuthService {
       {
         passwordHash: await hash(input.password, 12),
         status: "active",
+        ...(phone && !user.verifiedPhone ? { verifiedPhone: phone } : {}),
       },
     );
     await this.resetTokens.delete({ userId: user.id });

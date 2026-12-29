@@ -10,6 +10,7 @@
     "pretest": "npm run build --workspace @rad/types --prefix ../..",
     "build": "nest build",
     "start": "node dist/main.js",
+    "commission-worker": "node dist/commission-notification-worker.js",
     "start:production": "node scripts/start-production.mjs",
     "typecheck": "tsc --noEmit",
     "setup": "tsx scripts/sync-schema.ts && tsx seed/seed.ts",

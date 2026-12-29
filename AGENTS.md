@@ -183,6 +183,19 @@ If unrelated problems are discovered during a task, report them separately rathe
 
 If a task affects payment, inventory, authentication, authorization, unique-product availability, or database state, and the intended behavior is ambiguous, do not silently invent a business rule. Explain the ambiguity before making a destructive or irreversible change.
 
+## 15. Design System (RAD-234)
+
+`@rad/ui` (`packages/ui`) is the single source of truth for shared UI primitives across Storefront and Admin.
+
+- Search `packages/ui` and the app's existing UI helpers before adding any control.
+- Never create independent Button, Input, Select, Dropdown, SearchBox, Textarea, Checkbox, Radio, Tabs, Badge, Modal, Drawer, Table, Card, Uploader, or DatePicker implementations inside `features/` or domain `components/`.
+- Native HTML controls are permitted only inside official `@rad/ui` implementations (accessible wrappers), not as unstyled feature controls.
+- Missing primitives are added or extended in `packages/ui` first, then imported from features.
+- Use design tokens from `@rad/ui/tokens.css` (semantic roles) and each app's theme mapping; do not fork a second design system.
+- `node scripts/check-design-system-primitives.cjs` flags new violations; PR review skills require design-system compliance for UI diffs.
+
+See `docs/engineering/architecture/design-system.md` and `.cursor/rules/design-system.mdc`.
+
 ## 14. Engineering Decisions and Skills
 
 Architectural decisions from the 2026-10 audit are recorded as ADRs under
