@@ -199,21 +199,31 @@ class RealPostgresMigrationTests(unittest.TestCase):
 
     @classmethod
     def _stage_production_artifact(cls):
-        """The layout `package-api.sh` gives the migrate broker: `apps/api/src`
-        (migrations included) beside a root `node_modules`, so
-        `npm run migration:show` resolves `tsx ../../node_modules/typeorm`
-        from the extracted tree, not from the checkout the test was edited in.
-        """
+        """Exercise the actual production archive and broker extractor, not
+        symlinks back into the full checkout's development dependencies."""
+        subprocess.run([NPM, "run", "build", "--workspace", "@rad/api"],
+                       cwd=REPO_ROOT, check=True, timeout=300)
+        subprocess.run(["bash", "scripts/production/package-api.sh"],
+                       cwd=REPO_ROOT, check=True, timeout=600)
         root = Path(cls.tmp.name) / "artifact"
+        root.mkdir()
+        archive = REPO_ROOT / "api-release.tar.gz"
+        try:
+            broker.unpack_api(archive, root)
+        finally:
+            archive.unlink()
         api = root / "apps" / "api"
-        shutil.copytree(API_DIR / "src", api / "src")
-        for name in ("package.json", "tsconfig.json", "tsconfig.build.json"):
-            shutil.copy2(API_DIR / name, api / name)
-        shutil.copy2(REPO_ROOT / "tsconfig.json", root / "tsconfig.json")
-        (root / "node_modules").symlink_to(REPO_ROOT / "node_modules", target_is_directory=True)
-        overflow = API_DIR / "node_modules"
-        if overflow.exists():
-            (api / "node_modules").symlink_to(overflow, target_is_directory=True)
+        assert (root / "node_modules" / "typeorm" / "cli.js").is_file()
+        assert not (root / "node_modules" / "next").exists()
+        # Resolve the compiled API module graph without opening a listener or
+        # touching any database, then resolve the TS seed registry. The test
+        # below uses this same extracted tree for real Postgres migrations.
+        subprocess.run([NODE, "-e", "require('./dist/app.module.js')"],
+                       cwd=api, check=True, timeout=30,
+                       env={**os.environ, "NODE_ENV": "test"})
+        subprocess.run([str(root / "node_modules" / ".bin" / "tsx"), "-e",
+                        "import { artworkRecords } from '@rad/artworks'; if (!artworkRecords.length) process.exit(1)"],
+                       cwd=api, check=True, timeout=30)
         cls.api_dir = api
 
     @classmethod
