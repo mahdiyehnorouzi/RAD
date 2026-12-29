@@ -81,17 +81,7 @@ export function useDesigner() {
         timeline && (timeline !== DATED_TIMELINE || validFutureDate(needBy)),
       );
     return agreed;
-  }, [
-    agreed,
-    form,
-    hasSpark,
-    height,
-    length,
-    needBy,
-    step,
-    timeline,
-    width,
-  ]);
+  }, [agreed, form, hasSpark, height, length, needBy, step, timeline, width]);
 
   const canSubmit =
     hasSpark &&

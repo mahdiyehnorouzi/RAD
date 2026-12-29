@@ -58,52 +58,53 @@ export function ReviewPhase({
     return DESIGNER_COLORS.find((o) => o.value === value)?.value ?? value;
   }
 
-  const details = ([
-
-    {
-      label: txt("چی بسازیم؟", "Object"),
-      value: optionLabel(FORM_OPTIONS, d.form, locale),
-      target: "category",
-    },
-    {
-      label: txt("رنگ", "Color"),
-      value: [...d.colors.map((v) => colorLabel(v, locale)), d.colorNote]
-        .filter(Boolean)
-        .join("، "),
-      target: "color",
-      swatches: d.colors,
-    },
-    {
-      label: txt("سطح", "Surface"),
-      value: optionLabel(FINISH_OPTIONS, d.finish, locale),
-      target: "finish",
-    },
-    {
-      label: txt("طرح و بافت", "Pattern"),
-      value: optionLabel(PATTERN_OPTIONS, d.pattern, locale),
-      target: "pattern",
-    },
-    {
-      label: txt("اندازه", "Size"),
-      value: formatDesignerDimensions(d.size, d.customDimensions, locale),
-      target: "size",
-    },
-    {
-      label: txt("بودجه", "Budget"),
-      value: budgetLabel(d.budget, locale),
-      target: "budget",
-    },
-    {
-      label: txt("زمان", "Time"),
-      value: d.needBy || optionLabel(TIMELINE_OPTIONS, d.timeline, locale),
-      target: "timeline" as const,
-    },
-  ] as Array<{
-    label: string;
-    value: string;
-    target: EditTarget;
-    swatches?: string[];
-  }>).filter(
+  const details = (
+    [
+      {
+        label: txt("چی بسازیم؟", "Object"),
+        value: optionLabel(FORM_OPTIONS, d.form, locale),
+        target: "category",
+      },
+      {
+        label: txt("رنگ", "Color"),
+        value: [...d.colors.map((v) => colorLabel(v, locale)), d.colorNote]
+          .filter(Boolean)
+          .join("، "),
+        target: "color",
+        swatches: d.colors,
+      },
+      {
+        label: txt("سطح", "Surface"),
+        value: optionLabel(FINISH_OPTIONS, d.finish, locale),
+        target: "finish",
+      },
+      {
+        label: txt("طرح و بافت", "Pattern"),
+        value: optionLabel(PATTERN_OPTIONS, d.pattern, locale),
+        target: "pattern",
+      },
+      {
+        label: txt("اندازه", "Size"),
+        value: formatDesignerDimensions(d.size, d.customDimensions, locale),
+        target: "size",
+      },
+      {
+        label: txt("بودجه", "Budget"),
+        value: budgetLabel(d.budget, locale),
+        target: "budget",
+      },
+      {
+        label: txt("زمان", "Time"),
+        value: d.needBy || optionLabel(TIMELINE_OPTIONS, d.timeline, locale),
+        target: "timeline" as const,
+      },
+    ] as Array<{
+      label: string;
+      value: string;
+      target: EditTarget;
+      swatches?: string[];
+    }>
+  ).filter(
     (row) =>
       row.target === "category" ||
       row.target === "timeline" ||

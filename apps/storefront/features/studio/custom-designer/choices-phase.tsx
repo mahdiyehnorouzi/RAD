@@ -248,10 +248,7 @@ export function ChoicesPhase({
           <TextField
             className={styles.textInput}
             aria-label={txt("ابعاد مشخص", "Specific dimensions")}
-            placeholder={txt(
-              "مثلاً ۲۰ در ۱۵ سانتی‌متر",
-              "e.g. 20 by 15 cm",
-            )}
+            placeholder={txt("مثلاً ۲۰ در ۱۵ سانتی‌متر", "e.g. 20 by 15 cm")}
             value={d.customDimensions}
             onChange={(e) => d.setCustomDimensions(e.target.value)}
           />

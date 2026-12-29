@@ -83,7 +83,9 @@ export function commissionSizeLabel(
   if (dimensions) return dimensions;
   const sizeId = brief.size;
   if (!sizeId) return null;
-  return SIZE_OPTIONS.find((item) => item.id === sizeId)?.label[locale] ?? sizeId;
+  return (
+    SIZE_OPTIONS.find((item) => item.id === sizeId)?.label[locale] ?? sizeId
+  );
 }
 
 export function commissionBudgetLabel(
@@ -113,7 +115,8 @@ export function commissionPatternLabel(
   const pattern = brief.pattern?.trim();
   if (!pattern) return null;
   return (
-    PATTERN_OPTIONS.find((item) => item.id === pattern)?.label[locale] ?? pattern
+    PATTERN_OPTIONS.find((item) => item.id === pattern)?.label[locale] ??
+    pattern
   );
 }
 
