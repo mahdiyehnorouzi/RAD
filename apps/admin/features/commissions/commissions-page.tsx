@@ -2,6 +2,7 @@
 
 import { useAdminChrome } from "../../components/admin-shell";
 import { AdminCommissions } from "../../components/admin-commissions";
+import "../../components/orders/admin-orders.css";
 
 export function CommissionsPage() {
   const { workspace, announce } = useAdminChrome();

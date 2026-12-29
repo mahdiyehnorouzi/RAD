@@ -1,17 +1,31 @@
-import { ApiProperty } from "@nestjs/swagger";
-import { IsEmail, IsString, Length, MinLength } from "class-validator";
+import { ApiPropertyOptional } from "@nestjs/swagger";
+import {
+  IsEmail,
+  IsOptional,
+  IsString,
+  Length,
+  MinLength,
+  ValidateIf,
+} from "class-validator";
 
 export class ResetPasswordDto {
-  @ApiProperty({ example: "customer@example.com" })
+  @ApiPropertyOptional({ example: "customer@example.com" })
+  @ValidateIf((body: ResetPasswordDto) => !body.phone?.trim())
   @IsEmail()
-  email!: string;
+  email?: string;
 
-  @ApiProperty({ example: "123456", minLength: 6, maxLength: 6 })
+  @ApiPropertyOptional({ example: "09123456789" })
+  @ValidateIf((body: ResetPasswordDto) => !body.email?.trim())
+  @IsString()
+  @MinLength(10)
+  phone?: string;
+
+  @ApiPropertyOptional({ example: "123456", minLength: 6, maxLength: 6 })
   @IsString()
   @Length(6, 6)
   code!: string;
 
-  @ApiProperty({ example: "new-password123", minLength: 8 })
+  @ApiPropertyOptional({ example: "new-password123", minLength: 8 })
   @IsString()
   @MinLength(8)
   password!: string;

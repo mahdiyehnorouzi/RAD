@@ -9,6 +9,7 @@ import {
   linkCommissionAttachments,
   uploadCommissionAttachment,
 } from "@/lib/api/commissions";
+import { FileInput, TextArea } from "@rad/ui";
 import "./customer-sidebar.css";
 
 export function MessageComposer({
@@ -207,7 +208,7 @@ export function MessageComposer({
             ? "پیام این مرحله"
             : "Message for this stage"}
       </label>
-      <textarea
+      <TextArea
         id={internal ? "internal-note" : "stage-message"}
         name="body"
         onChange={() => {
@@ -253,21 +254,27 @@ export function MessageComposer({
               ))}
             </ul>
           ) : null}
-          <label>
-            {locale === "fa" ? "افزودن تصویر یا فایل" : "Add image or file"}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp,audio/webm,audio/wav,audio/mpeg,audio/mp4,audio/ogg,application/pdf,text/plain"
-              multiple
-              disabled={sending}
-              onChange={(event) => {
-                const selected = Array.from(event.currentTarget.files ?? []);
-                uploadedIds.current = [];
-                setFiles((items) => [...items, ...selected].slice(0, 8));
-                event.currentTarget.value = "";
-              }}
-            />
-          </label>
+          <FileInput
+            label={
+              locale === "fa" ? "افزودن تصویر یا فایل" : "Add image or file"
+            }
+            accept="image/jpeg,image/png,image/webp,audio/webm,audio/wav,audio/mpeg,audio/mp4,audio/ogg,application/pdf,text/plain"
+            multiple
+            disabled={sending}
+            files={files}
+            onClearFile={(index) => {
+              uploadedIds.current = [];
+              setFiles((items) =>
+                items.filter((_, current) => current !== index),
+              );
+            }}
+            onChange={(event) => {
+              const selected = Array.from(event.currentTarget.files ?? []);
+              uploadedIds.current = [];
+              setFiles((items) => [...items, ...selected].slice(0, 8));
+              event.currentTarget.value = "";
+            }}
+          />
           {recording ? (
             <span role="timer">
               {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:

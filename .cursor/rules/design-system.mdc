@@ -1,0 +1,20 @@
+---
+description: RAD shared UI must use @rad/ui primitives — no feature-local control duplicates.
+globs:
+  - apps/storefront/**/*
+  - apps/admin/**/*
+  - packages/ui/**/*
+---
+
+# RAD Design System (RAD-234)
+
+Before adding or changing UI in Storefront or Admin:
+
+1. Read `docs/engineering/architecture/design-system.md` and root `AGENTS.md` §15.
+2. Search `packages/ui` and existing app `components/ui/` helpers for the primitive.
+3. Import controls from `@rad/ui` (Button, AdminSearchField, StageMeter, Tabs, NativeSelect, FileInput, TextArea, Field, Badge).
+4. Do **not** add independent unstyled `<button>`, `<input>`, `<select>`, `<textarea>`, or `<input type="file">` in feature folders except inside an official `@rad/ui` primitive implementation.
+5. Native HTML is allowed only inside `@rad/ui` wrappers that supply labels, validation, RTL, and accessibility.
+6. If a primitive is missing, extend `packages/ui` first, then consume it from features.
+
+CI runs `node scripts/check-design-system-primitives.cjs` on pull requests.

@@ -173,7 +173,9 @@ export class CommissionNotificationsService {
       const override = destinations.get(user.id);
       if (override) return override;
     }
-    return normalizeIranianMobile(user.phone ?? undefined);
+    return normalizeIranianMobile(
+      user.verifiedPhone ?? user.phone ?? undefined,
+    );
   }
 
   async checkLiveStaff() {

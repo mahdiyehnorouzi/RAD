@@ -246,6 +246,17 @@
   cursor: pointer;
 }
 
+.sizeCard :global(.rad-radio-dot) {
+  display: none;
+}
+
+.sizeCard :global(.rad-radio-label) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+}
+
 .sizeCard:has(:checked) {
   border-color: var(--cs-green);
   background: var(--cs-bg);

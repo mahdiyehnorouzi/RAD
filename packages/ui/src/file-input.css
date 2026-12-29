@@ -1,0 +1,104 @@
+.rad-file-input {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+}
+
+.rad-file-input-label {
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--rad-color-text-muted, #5f5a52);
+}
+
+.rad-file-input-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--rad-color-text-muted, #5f5a52);
+  line-height: 1.5;
+}
+
+.rad-file-input-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.rad-file-input-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--rad-color-border, #dedbd4);
+  border-radius: var(--rad-radius-control, 10px);
+  background: var(--rad-color-surface, #fff);
+}
+
+.rad-file-input-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+}
+
+.rad-file-input-remove {
+  flex: 0 0 auto;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(
+    in srgb,
+    var(--rad-color-border, #dedbd4) 55%,
+    transparent
+  );
+  font-size: 1.1rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.rad-file-input-control {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+}
+
+.rad-file-input-native {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.rad-file-input-native:disabled {
+  cursor: not-allowed;
+}
+
+.rad-file-input-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.75rem;
+  padding: 0.45rem 1rem;
+  border: 1px dashed var(--rad-color-border, #dedbd4);
+  border-radius: var(--rad-radius-control, 10px);
+  background: var(--rad-color-surface, #fff);
+  color: var(--rad-color-text, #1e1b16);
+  font-size: 0.9rem;
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.rad-file-input-native:focus-visible + .rad-file-input-trigger {
+  outline: 2px solid var(--rad-color-accent, #2f5b46);
+  outline-offset: 2px;
+}
+
+.rad-file-input-error {
+  margin: 0;
+  color: #a3312c;
+  font-size: 0.82rem;
+}

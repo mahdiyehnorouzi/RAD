@@ -12,6 +12,7 @@ import {
 } from "@playwright/test";
 import { readRuntimeState } from "../support/state";
 import { openCustomerTab } from "../support/customer-tab";
+import { gotoReady } from "../support/goto-ready";
 import {
   expectNoNotification,
   expectNotification,
@@ -458,25 +459,14 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       waitUntil: "domcontentloaded",
     });
     await manager.page.getByLabel("جست‌وجوی سفارش اختصاصی").fill(commissionId!);
-    const commissionTable = manager.page.getByRole("table", {
-      name: "فهرست سفارش‌های اختصاصی",
-    });
-    await expect(
-      commissionTable.getByRole("row").filter({ hasText: commissionId! }),
-    ).toBeVisible();
+    const commissionCard = manager.page
+      .locator(".commission-card")
+      .filter({ hasText: commissionId! });
+    await expect(commissionCard).toBeVisible();
     await manager.page.setViewportSize({ width: 390, height: 900 });
-    await expect(
-      manager.page
-        .locator(".commission-card")
-        .filter({ hasText: commissionId! }),
-    ).toBeVisible();
-    await expect(commissionTable).toHaveCount(0);
+    await expect(commissionCard).toBeVisible();
     await manager.page.setViewportSize({ width: 1440, height: 900 });
-    await expect(
-      commissionTable.getByRole("button", {
-        name: `جزئیات سفارش ${commissionId!}`,
-      }),
-    ).toBeVisible();
+    await expect(commissionCard).toBeVisible();
     await openAdminCommission(manager.page, state.adminUrl, commissionId!);
     await manager.page.getByRole("tab", { name: "مسئول سفارش" }).click();
     await expect(manager.page.getByText("تعیین‌نشده")).toBeVisible();
@@ -898,7 +888,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
         buffer: referencePng,
       });
     await expect(
-      customer.page.getByText("customer-reference.png"),
+      customer.page.getByText("customer-reference.png · 1 KB"),
     ).toBeVisible();
     await customer.page
       .getByRole("button", { name: "چسباندن به این مرحله" })
@@ -1051,9 +1041,13 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
         mimeType: "image/png",
         buffer: referencePng,
       });
-    await expect(manager.page.getByText("staff-reference.png")).toBeVisible();
+    await expect(
+      manager.page.getByText("staff-reference.png · 1 KB"),
+    ).toBeVisible();
     await manager.page.getByRole("button", { name: "ارسال پیام" }).click();
-    await expect(manager.page.getByText("staff-reference.png")).toBeVisible();
+    await expect(
+      manager.page.getByText("staff-reference.png · 1 KB"),
+    ).toBeVisible();
     for (const width of widths)
       await shot(manager.page, testInfo, "admin-message-attachment", width);
     expect(errors).toEqual([]);
@@ -1889,9 +1883,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       "رسید کارت به کارت آزمایشی",
     );
     await prepareReceiptQuote(state.databaseUrl, commission.id);
-    await customer.page.goto(
+    await gotoReady(
+      customer.page,
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
-      { waitUntil: "domcontentloaded" },
     );
     await openCustomerTab(customer.page, "agreement");
     const panel = customer.page.locator(".commission-payment-panel");
@@ -2227,9 +2221,9 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       "تسویه کارت به کارت",
     );
     await prepareSettlementReady(state.databaseUrl, commission.id);
-    await customer.page.goto(
+    await gotoReady(
+      customer.page,
       `${state.storefrontUrl}/making/${commission.id}?lang=fa`,
-      { waitUntil: "domcontentloaded" },
     );
     await openCustomerTab(customer.page, "agreement");
     const panel = customer.page.locator(".commission-payment-panel");

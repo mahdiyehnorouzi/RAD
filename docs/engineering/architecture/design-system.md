@@ -5,6 +5,7 @@
 - `packages/ui` is the shared home for UI primitives and their semantic token contract.
 - App themes own their palette and typography values. Admin and Storefront keep different colors, type scales, and radii where their visual systems differ.
 - Feature-specific workflows and components stay in the owning app. A component enters `packages/ui` when at least two current consumers need the same behavior, per ADR-005.
+- **RAD-234:** `@rad/ui` is mandatory for shared primitives (Button, Tabs, NativeSelect, TextArea, FileInput, SearchField, StageMeter, MessageComposer). Do not ship raw `<select>`, `<textarea>`, or `<input type="file">` in feature folders. CI runs `scripts/check-design-system-primitives.cjs` on changed UI files in pull requests.
 - Storybook lives with `packages/ui`, so it previews the shared primitives outside either app shell. Use the Admin/Storefront toolbar to inspect both theme mappings.
 
 ## Tokens

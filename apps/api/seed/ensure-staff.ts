@@ -4,6 +4,7 @@ import type { DataSource, Repository } from "typeorm";
 import { createAppDataSource } from "../src/database/data-source";
 import { assertSafeScriptTarget } from "../src/database/safe-target";
 import { User } from "../src/database/entities";
+import { normalizeIranianMobile } from "../src/sms/phone";
 
 type StaffAccount = {
   email: string;
@@ -98,6 +99,15 @@ export async function ensureStaff(dataSource: DataSource) {
       },
       adminPassword,
     );
+    const adminPhone = normalizeIranianMobile(
+      process.env.ADMIN_PHONE?.trim() ?? "",
+    );
+    if (adminPhone) {
+      await users.update(
+        { email: adminEmail },
+        { phone: adminPhone, verifiedPhone: adminPhone },
+      );
+    }
   }
 
   const editorEmail = (

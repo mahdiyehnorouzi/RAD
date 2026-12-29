@@ -15,6 +15,8 @@ import { hash } from "bcryptjs";
 import { DataSource, In, IsNull, Not, Repository } from "typeorm";
 import { generateVerificationCode } from "../auth/reset-token.util";
 import { MailService } from "../mail/mail.service";
+import { MelipayamakService } from "../sms/melipayamak.service";
+import { normalizeIranianMobile } from "../sms/phone";
 import {
   assertImageData,
   productImageError,
@@ -121,6 +123,7 @@ export class AdminService {
     @Inject(MEDIA_STORAGE_RESOLVER)
     private readonly storageFor: MediaStorageResolver,
     private readonly mail: MailService,
+    private readonly sms: MelipayamakService,
     private readonly catalogRevalidation: CatalogRevalidationService,
   ) {}
 
@@ -611,14 +614,38 @@ export class AdminService {
    * confusing duplicate-email conflict.
    */
   async inviteMember(input: InviteMemberDto) {
-    const email = input.email.trim().toLowerCase();
-    const existing = await this.users.findOne({ where: { email } });
-    if (existing) throw new ConflictException("این ایمیل قبلاً ثبت شده است.");
+    const email = input.email?.trim().toLowerCase() || null;
+    const phoneRaw = input.phone?.trim() || "";
+    const phone = phoneRaw ? normalizeIranianMobile(phoneRaw) : null;
+    if (!email && !phone) {
+      throw new BadRequestException(
+        "ایمیل یا شماره موبایل دعوت‌شونده را وارد کنید.",
+      );
+    }
+    if (phoneRaw && !phone) {
+      throw new BadRequestException(
+        "شماره موبایل را به‌صورت صحیح وارد کنید (مثال: ۰۹۱۲۳۴۵۶۷۸۹).",
+      );
+    }
+    if (email) {
+      const existingEmail = await this.users.findOne({ where: { email } });
+      if (existingEmail)
+        throw new ConflictException("این ایمیل قبلاً ثبت شده است.");
+    }
+    if (phone) {
+      const existingPhone = await this.users.findOne({
+        where: [{ phone }, { verifiedPhone: phone }],
+      });
+      if (existingPhone) {
+        throw new ConflictException("این شماره موبایل قبلاً ثبت شده است.");
+      }
+    }
 
     const user = await this.users.save(
       this.users.create({
         name: input.name.trim(),
         email,
+        phone,
         passwordHash: await hash(randomBytes(18).toString("hex"), 12),
         role: "admin",
         adminRole: input.role,
@@ -647,23 +674,21 @@ export class AdminService {
 
   /** Single-use (deleted on consume by `AuthService.resetPassword`), expiring, replaces any prior token for this user. */
   private async issueInviteToken(user: User) {
-    // Staff accounts are always created with an email (`InviteMemberDto`
-    // requires one) — only phone-only (SMS OTP) customer accounts ever
-    // have a null `email`, and those are never admins. Guarded rather than
-    // asserted: a null here means something upstream is badly wrong, and
-    // silently calling `sendAdminInvite` with it would just throw inside
-    // nodemailer with a far more confusing error.
-    if (!user.email) {
-      throw new InternalServerErrorException(
-        "این حساب ایمیل ندارد؛ دعوت ارسال نشد.",
-      );
-    }
     const { code, tokenHash, expiresAt } =
       generateVerificationCode(INVITE_TOKEN_TTL_MS);
     await this.resetTokens.delete({ userId: user.id });
     await this.resetTokens.save(
       this.resetTokens.create({ userId: user.id, tokenHash, expiresAt }),
     );
+    if (user.phone) {
+      await this.sms.sendStaffInvite(user.phone, code);
+      return;
+    }
+    if (!user.email) {
+      throw new InternalServerErrorException(
+        "این حساب ایمیل یا موبایل دعوت ندارد؛ دعوت ارسال نشد.",
+      );
+    }
     await this.mail.sendAdminInvite(user.email, code);
   }
 

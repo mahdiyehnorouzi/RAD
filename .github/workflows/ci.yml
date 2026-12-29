@@ -43,6 +43,9 @@ jobs:
       # workflow would not block merge: the ruleset only requires CI passed.
       - name: RAD skill mirrors
         run: node scripts/check-agent-skill-mirrors.cjs
+      - name: RAD design system (changed UI files)
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-design-system-primitives.cjs --base ${{ github.event.pull_request.base.sha }}
       - run: npm ci
       - run: npm run lint
       - name: Unused files, exports and dependencies

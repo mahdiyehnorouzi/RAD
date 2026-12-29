@@ -57,6 +57,7 @@ function adminServiceWithStorageSpy() {
     () => storage,
     null as never,
     null as never,
+    null as never,
   );
   return { admin, deleteCount: () => deleteCalls };
 }

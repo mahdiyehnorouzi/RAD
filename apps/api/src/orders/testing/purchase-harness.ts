@@ -373,6 +373,7 @@ export async function startPurchaseHarness(
     new SeaweedfsStorageService(new ConfigService({})),
     () => new SeaweedfsStorageService(new ConfigService({})),
     mail,
+    { sendStaffInvite: async () => {} } as never,
     catalogRevalidation,
   );
 

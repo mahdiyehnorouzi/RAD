@@ -117,16 +117,20 @@ or runner failures. Do not silently downgrade unmet acceptance criteria.
 Test authenticated customer, assigned artist, manager, finance, inaccessible
 and exceptional states. Inspect both screenshots and DOM; assert actual visible
 content, selected controls, enabled/disabled actions, expected navigation and
-persisted state. Check 375, 390, 768, 1024, 1280 and 1440 widths; Persian RTL
-and English LTR. Assert no unintended page or nested-container overflow,
-clipping, overlap, offscreen dialogs or fixed controls. Check loading/empty/error
-and retry, keyboard interaction, focus and refresh. Capture unique state/role
-screens and failure traces in a per-run ignored output directory (use
+persisted state. Check **320, 375, 390, 430, 768, 1024, 1280, 1440, and 1920**
+widths; Persian RTL and English LTR. Assert no unintended page or nested-container
+overflow, clipping, overlap, offscreen dialogs or fixed controls. Assert no raw
+native file inputs (“Choose Files” / “No file chosen”), no multiline tab labels,
+no untranslated technical enums in Persian admin surfaces, no fabricated customer
+summary fields, and consistent server-owned artist assignment across Storefront
+and Admin. Check loading/empty/error and retry, keyboard interaction, focus and
+refresh. Capture before/after screenshots for every reported UI defect (use
 RAD_UX_CAPTURE_DIR for the capture spec); do not commit generated screenshots
-or runtime state. Explicitly report browser-engine coverage: current default
-config is Chromium; Safari/WebKit and Firefox need separate approved installed
-browser runs. Emulation is not a real iPhone. Never infer visual acceptance from
-an artifact count or a passing screenshot capture.
+or runtime state. Never mark a matrix row PASS solely because CI is green.
+Explicitly report browser-engine coverage: current default config is Chromium;
+Safari/WebKit and Firefox need separate approved runs. Emulation is not a real
+iPhone. Never infer visual acceptance from an artifact count or a passing
+screenshot capture alone.
 
 ## 5. Evidence and release gate
 

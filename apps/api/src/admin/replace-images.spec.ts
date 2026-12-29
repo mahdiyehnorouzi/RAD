@@ -157,6 +157,7 @@ before(async () => {
     storage,
     () => storage,
     mail,
+    { sendStaffInvite: async () => {} } as never,
     catalogRevalidation,
   );
 });
@@ -585,6 +586,7 @@ describe("AdminService — SeaweedFS fail-closed ownership (upload-intent audit 
       seaweedfsStub,
       resolver,
       mail,
+      { sendStaffInvite: async () => {} } as never,
       catalogRevalidation,
     );
   });

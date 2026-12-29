@@ -40,6 +40,7 @@ function adminServiceForUnitTests() {
     () => new SeaweedfsStorageService(new ConfigService({})),
     null as never,
     null as never,
+    null as never,
   );
 }
 

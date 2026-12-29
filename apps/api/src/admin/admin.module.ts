@@ -14,9 +14,11 @@ import { AdminService } from "./admin.service";
 import { AdminGuard } from "../common/guards/admin.guard";
 import { StorageModule } from "../storage/storage.module";
 import { CatalogRevalidationService } from "../catalog/catalog-revalidation.service";
+import { SmsModule } from "../sms/sms.module";
 
 @Module({
   imports: [
+    SmsModule,
     NoticesModule,
     CommissionsModule,
     OrdersModule,

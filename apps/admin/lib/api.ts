@@ -8,7 +8,7 @@ export const API_BASE =
 const timingEnabled =
   typeof window !== "undefined" && process.env.NODE_ENV !== "production";
 
-type ApiError = { error?: string; message?: string };
+type ApiError = { error?: string; message?: string; code?: string };
 
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
@@ -42,7 +42,11 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     // Error responses are read best-effort — a non-JSON error body still
     // needs a thrown Error, just with a generic message.
     const data = (await response.json().catch(() => ({}))) as ApiError;
-    throw new Error(data.error || data.message || "Request failed");
+    const error = new Error(
+      data.error || data.message || "Request failed",
+    ) as Error & { code?: string };
+    if (data.code) error.code = data.code;
+    throw error;
   }
   // A 2xx response must parse as JSON — silently falling back to `{}` here
   // previously let a decode failure (e.g. a mangled/streamed proxy body)

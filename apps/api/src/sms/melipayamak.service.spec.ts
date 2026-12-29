@@ -4,7 +4,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { ConfigService } from "@nestjs/config";
-import { InternalServerErrorException, Logger } from "@nestjs/common";
+import {
+  InternalServerErrorException,
+  Logger,
+  ServiceUnavailableException,
+} from "@nestjs/common";
 import { MelipayamakService } from "./melipayamak.service";
 
 process.env.RAD_DISABLE_SMS_TRACE = "1";
@@ -75,12 +79,32 @@ describe("MelipayamakService: configuration validation", () => {
     }
   });
 
+  test("RAD_OTP_SMS_DELIVERY=log skips provider credentials in development", async () => {
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = "development";
+    try {
+      const sms = new MelipayamakService(
+        new ConfigService({ RAD_OTP_SMS_DELIVERY: "log" }),
+      );
+      assert.equal(sms.isConfigured(), true);
+      let called = false;
+      stubFetch(() => {
+        called = true;
+        return jsonResponse({ RetStatus: 1, StrRetStatus: "ok" });
+      });
+      await sms.sendOtp("09121234567", "123456");
+      assert.equal(called, false);
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
+  });
+
   test("missing credentials throw melipayamak_not_configured", async () => {
     const sms = new MelipayamakService(new ConfigService({}));
     await assert.rejects(
       () => sms.sendOtp("09121234567", "123456"),
       (error: unknown) => {
-        assert.ok(error instanceof InternalServerErrorException);
+        assert.ok(error instanceof ServiceUnavailableException);
         assert.equal(
           (error.getResponse() as { code?: string }).code,
           "melipayamak_not_configured",
@@ -100,7 +124,7 @@ describe("MelipayamakService: configuration validation", () => {
       await assert.rejects(
         () => sms.sendOtp("09121234567", "123456"),
         (error: unknown) => {
-          assert.ok(error instanceof InternalServerErrorException);
+          assert.ok(error instanceof ServiceUnavailableException);
           assert.equal(
             (error.getResponse() as { code?: string }).code,
             "melipayamak_template_not_configured",

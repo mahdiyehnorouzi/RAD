@@ -29,6 +29,12 @@ const MAX_VERIFY_ATTEMPTS = 5;
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 5;
 
+export type OtpAudience = "storefront" | "admin";
+
+function otpStoragePhone(phone: string, audience: OtpAudience) {
+  return audience === "admin" ? `admin:${phone}` : phone;
+}
+
 /**
  * SMS OTP primitive: send a code, verify it. Deliberately stops here —
  * creating/linking a `User` by phone needs its own migration
@@ -60,8 +66,9 @@ export class OtpService {
     return phone;
   }
 
-  async requestCode(rawPhone: string) {
+  async requestCode(rawPhone: string, audience: OtpAudience = "storefront") {
     const phone = this.requirePhone(rawPhone);
+    const storagePhone = otpStoragePhone(phone, audience);
 
     // Cooldown + rate-limit checks and reserving the new code all happen
     // inside one transaction, serialized per phone via a Postgres advisory
@@ -80,7 +87,7 @@ export class OtpService {
     const { code, tokenHash, expiresAt } = generateVerificationCode(OTP_TTL_MS);
     await this.dataSource.transaction(async (manager: EntityManager) => {
       await manager.query("SELECT pg_advisory_xact_lock(hashtext($1))", [
-        phone,
+        storagePhone,
       ]);
 
       const codes = manager.getRepository(OtpCode);
@@ -88,7 +95,7 @@ export class OtpService {
 
       const recent = await codes.findOne({
         where: {
-          phone,
+          phone: storagePhone,
           createdAt: MoreThan(new Date(Date.now() - RESEND_COOLDOWN_MS)),
         },
         order: { createdAt: "DESC" },
@@ -107,7 +114,7 @@ export class OtpService {
       // it lives in its own table rather than being derived from `codes`.
       const sentInWindow = await requestLogs.count({
         where: {
-          phone,
+          phone: storagePhone,
           createdAt: MoreThan(new Date(Date.now() - RATE_LIMIT_WINDOW_MS)),
         },
       });
@@ -126,12 +133,18 @@ export class OtpService {
       // it counts against the limit whether or not the send below actually
       // succeeds — an attacker forcing provider failures (or hitting real
       // ones) doesn't get free, uncounted attempts at this gate.
-      await requestLogs.save(requestLogs.create({ phone }));
+      await requestLogs.save(requestLogs.create({ phone: storagePhone }));
 
       // One active code per phone: an old, unconsumed code from a prior
       // request must never still verify once a newer one has been sent.
-      await codes.delete({ phone });
-      await codes.save(codes.create({ phone, codeHash: tokenHash, expiresAt }));
+      await codes.delete({ phone: storagePhone });
+      await codes.save(
+        codes.create({
+          phone: storagePhone,
+          codeHash: tokenHash,
+          expiresAt,
+        }),
+      );
     });
 
     try {
@@ -142,14 +155,31 @@ export class OtpService {
       // a send that never actually reached the phone. The `OtpRequestLog`
       // row stays — the attempt still counts toward the rate limit even
       // though the cooldown clears.
-      await this.codes.delete({ phone });
+      await this.codes.delete({ phone: storagePhone });
       throw error;
     }
 
-    return {
+    const payload: {
+      message: string;
+      expiresInSeconds: number;
+      devCode?: string;
+    } = {
       message: "کد ورود برای شما پیامک شد.",
       expiresInSeconds: Math.round(OTP_TTL_MS / 1000),
     };
+    if (
+      process.env.NODE_ENV !== "production" &&
+      this.sms.usesOtpLogDelivery()
+    ) {
+      payload.devCode = code;
+      payload.message =
+        "در محیط توسعه پیامک واقعی ارسال نمی‌شود؛ کد آزمایشی در پاسخ API است.";
+    }
+    return payload;
+  }
+
+  requestAdminCode(rawPhone: string) {
+    return this.requestCode(rawPhone, "admin");
   }
 
   /**
@@ -166,8 +196,13 @@ export class OtpService {
    * protection if attempts are checked and incremented atomically per
    * guess, not read-then-blind-write.
    */
-  async verifyCode(rawPhone: string, rawCode: string) {
+  async verifyCode(
+    rawPhone: string,
+    rawCode: string,
+    audience: OtpAudience = "storefront",
+  ) {
     const phone = this.requirePhone(rawPhone);
+    const storagePhone = otpStoragePhone(phone, audience);
     const code = rawCode.trim();
 
     // The outcome is computed and returned (never thrown) from inside the
@@ -178,7 +213,7 @@ export class OtpService {
     // actually makes the increment durable.
     const outcome = await this.dataSource.transaction(async (manager) => {
       const record = await manager.getRepository(OtpCode).findOne({
-        where: { phone, expiresAt: MoreThan(new Date()) },
+        where: { phone: storagePhone, expiresAt: MoreThan(new Date()) },
         order: { createdAt: "DESC" },
         lock: { mode: "pessimistic_write" },
       });
