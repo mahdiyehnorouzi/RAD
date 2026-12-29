@@ -13,7 +13,10 @@ import {
 } from "@playwright/test";
 import { readRuntimeState, type E2eRuntimeState } from "../support/state";
 import { openCustomerTab } from "../support/customer-tab";
-import { skipOptionalCommissionChoices } from "../support/flows";
+import {
+  acceptCommissionTerms,
+  skipOptionalCommissionChoices,
+} from "../support/flows";
 import {
   expectNoNotification,
   expectNotification,
@@ -281,7 +284,7 @@ async function registerCommission(
   }).toPass({ timeout: 20_000 });
   const submit = page.getByRole("button", { name: "ثبت درخواست ساخت" });
   await expect(async () => {
-    await page.getByRole("checkbox").first().check({ force: true });
+    await acceptCommissionTerms(page);
     await expect(submit).toBeEnabled({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await submit.click();

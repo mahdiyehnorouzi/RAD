@@ -12,7 +12,10 @@ import {
 } from "@playwright/test";
 import { readRuntimeState } from "../support/state";
 import { openCustomerTab } from "../support/customer-tab";
-import { skipOptionalCommissionChoices } from "../support/flows";
+import {
+  acceptCommissionTerms,
+  skipOptionalCommissionChoices,
+} from "../support/flows";
 import { gotoReady } from "../support/goto-ready";
 import {
   expectNoNotification,
@@ -407,7 +410,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       .locator('input[name="choices-time"]')
       .first()
       .click({ force: true });
-    await customer.page.getByRole("checkbox").check({ force: true });
+    await acceptCommissionTerms(customer.page);
     await customer.page
       .getByRole("button", { name: "ثبت درخواست ساخت" })
       .click();

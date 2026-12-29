@@ -126,3 +126,13 @@ export async function skipOptionalCommissionChoices(page: Page) {
   }
   await timeline.waitFor({ state: "attached", timeout: 5_000 });
 }
+
+/**
+ * Review consent uses `@rad/ui` Checkbox, whose native input is visually
+ * hidden. Click the visible box instead of force-checking the clipped input.
+ */
+export async function acceptCommissionTerms(page: Page) {
+  const checkbox = page.getByRole("checkbox");
+  if (await checkbox.isChecked()) return;
+  await page.locator("label.rad-checkbox .rad-checkbox-box").click();
+}
