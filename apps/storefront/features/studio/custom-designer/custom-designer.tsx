@@ -138,7 +138,7 @@ export function CustomDesigner({
       category,
       image: designer.sketch || designer.uploads[0],
       images: [designer.sketch, ...designer.uploads].filter(Boolean),
-      colors: designer.colors,
+      colors: [...designer.colors, designer.colorNote.trim()].filter(Boolean),
       finish: designer.finish || undefined,
       pattern: designer.pattern || undefined,
       freedom: undefined,
