@@ -18,7 +18,7 @@ const PATTERN_IDS = new Set<string>([
   "textured",
 ]);
 
-export function knownOption(value: unknown, options: Array<{ id: string }>) {
+function knownOption(value: unknown, options: Array<{ id: string }>) {
   return options.some((option) => option.id === value) ? String(value) : "";
 }
 

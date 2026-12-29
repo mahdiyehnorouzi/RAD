@@ -91,8 +91,6 @@ export const SIZE_OPTIONS: Option[] = [
   { id: "unknown", label: { fa: "هنوز نمی‌دونم", en: "I don’t know yet" } },
 ];
 
-export const DEFAULT_SIZE = "";
-
 export const FINISH_OPTIONS: VisualOption[] = [
   {
     id: "matte",
@@ -138,7 +136,9 @@ const SURFACE_CATEGORIES = new Set<ProductCategory>([
 /** Ceramic glaze and clay-surface options apply to the current studio categories. */
 export function surfacePreferencesApply(formId: string) {
   if (!formId) return true;
-  const category = FORM_OPTIONS.find((option) => option.id === formId)?.category;
+  const category = FORM_OPTIONS.find(
+    (option) => option.id === formId,
+  )?.category;
   return Boolean(category && SURFACE_CATEGORIES.has(category));
 }
 
