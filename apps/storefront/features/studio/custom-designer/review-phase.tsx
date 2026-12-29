@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import { useLocale } from "@/components/i18n";
-import { Button } from "@rad/ui";
+import { Button, Checkbox } from "@rad/ui";
 import type { Designer } from "./hooks";
 import {
   DESIGNER_COLORS,
@@ -206,20 +206,20 @@ export function ReviewPhase({
           "This is a request, not a purchase. We’ll review your idea and confirm final price and timing. No payment is due before you approve.",
         )}
       </p>
-      <label className={styles.consent}>
-        <input
-          type="checkbox"
-          checked={d.agreed}
-          onChange={(e) => d.setAgreed(e.target.checked)}
-        />
-        <span>
-          {txt("شرایط ", "I accept the ")}
-          <Link href={href("/help/custom")} target="_blank">
-            {txt("سفارش اختصاصی", "custom-order terms")}
-          </Link>
-          {fa ? " را می‌پذیرم." : "."}
-        </span>
-      </label>
+      <Checkbox
+        className={styles.consent}
+        checked={d.agreed}
+        onChange={(e) => d.setAgreed(e.target.checked)}
+        label={
+          <>
+            {txt("شرایط ", "I accept the ")}
+            <Link href={href("/help/custom")} target="_blank">
+              {txt("سفارش اختصاصی", "custom-order terms")}
+            </Link>
+            {fa ? " را می‌پذیرم." : "."}
+          </>
+        }
+      />
       {error && (
         <p role="alert" className={styles.error}>
           {error}

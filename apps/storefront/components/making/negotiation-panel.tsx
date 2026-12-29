@@ -8,6 +8,7 @@ import { executeCommissionNegotiation } from "@/lib/api/commissions";
 import type { MakingCommission } from "@/components/making/type";
 import type { CommissionNegotiationCommand } from "@rad/types";
 import { useMaking } from "@/hooks/use-making-workspace";
+import { TextArea } from "@rad/ui";
 
 export function CommissionNegotiationPanel({
   commission,
@@ -177,7 +178,7 @@ export function CommissionNegotiationPanel({
             {fa
               ? "اگر اصلاحی لازم است دلیل آن را بنویسید"
               : "Explain any requested changes"}
-            <textarea name="reason" />
+            <TextArea name="reason" />
           </label>
           <button disabled={busy} name="decision" value="accept">
             {fa ? "پذیرش مشخصات" : "Accept specification"}
@@ -191,7 +192,7 @@ export function CommissionNegotiationPanel({
         <form className="negotiation-form" onSubmit={submitSpecification}>
           <label>
             {fa ? "مشخصات ساخت (JSON)" : "Build specification (JSON)"}
-            <textarea
+            <TextArea
               name="specification"
               required
               defaultValue={JSON.stringify(
@@ -299,7 +300,7 @@ export function CommissionNegotiationPanel({
             {fa
               ? "برای درخواست تغییر قیمت یا زمان، دلیل را بنویسید"
               : "Explain requested price or timing changes"}
-            <textarea name="reason" />
+            <TextArea name="reason" />
           </label>
           <button disabled={busy} name="decision" value="accept">
             {fa ? "پذیرش توافق" : "Accept agreement"}
@@ -316,7 +317,7 @@ export function CommissionNegotiationPanel({
             {fa
               ? "مشخصات جدید همراه پیشنهاد (اختیاری)"
               : "New specification with quote (optional)"}
-            <textarea
+            <TextArea
               name="specification"
               placeholder={
                 fa
@@ -357,7 +358,7 @@ export function CommissionNegotiationPanel({
           </label>
           <label>
             {fa ? "توضیحات" : "Explanation"}
-            <textarea name="explanation" />
+            <TextArea name="explanation" />
           </label>
           <button disabled={busy}>
             {fa ? "ارسال پیشنهاد" : "Submit quote"}

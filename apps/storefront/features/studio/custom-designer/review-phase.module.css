@@ -222,14 +222,6 @@
   color: var(--cs-ink);
 }
 
-.consent input {
-  width: 1.15rem;
-  height: 1.15rem;
-  margin-top: 0.15rem;
-  flex: none;
-  accent-color: var(--cs-green);
-}
-
 .consent a {
   color: var(--cs-green);
   font-weight: 700;
