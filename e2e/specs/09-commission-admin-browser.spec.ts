@@ -12,6 +12,10 @@ import {
 } from "@playwright/test";
 import { readRuntimeState } from "../support/state";
 import { openCustomerTab } from "../support/customer-tab";
+import {
+  acceptCommissionTerms,
+  skipOptionalCommissionChoices,
+} from "../support/flows";
 import { gotoReady } from "../support/goto-ready";
 import {
   expectNoNotification,
@@ -399,15 +403,20 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       .getByRole("button", { name: "ماگ" })
       .click({ force: true });
     await expect(
-      customer.page.getByRole("heading", { name: "چه رنگی مد نظرته؟" }),
+      customer.page.getByRole("heading", { name: "چه رنگی توی ذهنت هست؟" }),
     ).toBeVisible();
+    // A custom-only colour instruction must survive actual submission.
+    const colorNote = "سبز خزه‌ای با ته‌رنگ خاکستری";
     await customer.page
-      .locator('section[data-open="true"] button')
+      .getByRole("button", { name: "من رنگ خاصی مد نظرم هست" })
+      .click();
+    await customer.page.getByLabel("رنگ دلخواه").fill(colorNote);
+    await skipOptionalCommissionChoices(customer.page);
+    await customer.page
+      .locator('input[name="choices-time"]')
       .first()
       .click({ force: true });
-    await customer.page.getByRole("button", { name: "ادامه" }).click();
-    await customer.page.getByRole("radio").first().click({ force: true });
-    await customer.page.getByRole("checkbox").check({ force: true });
+    await acceptCommissionTerms(customer.page);
     await customer.page
       .getByRole("button", { name: "ثبت درخواست ساخت" })
       .click();
@@ -425,10 +434,14 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       `${state.apiUrl}/commissions/${commissionId}`,
     );
     expect(persisted.status()).toBe(200);
+    expect((await persisted.json()).brief.colors).toEqual([colorNote]);
     await customer.page.reload({ waitUntil: "domcontentloaded" });
     await expect(
       customer.page.getByText("ماگ آزمایشی برای سفارش اختصاصی").first(),
     ).toBeVisible();
+    await expect(
+      customer.page.getByText(colorNote, { exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
     for (const width of widths)
       await shot(customer.page, testInfo, "customer-commission-detail", width);
 
@@ -468,6 +481,13 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await manager.page.setViewportSize({ width: 1440, height: 900 });
     await expect(commissionCard).toBeVisible();
     await openAdminCommission(manager.page, state.adminUrl, commissionId!);
+    // New requests open on the decision tab; select the submitted brief.
+    await manager.page.getByRole("tab", { name: "خلاصه", exact: true }).click();
+    await expect(
+      manager.page
+        .locator(".commission-facts")
+        .getByText(colorNote, { exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
     await manager.page.getByRole("tab", { name: "مسئول سفارش" }).click();
     await expect(manager.page.getByText("تعیین‌نشده")).toBeVisible();
     await manager.page

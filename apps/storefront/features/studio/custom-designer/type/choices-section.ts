@@ -1,16 +1,28 @@
+import { surfacePreferencesApply } from "../const/order-options";
+
 export type ChoicesSectionId =
-  "category" | "size" | "color" | "similarity" | "budget" | "timeline";
+  | "category"
+  | "size"
+  | "color"
+  | "finish"
+  | "pattern"
+  | "similarity"
+  | "budget"
+  | "timeline";
 
 /**
  * The Choices sections actually shown to the customer, in reading order.
- *
- * "size", "similarity" (reference fidelity) and "budget" are no longer
- * visible steps — the customer never sets them, and `CustomDesigner`'s
- * `buildBrief()` sends them empty rather than a guessed default. They stay
- * in `ChoicesSectionId` only because `ChoicesPhase`'s per-section content
- * maps are still typed as `Record<ChoicesSectionId, ...>`.
+ * Finish and pattern appear only when they apply to the chosen artwork type.
  */
-export function sectionOrder(hasReference: boolean): ChoicesSectionId[] {
+export function sectionOrder(
+  hasReference: boolean,
+  form = "",
+): ChoicesSectionId[] {
   void hasReference;
-  return ["category", "color", "timeline"];
+  const sections: ChoicesSectionId[] = ["category", "color"];
+  if (surfacePreferencesApply(form)) {
+    sections.push("finish", "pattern");
+  }
+  sections.push("size", "budget", "timeline");
+  return sections;
 }

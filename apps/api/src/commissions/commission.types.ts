@@ -34,6 +34,12 @@ export type MakingBrief = {
   category: string;
   image?: string;
   images?: string[];
+  colors?: string[];
+  finish?: string;
+  pattern?: string;
+  forms?: string[];
+  size?: string;
+  timeline?: string;
 };
 
 export type StageMessage = {

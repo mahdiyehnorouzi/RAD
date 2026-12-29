@@ -4,18 +4,32 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import { useLocale } from "@/components/i18n";
+import { Button, Checkbox } from "@rad/ui";
 import type { Designer } from "./hooks";
 import {
   DESIGNER_COLORS,
+  FINISH_OPTIONS,
   FORM_OPTIONS,
+  PATTERN_OPTIONS,
   TIMELINE_OPTIONS,
+  budgetLabel,
   colorLabel,
+  designerCopy,
+  formatDesignerDimensions,
   optionLabel,
 } from "./const";
 import styles from "./review-phase.module.css";
 
 type EditTarget =
-  "idea" | "category" | "size" | "color" | "similarity" | "budget" | "timeline";
+  | "idea"
+  | "category"
+  | "size"
+  | "color"
+  | "finish"
+  | "pattern"
+  | "similarity"
+  | "budget"
+  | "timeline";
 
 export function ReviewPhase({
   designer: d,
@@ -37,38 +51,65 @@ export function ReviewPhase({
   const { locale, href } = useLocale();
   const fa = locale === "fa";
   const txt = (faText: string, en: string) => (fa ? faText : en);
+  const c = designerCopy[locale];
   const images = [...d.uploads, d.sketch].filter(Boolean);
 
   function swatchColor(value: string) {
-    const match = DESIGNER_COLORS.find((o) => o.value === value);
-    return match && "background" in match ? match.background : value;
+    return DESIGNER_COLORS.find((o) => o.value === value)?.value ?? value;
   }
 
-  const details: Array<{
-    label: string;
-    value: string;
-    target: EditTarget;
-    swatches?: string[];
-  }> = [
-    {
-      label: txt("چی بسازیم؟", "Object"),
-      value: optionLabel(FORM_OPTIONS, d.form, locale),
-      target: "category",
-    },
-    {
-      label: txt("رنگ", "Color"),
-      value: [...d.colors.map((v) => colorLabel(v, locale)), d.colorNote]
-        .filter(Boolean)
-        .join("، "),
-      target: "color",
-      swatches: d.colors,
-    },
-    {
-      label: txt("زمان", "Time"),
-      value: d.needBy || optionLabel(TIMELINE_OPTIONS, d.timeline, locale),
-      target: "timeline",
-    },
-  ];
+  const details = (
+    [
+      {
+        label: txt("چی بسازیم؟", "Object"),
+        value: optionLabel(FORM_OPTIONS, d.form, locale),
+        target: "category",
+      },
+      {
+        label: txt("رنگ", "Color"),
+        value: [...d.colors.map((v) => colorLabel(v, locale)), d.colorNote]
+          .filter(Boolean)
+          .join("، "),
+        target: "color",
+        swatches: d.colors,
+      },
+      {
+        label: txt("سطح", "Surface"),
+        value: optionLabel(FINISH_OPTIONS, d.finish, locale),
+        target: "finish",
+      },
+      {
+        label: txt("طرح و بافت", "Pattern"),
+        value: optionLabel(PATTERN_OPTIONS, d.pattern, locale),
+        target: "pattern",
+      },
+      {
+        label: txt("اندازه", "Size"),
+        value: formatDesignerDimensions(d.size, d.customDimensions, locale),
+        target: "size",
+      },
+      {
+        label: txt("بودجه", "Budget"),
+        value: budgetLabel(d.budget, locale),
+        target: "budget",
+      },
+      {
+        label: txt("زمان", "Time"),
+        value: d.needBy || optionLabel(TIMELINE_OPTIONS, d.timeline, locale),
+        target: "timeline" as const,
+      },
+    ] as Array<{
+      label: string;
+      value: string;
+      target: EditTarget;
+      swatches?: string[];
+    }>
+  ).filter(
+    (row) =>
+      row.target === "category" ||
+      row.target === "timeline" ||
+      Boolean(row.value),
+  );
 
   return (
     <div className={styles.review}>
@@ -85,15 +126,17 @@ export function ReviewPhase({
         className={styles.board}
         aria-label={txt("تخته‌ی ایده", "Idea board")}
       >
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          shape="icon"
           className={styles.boardEdit}
           onClick={() => onEdit("idea")}
-          aria-label={txt("ویرایش ایده", "Edit idea")}
+          aria-label={c.editIdea}
+          title={c.editIdea}
         >
           <Pencil aria-hidden="true" />
-          {txt("ویرایش", "Edit")}
-        </button>
+        </Button>
         {images.length ? (
           <div
             className={styles.collage}
@@ -143,14 +186,17 @@ export function ReviewPhase({
               ) : null}
               {row.value || "—"}
             </span>
-            <button
+            <Button
               type="button"
+              variant="ghost"
+              shape="icon"
               className={styles.detailEdit}
               onClick={() => onEdit(row.target)}
+              aria-label={`${c.summaryEdit} ${row.label}`}
+              title={`${c.summaryEdit} ${row.label}`}
             >
               <Pencil aria-hidden="true" />
-              {txt("ویرایش", "Edit")}
-            </button>
+            </Button>
           </div>
         ))}
       </div>
@@ -161,20 +207,20 @@ export function ReviewPhase({
           "This is a request, not a purchase. We’ll review your idea and confirm final price and timing. No payment is due before you approve.",
         )}
       </p>
-      <label className={styles.consent}>
-        <input
-          type="checkbox"
-          checked={d.agreed}
-          onChange={(e) => d.setAgreed(e.target.checked)}
-        />
-        <span>
-          {txt("شرایط ", "I accept the ")}
-          <Link href={href("/help/custom")} target="_blank">
-            {txt("سفارش اختصاصی", "custom-order terms")}
-          </Link>
-          {fa ? " را می‌پذیرم." : "."}
-        </span>
-      </label>
+      <Checkbox
+        className={styles.consent}
+        checked={d.agreed}
+        onChange={(e) => d.setAgreed(e.target.checked)}
+        label={
+          <>
+            {txt("شرایط ", "I accept the ")}
+            <Link href={href("/help/custom")} target="_blank">
+              {txt("سفارش اختصاصی", "custom-order terms")}
+            </Link>
+            {fa ? " را می‌پذیرم." : "."}
+          </>
+        }
+      />
       {error && (
         <p role="alert" className={styles.error}>
           {error}

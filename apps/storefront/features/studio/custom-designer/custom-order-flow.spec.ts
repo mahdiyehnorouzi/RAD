@@ -27,12 +27,30 @@ test("phaseFromFlowScreen groups every remaining screen under Choices", () => {
   }
 });
 
-test("sectionOrder no longer shows size, similarity or budget as steps", () => {
-  assert.deepEqual(sectionOrder(false), ["category", "color", "timeline"]);
+test("sectionOrder keeps the three-phase flow and adds optional preference sections", () => {
+  assert.deepEqual(sectionOrder(false, "mug"), [
+    "category",
+    "color",
+    "finish",
+    "pattern",
+    "size",
+    "budget",
+    "timeline",
+  ]);
 });
 
 test("sectionOrder is unaffected by whether a reference was attached", () => {
-  assert.deepEqual(sectionOrder(true), ["category", "color", "timeline"]);
+  assert.deepEqual(sectionOrder(true, "mug"), sectionOrder(false, "mug"));
+});
+
+test("sectionOrder hides ceramic surface options for non-ceramic categories", () => {
+  assert.deepEqual(sectionOrder(false, "painting"), [
+    "category",
+    "color",
+    "size",
+    "budget",
+    "timeline",
+  ]);
 });
 
 test("validDimension accepts empty input (dimensions are optional)", () => {

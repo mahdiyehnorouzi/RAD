@@ -48,6 +48,8 @@ export interface MakingBrief {
   image?: string;
   images?: string[];
   colors?: string[];
+  finish?: string;
+  pattern?: string;
   feeling?: string;
   freedom?: number;
   sketch?: string;

@@ -1,4 +1,7 @@
-import { DESIGNER_COLORS } from "@/features/studio/custom-designer/const/spark";
+import {
+  DESIGNER_COLORS,
+  LEGACY_SURFACE_TOKENS,
+} from "@/features/studio/custom-designer/const/spark";
 
 const HEX = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
 
@@ -18,9 +21,13 @@ export function colorSwatches(
   values.forEach((value, index) => {
     const token = value.trim();
     if (!token) return;
-    const preset = DESIGNER_COLORS.find(
-      (color) => color.value === token || color.id === token,
-    );
+    const preset =
+      DESIGNER_COLORS.find(
+        (color) => color.value === token || color.id === token,
+      ) ??
+      LEGACY_SURFACE_TOKENS.find(
+        (color) => color.value === token || color.id === token,
+      );
     if (preset) {
       swatches.push({
         key: `${preset.id}-${index}`,

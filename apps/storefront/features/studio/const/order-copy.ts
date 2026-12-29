@@ -4,6 +4,11 @@ export const orderCopy = {
     heroLede:
       "شاید یه ماگ با شکل گربه‌ات باشه، یا یه چراغ برای گوشهٔ اتاقت یا یه هدیه که فقط برای یه نفر ساخته شده. هرچی که هست، بگو تا برات بسازیمش.",
     heroCta: "بیا بسازیمش",
+    heroTrust: [
+      "ثبت درخواستت رایگانه.",
+      "قبل از ساخت، درباره قیمت و جزئیات باهم به توافق می‌رسیم.",
+      "پرداخت فقط بعد از تأیید تو انجام می‌شه.",
+    ],
     heroExamples: "ببین چی ساختیم",
     heroHand: ["تو فکرش رو بکن،", "ما می‌سازیمش"],
     heroAlt: "آباژور سفالی قارچی‌شکل با نور گرم، روی یک جفت کتاب",
@@ -43,6 +48,11 @@ export const orderCopy = {
     heroLede:
       "Tell us your idea. We turn it into a one-of-a-kind, handmade piece.",
     heroCta: "Start a custom order",
+    heroTrust: [
+      "Sending a request is free.",
+      "Before making, we agree on price and details together.",
+      "Payment happens only after you approve.",
+    ],
     heroExamples: "See examples",
     heroHand: ["Your ideas,", "our hands"],
     heroAlt:

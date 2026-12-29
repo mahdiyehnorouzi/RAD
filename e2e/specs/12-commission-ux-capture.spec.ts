@@ -13,6 +13,10 @@ import sharp from "sharp";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { readRuntimeState, type E2eRuntimeState } from "../support/state";
 import { openCustomerTab } from "../support/customer-tab";
+import {
+  acceptCommissionTerms,
+  skipOptionalCommissionChoices,
+} from "../support/flows";
 
 const archive = path.resolve(
   process.cwd(),
@@ -206,6 +210,9 @@ async function enableAutoAssign(databaseUrl: string) {
   );
 }
 
+const mixedColorNote = "آبی روشن‌تر در لبه‌ها";
+const mixedColorPreset = "#3d6b9c";
+
 async function registerCommission(
   page: Page,
   state: E2eRuntimeState,
@@ -262,23 +269,14 @@ async function registerCommission(
   await expect(async () => {
     await page.getByRole("button", { name: "ماگ" }).click({ force: true });
     await expect(
-      page.getByRole("heading", { name: "چه رنگی مد نظرته؟" }),
+      page.getByRole("heading", { name: "چه رنگی توی ذهنت هست؟" }),
     ).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 20_000 });
-  await expect(async () => {
-    const choice = page.locator('section[data-open="true"] button').first();
-    if ((await choice.count()) > 0)
-      await choice.click({ force: true, timeout: 2_000 });
-    await page.getByRole("button", { name: "ادامه" }).click({
-      timeout: 3_000,
-      noWaitAfter: true,
-    });
-    await expect(
-      page.locator('input[name="choices-time"]').first(),
-    ).toBeAttached({
-      timeout: 3_000,
-    });
-  }).toPass({ timeout: 30_000 });
+  // Preserve both a preset swatch and the customer's literal colour note.
+  await page.getByRole("button", { name: "آبی لاجوردی", exact: true }).click();
+  await page.getByRole("button", { name: "من رنگ خاصی مد نظرم هست" }).click();
+  await page.getByLabel("رنگ دلخواه").fill(mixedColorNote);
+  await skipOptionalCommissionChoices(page);
   await expect(async () => {
     const timeline = page.locator('input[name="choices-time"]').first();
     await expect(timeline).toBeAttached({ timeout: 3_000 });
@@ -290,7 +288,7 @@ async function registerCommission(
   }).toPass({ timeout: 20_000 });
   const submit = page.getByRole("button", { name: "ثبت درخواست ساخت" });
   await expect(async () => {
-    await page.getByRole("checkbox").first().check({ force: true });
+    await acceptCommissionTerms(page);
     await expect(submit).toBeEnabled({ timeout: 2_000 });
   }).toPass({ timeout: 20_000 });
   await submit.click();
@@ -358,6 +356,18 @@ test("current commission journey screenshots", async ({ browser }) => {
     state,
     "ماگ دست‌ساز برای بازبینی تجربه سفارش اختصاصی",
   );
+  const submittedBrief = await customer.context.request.get(
+    `${state.apiUrl}/commissions/${commissionId}`,
+  );
+  expect(submittedBrief.status()).toBe(200);
+  expect((await submittedBrief.json()).brief.colors).toEqual([
+    mixedColorPreset,
+    mixedColorNote,
+  ]);
+  await customer.page.reload({ waitUntil: "domcontentloaded" });
+  await expect(
+    customer.page.getByText(mixedColorNote, { exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
 
   await save(
     customer.page,
@@ -463,6 +473,12 @@ test("current commission journey screenshots", async ({ browser }) => {
     { waitUntil: "domcontentloaded" },
   );
   await expect(manager.page.locator(".commission-detail")).toBeVisible();
+  await manager.page.getByRole("tab", { name: "خلاصه", exact: true }).click();
+  await expect(
+    manager.page
+      .locator(".commission-facts")
+      .getByText(`${mixedColorPreset}، ${mixedColorNote}`, { exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
   await save(
     manager.page,
     "admin",

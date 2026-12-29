@@ -1,7 +1,10 @@
 import type { MakingCommission } from "@/components/making/type";
 import {
+  FINISH_OPTIONS,
   FORM_OPTIONS,
+  PATTERN_OPTIONS,
   SIZE_OPTIONS,
+  budgetLabel,
 } from "@/features/studio/custom-designer/const";
 
 const META_PREFIXES_FA = ["فرم:", "کاربری:", "اندازه:", "رنگ:", "زمان:"];
@@ -77,16 +80,44 @@ export function commissionSizeLabel(
   locale: "fa" | "en",
 ): string | null {
   const dimensions = brief.dimensions?.trim();
-  if (!dimensions) return null;
+  if (dimensions) return dimensions;
   const sizeId = brief.size;
-  if (sizeId) {
-    const size = SIZE_OPTIONS.find((item) => item.id === sizeId);
-    if (size) {
-      const preset = `${size.label[locale]} (${size.hint[locale]})`;
-      if (dimensions === preset) return null;
-    }
-  }
-  return dimensions;
+  if (!sizeId) return null;
+  return (
+    SIZE_OPTIONS.find((item) => item.id === sizeId)?.label[locale] ?? sizeId
+  );
+}
+
+export function commissionBudgetLabel(
+  brief: MakingCommission["brief"],
+  locale: "fa" | "en",
+): string | null {
+  const budget = brief.budget?.trim();
+  if (!budget) return null;
+  return budgetLabel(budget, locale);
+}
+
+export function commissionFinishLabel(
+  brief: MakingCommission["brief"],
+  locale: "fa" | "en",
+): string | null {
+  const finish = brief.finish?.trim();
+  if (!finish) return null;
+  return (
+    FINISH_OPTIONS.find((item) => item.id === finish)?.label[locale] ?? finish
+  );
+}
+
+export function commissionPatternLabel(
+  brief: MakingCommission["brief"],
+  locale: "fa" | "en",
+): string | null {
+  const pattern = brief.pattern?.trim();
+  if (!pattern) return null;
+  return (
+    PATTERN_OPTIONS.find((item) => item.id === pattern)?.label[locale] ??
+    pattern
+  );
 }
 
 export function assignedArtistDisplay(commission: MakingCommission): {

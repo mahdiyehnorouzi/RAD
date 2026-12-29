@@ -50,8 +50,11 @@ export function useDesigner() {
   const [length, setLength] = useState("");
   const [width, setWidth] = useState("");
   const [height, setHeight] = useState("");
+  const [customDimensions, setCustomDimensions] = useState("");
   const [colors, setColors] = useState<string[]>([]);
   const [colorNote, setColorNote] = useState("");
+  const [finish, setFinish] = useState("");
+  const [pattern, setPattern] = useState("");
   const [freedom, setFreedom] = useState(50);
   const [budget, setBudget] = useState("");
   const [timeline, setTimeline] = useState("");
@@ -75,23 +78,10 @@ export function useDesigner() {
       return [length, width, height].every(validDimension);
     if (step === "plan")
       return Boolean(
-        budget &&
-        timeline &&
-        (timeline !== DATED_TIMELINE || validFutureDate(needBy)),
+        timeline && (timeline !== DATED_TIMELINE || validFutureDate(needBy)),
       );
     return agreed;
-  }, [
-    agreed,
-    budget,
-    form,
-    hasSpark,
-    height,
-    length,
-    needBy,
-    step,
-    timeline,
-    width,
-  ]);
+  }, [agreed, form, hasSpark, height, length, needBy, step, timeline, width]);
 
   const canSubmit =
     hasSpark &&
@@ -146,6 +136,19 @@ export function useDesigner() {
     });
   }
 
+  function chooseFinish(id: string) {
+    setFinish((current) => (current === id ? "" : id));
+  }
+
+  function choosePattern(id: string) {
+    setPattern((current) => (current === id ? "" : id));
+  }
+
+  function chooseSize(id: string) {
+    setSize(id);
+    if (id !== "custom") setCustomDimensions("");
+  }
+
   function addUploads(files: string[]) {
     setUploads((current) => [...current, ...files].slice(0, maxImages));
   }
@@ -175,8 +178,11 @@ export function useDesigner() {
       length,
       width,
       height,
+      customDimensions,
       colors,
       colorNote,
+      finish,
+      pattern,
       freedom,
       budget,
       timeline,
@@ -197,8 +203,11 @@ export function useDesigner() {
       length,
       width,
       height,
+      customDimensions,
       colors,
       colorNote,
+      finish,
+      pattern,
       freedom,
       budget,
       timeline,
@@ -221,8 +230,11 @@ export function useDesigner() {
     setLength(next.length);
     setWidth(next.width);
     setHeight(next.height);
+    setCustomDimensions(next.customDimensions ?? "");
     setColors(next.colors.slice(0, MAX_DESIGNER_COLORS));
     setColorNote(next.colorNote);
+    setFinish(next.finish ?? "");
+    setPattern(next.pattern ?? "");
     setFreedom(next.freedom);
     setBudget(next.budget);
     setTimeline(next.timeline);
@@ -243,9 +255,14 @@ export function useDesigner() {
     budget,
     canAdvance,
     canSubmit,
+    chooseFinish,
+    choosePattern,
+    chooseSize,
     chooseTimeline,
     colorNote,
     colors,
+    customDimensions,
+    finish,
     error,
     form,
     freedom,
@@ -258,6 +275,7 @@ export function useDesigner() {
     length,
     maxImages,
     needBy,
+    pattern,
     preselect,
     prompt,
     reachedIndex,
@@ -265,13 +283,16 @@ export function useDesigner() {
     setAgreed,
     setBudget,
     setColorNote,
+    setCustomDimensions,
     setError,
+    setFinish,
     setForm,
     setFreedom,
     setHasVoice,
     setHeight,
     setLength,
     setNeedBy,
+    setPattern,
     setPrompt,
     setSize,
     setSketch,
