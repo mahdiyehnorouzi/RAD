@@ -17,8 +17,8 @@ import {
   FORM_OPTIONS,
   TIMELINE_OPTIONS,
   USE_OPTIONS,
-  colorLabel,
   designerCopy,
+  formatDesignerDimensions,
   optionLabel,
 } from "./const";
 import styles from "./custom-designer.module.css";
@@ -65,7 +65,13 @@ function writeSentId(id: string) {
   }
 }
 
-export function CustomDesigner({ designer }: { designer: Designer }) {
+export function CustomDesigner({
+  designer,
+  requestedForm = "",
+}: {
+  designer: Designer;
+  requestedForm?: string;
+}) {
   const { t, locale, href } = useLocale();
   const c = designerCopy[locale];
   const router = useRouter();
@@ -91,6 +97,14 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
     if (saved) setSentId(saved);
   }, []);
 
+  // Apply `?form=` only after the draft has been restored, and only when
+  // the visitor has not already chosen a category. A later explicit pick
+  // must not be overwritten if this effect runs again.
+  useEffect(() => {
+    if (!draftStore.hydrated) return;
+    if (requestedForm && !designer.form) designer.preselect(requestedForm);
+  }, [designer, draftStore.hydrated, requestedForm]);
+
   function keepInView() {
     const top = shell.current?.getBoundingClientRect().top ?? 0;
     if (top < 0) shell.current?.scrollIntoView({ block: "start" });
@@ -102,26 +116,15 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
     const uses = designer.uses.map((id) =>
       optionLabel(USE_OPTIONS, id, locale),
     );
-    const exact = [
-      [c.length, designer.length],
-      [c.width, designer.width],
-      [c.height, designer.height],
-    ]
-      .filter(([, value]) => value.trim())
-      .map(([label, value]) => `${label} ${value.trim()} ${c.unit}`)
-      .join(" × ");
-    const dimensions = exact || "";
+    const dimensions = formatDesignerDimensions(
+      designer.size,
+      designer.customDimensions,
+      locale,
+    );
     const time =
       designer.timeline === DATED_TIMELINE && designer.needBy.trim()
         ? `${optionLabel(TIMELINE_OPTIONS, designer.timeline, locale)}: ${designer.needBy.trim()}`
         : optionLabel(TIMELINE_OPTIONS, designer.timeline, locale);
-    const colors = [
-      ...designer.colors.map((color) => {
-        const name = colorLabel(color, locale);
-        return name;
-      }),
-      designer.colorNote.trim(),
-    ].filter(Boolean);
     const category =
       FORM_OPTIONS.find((option) => option.id === designer.form)?.category ??
       "ceramics";
@@ -130,21 +133,20 @@ export function CustomDesigner({ designer }: { designer: Designer }) {
       dimensions,
       material: "",
       intendedUse: [form, ...uses].filter(Boolean).join(separator),
-      // No visible step sets budget or reference fidelity any more
-      // (sectionOrder() in type/choices-section.ts) — sent empty rather
-      // than the designer's unused, never-chosen defaults.
-      budget: "",
+      budget: designer.budget,
       permission: "",
       category,
       image: designer.sketch || designer.uploads[0],
       images: [designer.sketch, ...designer.uploads].filter(Boolean),
       colors: designer.colors,
+      finish: designer.finish || undefined,
+      pattern: designer.pattern || undefined,
       freedom: undefined,
       sketch: designer.sketch || undefined,
       hasVoice: designer.hasVoice,
       voice: designer.voice || undefined,
       forms: designer.form ? [designer.form] : [],
-      size: undefined,
+      size: designer.size || undefined,
       timeline: time || undefined,
     };
   }

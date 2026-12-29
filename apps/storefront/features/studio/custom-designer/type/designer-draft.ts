@@ -17,8 +17,11 @@ export type DesignerDraft = {
   length: string;
   width: string;
   height: string;
+  customDimensions: string;
   colors: string[];
   colorNote: string;
+  finish: string;
+  pattern: string;
   freedom: number;
   budget: string;
   timeline: string;

@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BUDGET_OPTIONS,
-  DEFAULT_SIZE,
   DESIGNER_STEPS,
   FORM_OPTIONS,
   LEGACY_FORM_IDS,
-  SIZE_OPTIONS,
   TIMELINE_OPTIONS,
   USE_OPTIONS,
 } from "../const";
+import {
+  legacyExactDimensions,
+  migrateBudgetId,
+  migrateSizeId,
+  splitLegacyColorTokens,
+} from "../const/preference-migrate";
 import { FLOW_SCREENS } from "../const/flow-screens";
 import type { DesignerDraft } from "../type";
 
@@ -25,12 +28,15 @@ const emptyDesignerDraft: DesignerDraft = {
   hasVoice: false,
   form: "",
   uses: [],
-  size: DEFAULT_SIZE,
+  size: "",
   length: "",
   width: "",
   height: "",
+  customDimensions: "",
   colors: [],
   colorNote: "",
+  finish: "",
+  pattern: "",
   freedom: 50,
   budget: "",
   timeline: "",
@@ -45,11 +51,15 @@ function hasContent(draft: DesignerDraft) {
     draft.hasVoice ||
     draft.form ||
     draft.uses.length ||
+    draft.size ||
     draft.length.trim() ||
     draft.width.trim() ||
     draft.height.trim() ||
+    draft.customDimensions.trim() ||
     draft.colors.length ||
     draft.colorNote.trim() ||
+    draft.finish ||
+    draft.pattern ||
     draft.budget ||
     draft.timeline,
   );
@@ -62,13 +72,6 @@ function legacyForm(value: unknown) {
     if (FORM_OPTIONS.some((option) => option.id === mapped)) return mapped;
   }
   return "";
-}
-
-function legacySize(value: unknown) {
-  if (typeof value !== "number") return "";
-  if (value <= 1) return "small";
-  if (value <= 2) return "medium";
-  return "large";
 }
 
 function strings(value: unknown) {
@@ -95,6 +98,14 @@ function readDraft(): DesignerDraft | null {
     const reached = DESIGNER_STEPS.includes(parsed.reached as never)
       ? parsed.reached!
       : step;
+    const length = String(parsed.length ?? "");
+    const width = String(parsed.width ?? "");
+    const height = String(parsed.height ?? "");
+    const split = splitLegacyColorTokens(
+      strings(parsed.colors),
+      typeof parsed.finish === "string" ? parsed.finish : "",
+      typeof parsed.pattern === "string" ? parsed.pattern : "",
+    );
     const draft: DesignerDraft = {
       flowScreen: FLOW_SCREENS.includes(parsed.flowScreen as never)
         ? parsed.flowScreen
@@ -110,17 +121,22 @@ function readDraft(): DesignerDraft | null {
       uses: strings(parsed.uses).filter((id) =>
         USE_OPTIONS.some((option) => option.id === id),
       ),
-      size:
-        known(parsed.size, SIZE_OPTIONS) ||
-        legacySize(parsed.sizeIndex) ||
-        DEFAULT_SIZE,
-      length: String(parsed.length ?? ""),
-      width: String(parsed.width ?? ""),
-      height: String(parsed.height ?? ""),
-      colors: strings(parsed.colors),
+      size: migrateSizeId(parsed.size, parsed.sizeIndex, length, width, height),
+      length,
+      width,
+      height,
+      customDimensions: legacyExactDimensions(
+        parsed.customDimensions,
+        length,
+        width,
+        height,
+      ),
+      colors: split.colors,
       colorNote: String(parsed.colorNote ?? ""),
+      finish: split.finish,
+      pattern: split.pattern,
       freedom: typeof parsed.freedom === "number" ? parsed.freedom : 70,
-      budget: known(parsed.budget, BUDGET_OPTIONS),
+      budget: migrateBudgetId(parsed.budget),
       timeline: known(parsed.timeline, TIMELINE_OPTIONS),
       needBy: String(parsed.needBy ?? ""),
     };
@@ -158,8 +174,9 @@ export function useDesignerDraft(
   restore: (draft: DesignerDraft) => void,
 ) {
   const [restored, setRestored] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [storageWarning, setStorageWarning] = useState(false);
-  const hydrated = useRef(false);
+  const hydratedRef = useRef(false);
 
   useEffect(() => {
     const saved = readDraft();
@@ -167,11 +184,12 @@ export function useDesignerDraft(
       restore(saved);
       setRestored(true);
     }
-    hydrated.current = true;
+    hydratedRef.current = true;
+    setHydrated(true);
   }, [restore]);
 
   useEffect(() => {
-    if (!hydrated.current) return undefined;
+    if (!hydratedRef.current) return undefined;
     const timer = window.setTimeout(() => {
       if (hasContent(draft)) setStorageWarning(!writeDraft(draft));
       else {
@@ -184,7 +202,7 @@ export function useDesignerDraft(
 
   /** After a successful submit: forget the draft and stop saving. */
   const clear = useCallback(() => {
-    hydrated.current = false;
+    hydratedRef.current = false;
     removeDraft();
     setRestored(false);
   }, []);
@@ -199,8 +217,8 @@ export function useDesignerDraft(
   /** After a sent idea, begin a new one and resume autosaving. */
   const reset = useCallback(() => {
     restore(emptyDesignerDraft);
-    hydrated.current = true;
+    hydratedRef.current = true;
   }, [restore]);
 
-  return { restored, storageWarning, clear, discard, reset };
+  return { restored, hydrated, storageWarning, clear, discard, reset };
 }

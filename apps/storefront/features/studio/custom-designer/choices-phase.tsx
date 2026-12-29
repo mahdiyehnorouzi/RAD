@@ -3,17 +3,23 @@
 import { useState, type ReactNode } from "react";
 import { Check, Pencil } from "lucide-react";
 import { useLocale } from "@/components/i18n";
-import { Checkbox, Radio } from "@rad/ui";
+import { Radio, TextField } from "@rad/ui";
 import type { Designer } from "./hooks";
-import { validDimension, validFutureDate } from "./hooks/use-designer";
+import { validFutureDate } from "./hooks/use-designer";
 import {
   BUDGET_OPTIONS,
   DESIGNER_COLORS,
+  FINISH_OPTIONS,
   FORM_OPTIONS,
+  PATTERN_OPTIONS,
   SIZE_OPTIONS,
   TIMELINE_OPTIONS,
+  budgetLabel,
   colorLabel,
+  designerCopy,
+  formatDesignerDimensions,
   optionLabel,
+  surfacePreferencesApply,
 } from "./const";
 import type { ChoicesSectionId as SectionId } from "./type/choices-section";
 import { sectionOrder } from "./type/choices-section";
@@ -54,22 +60,23 @@ export function ChoicesPhase({
   const { locale } = useLocale();
   const fa = locale === "fa";
   const txt = (faText: string, en: string) => (fa ? faText : en);
-  const order = sectionOrder(hasReference);
+  const c = designerCopy[locale];
+  const order = sectionOrder(hasReference, d.form);
   // Defensive: if the order changed shape (a reference photo was added or
   // removed back in Idea) and the previously open section no longer exists,
   // fall back to the nearest valid one instead of rendering nothing.
   const safeOpenId = order.includes(openId)
     ? openId
     : order[Math.min(reachedIndex, order.length - 1)];
-  const [exactOpen, setExactOpen] = useState(false);
-  const exact = exactOpen || Boolean(d.length || d.width || d.height);
   const [customColorOpen, setCustomColorOpen] = useState(false);
   const customColor = customColorOpen || Boolean(d.colorNote);
 
-  const validSize = [d.length, d.width, d.height].every(validDimension);
   const validDate = d.timeline !== "date" || validFutureDate(d.needBy);
 
   function advance(fromId: SectionId) {
+    // Ignore a second event from the same selection once this section has
+    // already collapsed, so a double-tap cannot skip the next question.
+    if (fromId !== openId && fromId !== safeOpenId) return;
     if (editingFromReview) {
       onDone();
       return;
@@ -77,6 +84,7 @@ export function ChoicesPhase({
     const idx = order.indexOf(fromId);
     if (idx !== reachedIndex) {
       // Editing an earlier, already-answered section: collapse back in place.
+      // Later answers stay as they are; only the open section changes.
       onOpenIdChange(order[reachedIndex]);
       return;
     }
@@ -90,40 +98,49 @@ export function ChoicesPhase({
     scrollToSection(order[nextIdx]);
   }
 
+  function chooseAndAdvance(fromId: SectionId, persist: () => void) {
+    persist();
+    advance(fromId);
+  }
+
+  function chooseForm(id: string) {
+    d.setForm(id);
+    if (!surfacePreferencesApply(id)) {
+      d.setFinish("");
+      d.setPattern("");
+    }
+  }
+
   const titles: Record<SectionId, string> = {
     category: txt("چی بسازیم؟", "What should we make?"),
-    size: txt("چه اندازه‌ای باشه؟", "What size?"),
-    color: txt("چه رنگی مد نظرته؟", "Which colors do you have in mind?"),
+    size: txt("چه اندازه‌ای مد نظرته؟", "What size do you have in mind?"),
+    color: txt("چه رنگی توی ذهنت هست؟", "Which colors are you thinking of?"),
+    finish: txt("سطحش چطوری باشه؟", "How should the surface feel?"),
+    pattern: txt("طرح و بافتش چطور باشه؟", "What pattern or texture?"),
     similarity: txt(
       "چقدر شبیه عکسی باشه که فرستادی؟",
       "How close to your reference?",
     ),
-    budget: txt(
-      "حدوداً چقدر می‌خوای هزینه کنی؟",
-      "What budget do you have in mind?",
-    ),
+    budget: txt("حدود بودجه‌ت چقدره؟", "What’s your approximate budget?"),
     timeline: txt("تا کی بهش نیاز داری؟", "When do you need it?"),
   };
 
   const summaries: Record<SectionId, string> = {
     category: optionLabel(FORM_OPTIONS, d.form, locale),
-    size: [
-      optionLabel(SIZE_OPTIONS, d.size, locale),
-      [d.length, d.width, d.height].filter(Boolean).join(" × "),
-    ]
-      .filter(Boolean)
-      .join(" — "),
+    size: formatDesignerDimensions(d.size, d.customDimensions, locale),
     color: [...d.colors.map((v) => colorLabel(v, locale)), d.colorNote]
       .filter(Boolean)
       .join("، "),
+    finish: optionLabel(FINISH_OPTIONS, d.finish, locale),
+    pattern: optionLabel(PATTERN_OPTIONS, d.pattern, locale),
     similarity: "",
-    budget: optionLabel(BUDGET_OPTIONS, d.budget, locale),
+    budget: budgetLabel(d.budget, locale),
     timeline: d.needBy || optionLabel(TIMELINE_OPTIONS, d.timeline, locale),
   };
 
   const rows = (
     name: string,
-    options: typeof BUDGET_OPTIONS,
+    options: Array<{ id: string; label: { fa: string; en: string } }>,
     value: string,
     choose: (id: string) => void,
   ) => (
@@ -152,97 +169,94 @@ export function ChoicesPhase({
     </button>
   );
 
+  const delegateButton = (id: SectionId, clear: () => void) => (
+    <button
+      type="button"
+      className={styles.specificBtn}
+      onClick={() => {
+        clear();
+        advance(id);
+      }}
+    >
+      {c.artistPreference}
+    </button>
+  );
+
+  const visualCards = (
+    name: string,
+    options: typeof FINISH_OPTIONS,
+    value: string,
+    choose: (id: string) => void,
+  ) => (
+    <div className={styles.visualGrid}>
+      {options.map((o) => (
+        <Radio
+          key={o.id}
+          className={styles.visualCard}
+          name={name}
+          checked={value === o.id}
+          onChange={() => choose(o.id)}
+          label={
+            <>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={styles.visualImg} src={o.image} alt="" />
+              <b>{o.label[locale]}</b>
+            </>
+          }
+        />
+      ))}
+    </div>
+  );
+
   const content: Record<SectionId, ReactNode> = {
     category: (
-      <div className={styles.categoryGrid}>
-        {FORM_OPTIONS.map((o) => (
-          <button
-            key={o.id}
-            type="button"
-            className={styles.categoryCard}
-            aria-pressed={d.form === o.id}
-            onClick={() => {
-              d.setForm(o.id);
-              advance("category");
-            }}
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img className={styles.categoryImg} src={o.image} alt="" />
-            <span className={styles.categoryScrim} aria-hidden="true" />
-            <span className={styles.categoryLabel}>{o.label[locale]}</span>
-            {d.form === o.id && (
-              <Check className={styles.categorySelected} aria-hidden="true" />
-            )}
-          </button>
-        ))}
-      </div>
+      <>
+        <div className={styles.categoryGrid}>
+          {FORM_OPTIONS.map((o) => (
+            <button
+              key={o.id}
+              type="button"
+              className={styles.categoryCard}
+              aria-pressed={d.form === o.id}
+              onClick={() => {
+                chooseForm(o.id);
+                advance("category");
+              }}
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img className={styles.categoryImg} src={o.image} alt="" />
+              <span className={styles.categoryScrim} aria-hidden="true" />
+              <span className={styles.categoryLabel}>{o.label[locale]}</span>
+              {d.form === o.id && (
+                <Check className={styles.categorySelected} aria-hidden="true" />
+              )}
+            </button>
+          ))}
+        </div>
+        {d.form ? continueButton(false, "category") : null}
+      </>
     ),
     size: (
       <>
-        <div className={styles.sizeGrid}>
-          {SIZE_OPTIONS.map((o) => (
-            <Radio
-              key={o.id}
-              className={styles.sizeCard}
-              name="choices-size"
-              checked={d.size === o.id}
-              onChange={() => {
-                d.setSize(o.id);
-                // A preset size is a single, complete choice — advance
-                // immediately. Custom dimensions still need the explicit
-                // Continue button below, since there's more to fill in.
-                if (!exact) advance("size");
-              }}
-              label={
-                <>
-                  <span
-                    className={styles.sizeDot}
-                    style={{ scale: String(o.scale) }}
-                    aria-hidden="true"
-                  />
-                  <b>{o.label[locale]}</b>
-                  <small>{o.hint[locale]}</small>
-                </>
-              }
-            />
-          ))}
-        </div>
-        <Checkbox
-          className={styles.switchRow}
-          checked={exact}
-          onChange={(e) => {
-            setExactOpen(e.target.checked);
-            if (!e.target.checked) {
-              d.setLength("");
-              d.setWidth("");
-              d.setHeight("");
-            }
-          }}
-          label={txt("من اندازه‌ی دقیق مد نظرم هست", "I have exact dimensions")}
-        />
-        {exact && (
-          <div className={styles.dimensions}>
-            {[
-              [txt("طول", "Length"), d.length, d.setLength],
-              [txt("عرض", "Width"), d.width, d.setWidth],
-              [txt("ارتفاع", "Height"), d.height, d.setHeight],
-            ].map(([label, value, set]) => (
-              <label key={String(label)}>
-                {String(label)}
-                <input
-                  type="number"
-                  min="0.1"
-                  step="any"
-                  inputMode="decimal"
-                  value={String(value)}
-                  placeholder="cm"
-                  onChange={(e) => (set as (s: string) => void)(e.target.value)}
-                />
-              </label>
-            ))}
-          </div>
+        {rows("choices-size", SIZE_OPTIONS, d.size, (id) => {
+          d.chooseSize(id);
+          // Custom size still needs the dimensions field before this
+          // section is complete, so it keeps the explicit Continue button.
+          if (id !== "custom") advance("size");
+        })}
+        {d.size === "custom" && (
+          <TextField
+            className={styles.textInput}
+            aria-label={txt("ابعاد مشخص", "Specific dimensions")}
+            placeholder={txt(
+              "مثلاً ۲۰ در ۱۵ سانتی‌متر",
+              "e.g. 20 by 15 cm",
+            )}
+            value={d.customDimensions}
+            onChange={(e) => d.setCustomDimensions(e.target.value)}
+          />
         )}
-        {continueButton(!validSize, "size")}
+        {continueButton(false, "size")}
       </>
     ),
     color: (
@@ -256,12 +270,7 @@ export function ChoicesPhase({
               disabled={!d.colors.includes(o.value) && d.colors.length >= 3}
               onClick={() => d.toggleColor(o.value)}
             >
-              <span
-                className={styles.swatch}
-                style={{
-                  background: "background" in o ? o.background : o.value,
-                }}
-              >
+              <span className={styles.swatch} style={{ background: o.value }}>
                 {d.colors.includes(o.value) && <Check aria-hidden="true" />}
               </span>
               <small>{o.label[locale]}</small>
@@ -278,14 +287,36 @@ export function ChoicesPhase({
           {txt("من رنگ خاصی مد نظرم هست", "I have a specific color in mind")}
         </button>
         {customColor && (
-          <input
+          <TextField
             className={styles.textInput}
             aria-label={txt("رنگ دلخواه", "Custom color")}
             value={d.colorNote}
             onChange={(e) => d.setColorNote(e.target.value)}
           />
         )}
+        {delegateButton("color", () => {
+          d.colors.forEach((value) => d.toggleColor(value));
+          d.setColorNote("");
+        })}
         {continueButton(false, "color")}
+      </>
+    ),
+    finish: (
+      <>
+        {visualCards("choices-finish", FINISH_OPTIONS, d.finish, (id) => {
+          chooseAndAdvance("finish", () => d.setFinish(id));
+        })}
+        {delegateButton("finish", () => d.setFinish(""))}
+        {continueButton(false, "finish")}
+      </>
+    ),
+    pattern: (
+      <>
+        {visualCards("choices-pattern", PATTERN_OPTIONS, d.pattern, (id) => {
+          chooseAndAdvance("pattern", () => d.setPattern(id));
+        })}
+        {delegateButton("pattern", () => d.setPattern(""))}
+        {continueButton(false, "pattern")}
       </>
     ),
     similarity: (
@@ -324,10 +355,14 @@ export function ChoicesPhase({
         {continueButton(false, "similarity")}
       </>
     ),
-    budget: rows("choices-budget", BUDGET_OPTIONS, d.budget, (id) => {
-      d.setBudget(id);
-      advance("budget");
-    }),
+    budget: (
+      <>
+        {rows("choices-budget", BUDGET_OPTIONS, d.budget, (id) => {
+          chooseAndAdvance("budget", () => d.setBudget(id));
+        })}
+        {continueButton(false, "budget")}
+      </>
+    ),
     timeline: (
       <>
         {rows("choices-time", TIMELINE_OPTIONS, d.timeline, (id) => {
@@ -358,10 +393,19 @@ export function ChoicesPhase({
       "یه دسته‌بندی اولیه رو انتخاب کن.",
       "Choose a starting category.",
     ),
-    color: txt("می‌تونی تا سه رنگ انتخاب کنی.", "Choose up to three colors."),
+    color: txt(
+      "اختیاریه؛ می‌تونی تا سه رنگ انتخاب کنی.",
+      "Optional — choose up to three colors.",
+    ),
+    finish: txt("اختیاریه.", "Optional."),
+    pattern: txt("اختیاریه.", "Optional."),
+    size: txt(
+      "کوچیک، متوسط و بزرگ اندازه‌ی نسبی‌ان، نه سانتی‌متر ثابت.",
+      "Small, medium and large are relative, not fixed measurements.",
+    ),
     budget: txt(
-      "فقط می‌پرسیم که پیشنهادهای ما به بودجه‌ات بخوره، نگران نباش.",
-      "This helps us suggest something within your budget.",
+      "این فقط ترجیح توئه، نه قیمت نهایی. حداقل شروع از ۱ میلیون تومان است.",
+      "This is a preference, not a final quote. The starting range begins at 1,000,000 toman.",
     ),
   };
 
@@ -370,8 +414,8 @@ export function ChoicesPhase({
       <h1 className={styles.pageTitle}>{txt("انتخاب‌ها", "Choices")}</h1>
       <p className={styles.pageHint}>
         {txt(
-          "در هر بخش یکی رو انتخاب کن. هر وقت خواستی می‌تونی برگردی و تغییرش بدی.",
-          "Pick one in each section — you can always come back and change it.",
+          "هر بخش اختیاریه، جز دسته‌بندی و زمان. هر وقت خواستی می‌تونی برگردی و تغییرش بدی.",
+          "Each section is optional except category and timing — you can always come back and change it.",
         )}
       </p>
       {order.map((id, index) => {
@@ -392,6 +436,8 @@ export function ChoicesPhase({
                 type="button"
                 className={styles.summaryRow}
                 onClick={() => onOpenIdChange(id)}
+                aria-label={`${c.summaryEdit} ${titles[id]}`}
+                title={`${c.summaryEdit} ${titles[id]}`}
               >
                 <span className={styles.summaryIndex}>{index + 1}</span>
                 <span className={styles.summaryText}>

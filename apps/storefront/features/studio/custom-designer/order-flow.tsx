@@ -54,7 +54,7 @@ export function OrderFlow({
   const hasReference = Boolean(d.uploads.length || d.sketch);
   const [choicesReachedIndex, setChoicesReachedIndex] = useState(0);
   const [choicesOpenId, setChoicesOpenId] = useState<ChoicesSectionId>(
-    sectionOrder(hasReference)[0],
+    sectionOrder(hasReference, d.form)[0],
   );
   const [resetKey, setResetKey] = useState(0);
   const [confirmingReset, setConfirmingReset] = useState(false);
@@ -113,7 +113,7 @@ export function OrderFlow({
     if (target === "idea") {
       setPhase("idea");
     } else {
-      setChoicesReachedIndex(sectionOrder(hasReference).length - 1);
+      setChoicesReachedIndex(sectionOrder(hasReference, d.form).length - 1);
       setChoicesOpenId(target);
       setPhase("choices");
     }
@@ -137,7 +137,7 @@ export function OrderFlow({
     onReset();
     setEditingFromReview(false);
     setChoicesReachedIndex(0);
-    setChoicesOpenId(sectionOrder(false)[0]);
+    setChoicesOpenId(sectionOrder(false, d.form)[0]);
     setPhase("idea");
     setResetKey((k) => k + 1);
     setConfirmingReset(false);

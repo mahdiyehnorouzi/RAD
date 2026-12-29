@@ -9,7 +9,10 @@ import {
   safeAttachmentSrc,
 } from "../brief-display";
 import {
+  commissionBudgetLabel,
   commissionCategoryLabel,
+  commissionFinishLabel,
+  commissionPatternLabel,
   commissionSizeLabel,
   commissionSubcategoryLabel,
   commissionTimelineLabel,
@@ -70,6 +73,9 @@ export function CustomerBrief({
   const swatches = colorSwatches(commission.brief.colors, locale);
   const permission = permissionView(commission.brief.permission, locale);
   const size = commissionSizeLabel(commission.brief, locale);
+  const finish = commissionFinishLabel(commission.brief, locale);
+  const pattern = commissionPatternLabel(commission.brief, locale);
+  const budget = commissionBudgetLabel(commission.brief, locale);
   const timeline = commissionTimelineLabel(commission.brief, locale);
   const usage = meaningful(commission.brief.intendedUse);
   const category = commissionCategoryLabel(commission.brief, locale);
@@ -86,12 +92,9 @@ export function CustomerBrief({
       ? { label: fa ? "زمان درخواستی" : "Timing", value: timeline }
       : null,
     size ? { label: fa ? "ابعاد" : "Size", value: size } : null,
-    meaningful(commission.brief.budget)
-      ? {
-          label: fa ? "بودجه" : "Budget",
-          value: commission.brief.budget.trim(),
-        }
-      : null,
+    finish ? { label: fa ? "سطح" : "Surface", value: finish } : null,
+    pattern ? { label: fa ? "طرح و بافت" : "Pattern", value: pattern } : null,
+    budget ? { label: fa ? "بودجه" : "Budget", value: budget } : null,
     meaningful(commission.brief.material)
       ? {
           label: fa ? "جنس" : "Material",

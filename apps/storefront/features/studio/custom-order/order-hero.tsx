@@ -69,6 +69,11 @@ export function OrderHero() {
           <span>{c.heroCta}</span>
           <StudioIcon name="arrow_left" size={18} />
         </Link>
+        <ul className={styles.csHeroTrust}>
+          {c.heroTrust.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
         <Link
           className={`${btn.csBtn} ${btn.csBtnPaper} ${styles.csHeroBtn}`}
           href="#samples"

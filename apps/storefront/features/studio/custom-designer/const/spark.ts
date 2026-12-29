@@ -10,8 +10,11 @@ export const DESIGNER_COLORS = [
   },
   { id: "olive", value: "#66703f", label: { fa: "زیتونی", en: "Olive" } },
   { id: "brown", value: "#7a4a2c", label: { fa: "قهوه‌ای", en: "Brown" } },
-
   { id: "cream", value: "#efe7da", label: { fa: "کرم", en: "Cream" } },
+] as const;
+
+/** Finish and pattern tokens that older drafts stored inside `colors`. */
+export const LEGACY_SURFACE_TOKENS = [
   {
     id: "matte",
     value: "matte",
@@ -43,6 +46,10 @@ export const DESIGNER_COLORS = [
 export const MAX_DESIGNER_COLORS = 3;
 
 export function colorLabel(value: string, locale: "fa" | "en") {
-  const preset = DESIGNER_COLORS.find((color) => color.value === value);
+  const preset =
+    DESIGNER_COLORS.find((color) => color.value === value) ??
+    LEGACY_SURFACE_TOKENS.find(
+      (token) => token.value === value || token.id === value,
+    );
   return preset ? preset.label[locale] : value;
 }

@@ -43,26 +43,20 @@
   background: var(--cs-card);
 }
 
-.boardEdit {
+.boardEdit:global(.rad-button) {
   position: absolute;
-  top: 0.8rem;
-  inset-inline-end: 0.8rem;
+  top: 0.55rem;
+  inset-inline-end: 0.55rem;
   z-index: 1;
-  display: flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.4rem 0.7rem;
   border: 0;
-  border-radius: 30px;
+  border-radius: 50%;
   background: var(--cs-paper);
   color: var(--cs-ink);
-  font-size: 0.72rem;
-  cursor: pointer;
 }
 
 .boardEdit svg {
-  width: 0.85rem;
-  height: 0.85rem;
+  width: 0.95rem;
+  height: 0.95rem;
 }
 
 .collage {
@@ -195,22 +189,16 @@
   border: 1px solid var(--cs-line);
 }
 
-.detailEdit {
-  display: flex;
+.detailEdit:global(.rad-button) {
   flex: none;
-  align-items: center;
-  gap: 0.25rem;
-  padding: 0;
   border: 0;
   background: none;
   color: var(--cs-muted);
-  font-size: 0.72rem;
-  cursor: pointer;
 }
 
 .detailEdit svg {
-  width: 0.78rem;
-  height: 0.78rem;
+  width: 0.95rem;
+  height: 0.95rem;
 }
 
 .callout {

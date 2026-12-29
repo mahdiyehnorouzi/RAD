@@ -153,6 +153,20 @@ html[dir="ltr"] .csHeroCopy p {
   font-size: 0.85rem;
 }
 
+.csHeroTrust {
+  flex: 1 1 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--cs-muted);
+  font-size: 0.75rem;
+  line-height: 1.7;
+}
+
+.csHeroTrust li + li {
+  margin-top: 0.1rem;
+}
+
 @media (--motion-ok) {
   .csHeroArt {
     animation: csRise 0.5s var(--cs-ease) both;
@@ -168,7 +182,7 @@ html[dir="ltr"] .csHeroCopy p {
     animation-delay: 0.16s;
   }
 
-  .csHeroActions > :global(a:nth-child(2)) {
+  .csHeroActions > :global(a:nth-child(3)) {
     animation-delay: 0.22s;
   }
 
@@ -288,6 +302,10 @@ html[dir="ltr"] .csHeroCopy p {
   .csHeroBtn {
     min-height: 2.9rem;
     font-size: 0.9rem;
+  }
+
+  .csHeroTrust {
+    font-size: 0.8rem;
   }
 }
 

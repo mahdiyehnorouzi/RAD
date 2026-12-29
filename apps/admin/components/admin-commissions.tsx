@@ -126,6 +126,45 @@ interface CommissionBriefPayload {
   category?: string;
   image?: string;
   images?: string[];
+  colors?: string[];
+  finish?: string;
+  pattern?: string;
+  size?: string;
+}
+
+const ADMIN_BUDGET_LABEL: Record<string, string> = {
+  "1-2": "۱ تا ۲ میلیون تومان",
+  "2-5": "۲ تا ۵ میلیون تومان",
+  "5-10": "۵ تا ۱۰ میلیون تومان",
+  "over-10": "بیشتر از ۱۰ میلیون تومان",
+  consult: "بعد از مشورت تصمیم می‌گیرم",
+  "under-3": "۲ تا ۵ میلیون تومان",
+  "3-5": "۲ تا ۵ میلیون تومان",
+  "5-8": "۵ تا ۱۰ میلیون تومان",
+  "8-12": "بیشتر از ۱۰ میلیون تومان",
+  more: "بیشتر از ۱۰ میلیون تومان",
+};
+const ADMIN_FINISH_LABEL: Record<string, string> = {
+  matte: "مات",
+  gloss: "براق",
+  natural: "طبیعی",
+};
+const ADMIN_PATTERN_LABEL: Record<string, string> = {
+  plain: "ساده",
+  speckled: "خال‌دار",
+  textured: "بافت‌دار",
+};
+const ADMIN_SIZE_LABEL: Record<string, string> = {
+  small: "کوچیک",
+  medium: "متوسط",
+  large: "بزرگ",
+  custom: "ابعاد مشخص",
+  unknown: "هنوز نمی‌دونم",
+};
+
+function adminBudgetLabel(value?: string) {
+  if (!value) return "";
+  return ADMIN_BUDGET_LABEL[value] ?? value;
 }
 interface CommissionAuditEntry {
   id: string;
@@ -724,7 +763,8 @@ export function AdminCommissions({
                         <p>{briefExcerpt(item.concept, 96)}</p>
                         {payload.brief?.budget && (
                           <span className="commission-card-budget">
-                            <CircleDollarSign /> {payload.brief.budget}
+                            <CircleDollarSign />{" "}
+                            {adminBudgetLabel(payload.brief.budget)}
                           </span>
                         )}
                         <StageMeter
@@ -1294,14 +1334,40 @@ function CommissionDetail({
               <dt>
                 <Ruler /> اندازه
               </dt>
-              <dd>{brief?.dimensions || "ثبت نشده"}</dd>
+              <dd>
+                {brief?.dimensions ||
+                  ADMIN_SIZE_LABEL[brief?.size ?? ""] ||
+                  "ثبت نشده"}
+              </dd>
             </div>
             <div>
               <dt>
                 <CircleDollarSign /> بودجه
               </dt>
-              <dd>{brief?.budget || "ثبت نشده"}</dd>
+              <dd>{adminBudgetLabel(brief?.budget) || "ثبت نشده"}</dd>
             </div>
+            <div>
+              <dt>سطح</dt>
+              <dd>
+                {ADMIN_FINISH_LABEL[brief?.finish ?? ""] ||
+                  brief?.finish ||
+                  "ثبت نشده"}
+              </dd>
+            </div>
+            <div>
+              <dt>طرح و بافت</dt>
+              <dd>
+                {ADMIN_PATTERN_LABEL[brief?.pattern ?? ""] ||
+                  brief?.pattern ||
+                  "ثبت نشده"}
+              </dd>
+            </div>
+            {brief?.colors?.length ? (
+              <div>
+                <dt>رنگ</dt>
+                <dd>{brief.colors.join("، ")}</dd>
+              </div>
+            ) : null}
             <div>
               <dt>
                 <Boxes /> کاربرد و استایل

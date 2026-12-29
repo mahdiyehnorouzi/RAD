@@ -57,12 +57,18 @@
   align-items: center;
   gap: 0.8rem;
   width: 100%;
+  min-height: 2.75rem;
   padding: 0;
   border: 0;
   background: transparent;
   color: inherit;
   text-align: start;
   cursor: pointer;
+}
+
+.summaryRow:focus-visible {
+  outline: 2px solid var(--cs-oxide);
+  outline-offset: 2px;
 }
 
 .summaryIndex,
@@ -100,8 +106,9 @@
 
 .summaryEdit {
   flex: none;
-  width: 0.95rem;
-  height: 0.95rem;
+  width: 1.05rem;
+  height: 1.05rem;
+  margin-inline-start: 0.15rem;
   color: var(--cs-muted);
 }
 
@@ -323,6 +330,58 @@
   border-radius: 10px;
   background: transparent;
   color: var(--cs-ink);
+}
+
+.textInput {
+  margin-bottom: 0.7rem;
+}
+
+.visualGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.6rem;
+  margin-bottom: 0.9rem;
+}
+
+.visualCard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--cs-line);
+  border-radius: 14px;
+  cursor: pointer;
+}
+
+.visualCard :global(.rad-radio-dot) {
+  display: none;
+}
+
+.visualCard :global(.rad-radio-label) {
+  display: grid;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.visualCard:has(:checked) {
+  border-color: var(--cs-green);
+  background: var(--cs-bg);
+}
+
+.visualImg {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  object-position: center;
+  background: var(--cs-card);
+}
+
+.visualCard b {
+  padding: 0 0.45rem 0.55rem;
+  font-size: 0.78rem;
+  text-align: center;
 }
 
 .colorGrid {
