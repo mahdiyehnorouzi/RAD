@@ -210,6 +210,9 @@ async function enableAutoAssign(databaseUrl: string) {
   );
 }
 
+const mixedColorNote = "آبی روشن‌تر در لبه‌ها";
+const mixedColorPreset = "#3d6b9c";
+
 async function registerCommission(
   page: Page,
   state: E2eRuntimeState,
@@ -269,6 +272,10 @@ async function registerCommission(
       page.getByRole("heading", { name: "چه رنگی توی ذهنت هست؟" }),
     ).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 20_000 });
+  // Preserve both a preset swatch and the customer's literal colour note.
+  await page.getByRole("button", { name: "آبی لاجوردی", exact: true }).click();
+  await page.getByRole("button", { name: "من رنگ خاصی مد نظرم هست" }).click();
+  await page.getByLabel("رنگ دلخواه").fill(mixedColorNote);
   await skipOptionalCommissionChoices(page);
   await expect(async () => {
     const timeline = page.locator('input[name="choices-time"]').first();
@@ -349,6 +356,18 @@ test("current commission journey screenshots", async ({ browser }) => {
     state,
     "ماگ دست‌ساز برای بازبینی تجربه سفارش اختصاصی",
   );
+  const submittedBrief = await customer.context.request.get(
+    `${state.apiUrl}/commissions/${commissionId}`,
+  );
+  expect(submittedBrief.status()).toBe(200);
+  expect((await submittedBrief.json()).brief.colors).toEqual([
+    mixedColorPreset,
+    mixedColorNote,
+  ]);
+  await customer.page.reload({ waitUntil: "domcontentloaded" });
+  await expect(
+    customer.page.getByText(mixedColorNote, { exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
 
   await save(
     customer.page,
@@ -454,6 +473,11 @@ test("current commission journey screenshots", async ({ browser }) => {
     { waitUntil: "domcontentloaded" },
   );
   await expect(manager.page.locator(".commission-detail")).toBeVisible();
+  await expect(
+    manager.page
+      .locator(".commission-facts")
+      .getByText(`${mixedColorPreset}، ${mixedColorNote}`, { exact: true }),
+  ).toBeVisible({ timeout: 30_000 });
   await save(
     manager.page,
     "admin",
