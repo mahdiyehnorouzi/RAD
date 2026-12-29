@@ -473,6 +473,7 @@ test("current commission journey screenshots", async ({ browser }) => {
     { waitUntil: "domcontentloaded" },
   );
   await expect(manager.page.locator(".commission-detail")).toBeVisible();
+  await manager.page.getByRole("tab", { name: "خلاصه", exact: true }).click();
   await expect(
     manager.page
       .locator(".commission-facts")
