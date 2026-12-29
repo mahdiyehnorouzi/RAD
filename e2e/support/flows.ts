@@ -112,3 +112,17 @@ export async function mockGatewayPay(page: Page) {
 export async function mockGatewayCancel(page: Page) {
   await page.locator("#mock-cancel").click();
 }
+
+/**
+ * The commission Choices step now includes optional color, finish, pattern,
+ * size, and budget questions before the required timeline. Skip those with
+ * Continue until the timeline radios are on screen.
+ */
+export async function skipOptionalCommissionChoices(page: Page) {
+  const timeline = page.locator('input[name="choices-time"]').first();
+  for (let step = 0; step < 8; step += 1) {
+    if ((await timeline.count()) > 0) return;
+    await page.getByRole("button", { name: "ادامه" }).click({ timeout: 5_000 });
+  }
+  await timeline.waitFor({ state: "attached", timeout: 5_000 });
+}

@@ -12,6 +12,7 @@ import {
 } from "@playwright/test";
 import { readRuntimeState } from "../support/state";
 import { openCustomerTab } from "../support/customer-tab";
+import { skipOptionalCommissionChoices } from "../support/flows";
 import { gotoReady } from "../support/goto-ready";
 import {
   expectNoNotification,
@@ -399,14 +400,13 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       .getByRole("button", { name: "ماگ" })
       .click({ force: true });
     await expect(
-      customer.page.getByRole("heading", { name: "چه رنگی مد نظرته؟" }),
+      customer.page.getByRole("heading", { name: "چه رنگی توی ذهنت هست؟" }),
     ).toBeVisible();
+    await skipOptionalCommissionChoices(customer.page);
     await customer.page
-      .locator('section[data-open="true"] button')
+      .locator('input[name="choices-time"]')
       .first()
       .click({ force: true });
-    await customer.page.getByRole("button", { name: "ادامه" }).click();
-    await customer.page.getByRole("radio").first().click({ force: true });
     await customer.page.getByRole("checkbox").check({ force: true });
     await customer.page
       .getByRole("button", { name: "ثبت درخواست ساخت" })

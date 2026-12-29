@@ -13,6 +13,7 @@ import {
 } from "@playwright/test";
 import { readRuntimeState, type E2eRuntimeState } from "../support/state";
 import { openCustomerTab } from "../support/customer-tab";
+import { skipOptionalCommissionChoices } from "../support/flows";
 import {
   expectNoNotification,
   expectNotification,
@@ -265,22 +266,10 @@ async function registerCommission(
   await expect(async () => {
     await page.getByRole("button", { name: "ماگ" }).click({ force: true });
     await expect(
-      page.getByRole("heading", { name: "چه رنگی مد نظرته؟" }),
+      page.getByRole("heading", { name: "چه رنگی توی ذهنت هست؟" }),
     ).toBeVisible({ timeout: 3_000 });
   }).toPass({ timeout: 20_000 });
-  await expect(async () => {
-    const choice = page.locator('section[data-open="true"] button').first();
-    if ((await choice.count()) > 0)
-      await choice.click({ force: true, timeout: 2_000 });
-    await page
-      .getByRole("button", { name: "ادامه" })
-      .click({ timeout: 3_000, noWaitAfter: true });
-    await expect(
-      page.locator('input[name="choices-time"]').first(),
-    ).toBeAttached({
-      timeout: 3_000,
-    });
-  }).toPass({ timeout: 30_000 });
+  await skipOptionalCommissionChoices(page);
   await expect(async () => {
     const timeline = page.locator('input[name="choices-time"]').first();
     await expect(timeline).toBeAttached({ timeout: 3_000 });
