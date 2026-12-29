@@ -90,7 +90,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build --workspace @rad/api
-      - run: npm prune --omit=dev
+      # package-api.sh installs locked API runtime dependencies in fresh staging.
+      # Keep the build checkout intact, matching the CI packaging integration test.
       - run: bash scripts/production/package-api.sh
       - name: Bind artifact digest to this exact source and run
         env:

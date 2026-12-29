@@ -2319,9 +2319,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       finance.page.getByText("رسید با ثبت دلیل رد شد."),
     ).toBeVisible();
     await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await expect(panel).toBeVisible({ timeout: 30_000 });
     await expect(
       panel.getByText("مبلغ رسید تسویه با مانده سفارش نمی‌خواند."),
-    ).toBeVisible();
+    ).toBeVisible({ timeout: 30_000 });
 
     if (!cardOnly)
       await panel
@@ -2361,7 +2362,12 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     );
     expect(replay.status()).toBeGreaterThanOrEqual(400);
     await customer.page.reload({ waitUntil: "domcontentloaded" });
-    await expect(panel.getByText("پرداخت تأییدشده").first()).toBeVisible();
+    // DOMContentLoaded precedes hydration and the authenticated order fetch.
+    // Wait for the actual payment panel; still require its verified UI state.
+    await expect(panel).toBeVisible({ timeout: 30_000 });
+    await expect(panel.getByText("پرداخت تأییدشده").first()).toBeVisible({
+      timeout: 30_000,
+    });
     await Promise.all([customer.context.close(), finance.context.close()]);
   });
 
