@@ -220,8 +220,12 @@ export class AuthController {
   @Post("admin/otp/request")
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
   async requestAdminOtp(@Body() body: OtpRequestDto) {
-    await this.auth.ensureAdminOtpPhoneEligible(body.phone);
-    return this.otp.requestAdminCode(body.phone);
+    const binding = await this.auth.ensureAdminOtpPhoneEligible(body.phone);
+    return this.otp.requestAdminCode(
+      binding.phone,
+      binding.staffId,
+      binding.version,
+    );
   }
 
   @Post("admin/otp/signin")
@@ -231,9 +235,15 @@ export class AuthController {
     @Req() request: AuthedRequest,
     @Res({ passthrough: true }) response: Response,
   ) {
-    const { phone } = await this.otp.verifyCode(body.phone, body.code, "admin");
+    const binding = await this.auth.ensureAdminOtpPhoneEligible(body.phone);
+    await this.otp.verifyCode(
+      binding.phone,
+      body.code,
+      "admin",
+      `${binding.staffId}:${binding.version}`,
+    );
     const actor = await this.identity.fromRequest(request);
-    const result = await this.auth.signInWithPhoneForAdmin(phone, actor);
+    const result = await this.auth.signInWithPhoneForAdmin(binding, actor);
     if (!result.user.adminRole) {
       throw new UnauthorizedException({
         message: "این حساب به دفتر کوره دسترسی ندارد.",

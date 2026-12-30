@@ -16,7 +16,7 @@ import {
   acceptCommissionTerms,
   skipOptionalCommissionChoices,
 } from "../support/flows";
-import { gotoReady } from "../support/goto-ready";
+import { gotoReady, reloadReady } from "../support/goto-ready";
 import {
   expectNoNotification,
   expectNotification,
@@ -41,7 +41,8 @@ type TestRole =
   | "manager"
   | "editor"
   | "viewer"
-  | "finance";
+  | "finance"
+  | "member-owner";
 
 const identities: Record<
   TestRole,
@@ -55,6 +56,7 @@ const identities: Record<
   editor: { id: "e2e-editor", role: "admin", adminRole: "editor" },
   viewer: { id: "e2e-viewer", role: "admin", adminRole: "viewer" },
   finance: { id: "e2e-finance", role: "admin", adminRole: "finance" },
+  "member-owner": { id: "e2e-member-owner", role: "admin", adminRole: "owner" },
 };
 
 function b64url(value: string) {
@@ -2338,7 +2340,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await expect(
       finance.page.getByText("رسید با ثبت دلیل رد شد."),
     ).toBeVisible();
-    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await reloadReady(customer.page);
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await expect(
       panel.getByText("مبلغ رسید تسویه با مانده سفارش نمی‌خواند."),
@@ -2381,7 +2383,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       },
     );
     expect(replay.status()).toBeGreaterThanOrEqual(400);
-    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await reloadReady(customer.page);
     // DOMContentLoaded precedes hydration and the authenticated order fetch.
     // Wait for the actual payment panel; still require its verified UI state.
     await expect(panel).toBeVisible({ timeout: 30_000 });
@@ -2675,4 +2677,93 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       other.context.close(),
     ]);
   });
+});
+
+test("owner edits and removes admin login phone independently from a storefront customer", async ({
+  browser,
+}, testInfo) => {
+  test.setTimeout(180_000);
+  const state = readRuntimeState();
+  const client = new Client({ connectionString: state.databaseUrl });
+  await client.connect();
+  const ownerId = identities["member-owner"].id;
+  const memberId = `e2e-member-${randomUUID()}`;
+  const customerId = `e2e-phone-customer-${randomUUID()}`;
+  const testPhone = "09120008861";
+  const updatedPhone = "09120008862";
+  const memberName = "عضو آزمایشی مدیریت";
+  const { context, page } = await openAs(browser, "member-owner", 375);
+  try {
+    await client.query(
+      `INSERT INTO "User" (id, name, email, "passwordHash", role, "adminRole", status, "createdAt")
+       VALUES ($1, 'مالک آزمایشی', $2, 'fixture-hash', 'admin', 'owner', 'active', now()),
+              ($3, $4, $5, 'fixture-hash', 'admin', 'editor', 'active', now())`,
+      [
+        ownerId,
+        `${ownerId}@example.test`,
+        memberId,
+        memberName,
+        `${memberId}@example.test`,
+      ],
+    );
+    await client.query(
+      `INSERT INTO "User" (id, name, phone, "verifiedPhone", "passwordHash", role, status, "createdAt")
+       VALUES ($1, 'مشتری آزمایشی', $2, $2, 'fixture-hash', 'customer', 'active', now())`,
+      [customerId, testPhone],
+    );
+    await page.goto(`${state.adminUrl}/members`, {
+      waitUntil: "domcontentloaded",
+    });
+    const row = page.locator(".member-row").filter({ hasText: memberName });
+    await expect(row).toBeVisible({ timeout: 30_000 });
+    const edit = async (value: string) => {
+      await row.getByRole("button", { name: `ویرایش ${memberName}` }).click();
+      const dialog = page.getByRole("dialog");
+      await dialog
+        .getByRole("textbox", { name: /شماره ورود ادمین/ })
+        .fill(value);
+      await dialog.getByRole("button", { name: "ذخیره تغییرات" }).click();
+      await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+    };
+    await edit(testPhone);
+    await expect(row.getByText(testPhone)).toBeVisible();
+    await shot(page, testInfo, "admin-member-phone", 375);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await expect(row.getByText(testPhone)).toBeVisible({ timeout: 30_000 });
+    await edit(updatedPhone);
+    await expect(row.getByText(updatedPhone)).toBeVisible();
+    await edit("");
+    await expect(row.getByText("شماره ورود تعریف نشده")).toBeVisible();
+    await edit(testPhone);
+    await shot(page, testInfo, "admin-member-phone", 1280);
+    await row.getByRole("button", { name: `حذف دسترسی ${memberName}` }).click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: "حذف دسترسی" })
+      .click();
+    await expect(row).toHaveCount(0, { timeout: 30_000 });
+    const result = await client.query(
+      'SELECT id, role, "adminRole", phone, "verifiedPhone", "adminPhone" FROM "User" WHERE id IN ($1, $2) ORDER BY id',
+      [memberId, customerId],
+    );
+    expect(result.rows.find((row) => row.id === customerId)).toMatchObject({
+      role: "customer",
+      adminRole: null,
+      phone: testPhone,
+      verifiedPhone: testPhone,
+    });
+    expect(result.rows.find((row) => row.id === memberId)).toMatchObject({
+      role: "customer",
+      adminRole: null,
+      adminPhone: null,
+    });
+  } finally {
+    await context.close();
+    await client.query('DELETE FROM "User" WHERE id IN ($1, $2, $3)', [
+      ownerId,
+      memberId,
+      customerId,
+    ]);
+    await client.end();
+  }
 });

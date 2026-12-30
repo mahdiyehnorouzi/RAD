@@ -17,6 +17,7 @@ import { Review } from "./review.entity";
  * canonical mobile.
  */
 @Index("UQ_User_phone", ["phone"], { unique: true })
+@Index("UQ_User_adminPhone", ["adminPhone"], { unique: true })
 @Entity("User")
 export class User {
   @PrimaryColumn("text")
@@ -59,6 +60,14 @@ export class User {
   // password — see the AddUserVerifiedPhone migration's docstring.
   @Column("text", { unique: true, nullable: true })
   verifiedPhone!: string | null;
+
+  /** Staff-only login destination, independent of storefront contact/OTP identity. */
+  @Column("text", { nullable: true })
+  adminPhone!: string | null;
+
+  /** Invalidates outstanding admin OTP codes after any phone binding change. */
+  @Column("int", { default: 0 })
+  adminPhoneVersion!: number;
 
   @Column("text", { default: "customer" })
   role!: string;

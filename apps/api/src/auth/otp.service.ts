@@ -31,8 +31,16 @@ const RATE_LIMIT_MAX_REQUESTS = 5;
 
 export type OtpAudience = "storefront" | "admin";
 
-function otpStoragePhone(phone: string, audience: OtpAudience) {
-  return audience === "admin" ? `admin:${phone}` : phone;
+function otpStoragePhone(
+  phone: string,
+  audience: OtpAudience,
+  adminBinding?: string,
+) {
+  if (audience === "admin") {
+    if (!adminBinding) throw new Error("Missing admin OTP binding");
+    return `admin:${adminBinding}:${phone}`;
+  }
+  return phone;
 }
 
 /**
@@ -66,9 +74,13 @@ export class OtpService {
     return phone;
   }
 
-  async requestCode(rawPhone: string, audience: OtpAudience = "storefront") {
+  async requestCode(
+    rawPhone: string,
+    audience: OtpAudience = "storefront",
+    adminBinding?: string,
+  ) {
     const phone = this.requirePhone(rawPhone);
-    const storagePhone = otpStoragePhone(phone, audience);
+    const storagePhone = otpStoragePhone(phone, audience, adminBinding);
 
     // Cooldown + rate-limit checks and reserving the new code all happen
     // inside one transaction, serialized per phone via a Postgres advisory
@@ -178,8 +190,8 @@ export class OtpService {
     return payload;
   }
 
-  requestAdminCode(rawPhone: string) {
-    return this.requestCode(rawPhone, "admin");
+  requestAdminCode(rawPhone: string, staffId: string, version: number) {
+    return this.requestCode(rawPhone, "admin", `${staffId}:${version}`);
   }
 
   /**
@@ -200,9 +212,10 @@ export class OtpService {
     rawPhone: string,
     rawCode: string,
     audience: OtpAudience = "storefront",
+    adminBinding?: string,
   ) {
     const phone = this.requirePhone(rawPhone);
-    const storagePhone = otpStoragePhone(phone, audience);
+    const storagePhone = otpStoragePhone(phone, audience, adminBinding);
     const code = rawCode.trim();
 
     // The outcome is computed and returned (never thrown) from inside the

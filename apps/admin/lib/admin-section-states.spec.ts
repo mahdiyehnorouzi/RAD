@@ -483,9 +483,12 @@ test("members distinguish loading, failure, empty, a real row, and a failed refr
       loadError: false,
       onRetry: retry,
       canWrite: true,
+      canManageCredentials: true,
       onInvite: retry,
       onResend: noop,
       onChange: noop,
+      onEdit: retry,
+      onRevoke: retry,
     }),
   );
   assert.match(loading, /در حال بارگذاری افراد/);
@@ -500,9 +503,12 @@ test("members distinguish loading, failure, empty, a real row, and a failed refr
       loadError: true,
       onRetry: retry,
       canWrite: true,
+      canManageCredentials: true,
       onInvite: retry,
       onResend: noop,
       onChange: noop,
+      onEdit: retry,
+      onRevoke: retry,
     }),
   );
   assert.match(failed, /دریافت افراد و دسترسی ناموفق بود/);
@@ -516,9 +522,12 @@ test("members distinguish loading, failure, empty, a real row, and a failed refr
       loadError: false,
       onRetry: retry,
       canWrite: true,
+      canManageCredentials: true,
       onInvite: retry,
       onResend: noop,
       onChange: noop,
+      onEdit: retry,
+      onRevoke: retry,
     }),
   );
   assert.match(empty, /هنوز فردی ثبت نشده/);
@@ -531,13 +540,18 @@ test("members distinguish loading, failure, empty, a real row, and a failed refr
       refreshError: true,
       onRetry: retry,
       canWrite: true,
+      canManageCredentials: true,
       onInvite: retry,
       onResend: noop,
       onChange: noop,
+      onEdit: retry,
+      onRevoke: retry,
     }),
   );
   assert.match(ready, /سحر تست/);
   assert.match(ready, /اطلاعات قبلی هنوز نمایش داده می‌شود/);
+  assert.match(ready, /ویرایش سحر تست/);
+  assert.match(ready, /حذف دسترسی سحر تست/);
   assert.doesNotMatch(ready, /هنوز فردی ثبت نشده/);
 });
 
