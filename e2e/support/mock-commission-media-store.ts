@@ -63,9 +63,13 @@ export class MockCommissionMediaStore {
       }
       const fields = parseMultipart(body, boundary);
       const key = fields.get("key")?.toString("utf8");
-      const mime =
-        fields.get("Content-Type")?.toString("utf8") ??
-        fields.get("__file-mime")?.toString("utf8");
+      // SeaweedFS checks the policy form field, not the file part header.
+      const mime = fields.get("Content-Type")?.toString("utf8");
+      const fileMime = fields.get("__file-mime")?.toString("utf8");
+      if (!mime || mime !== fileMime) {
+        response.writeHead(403).end("private upload MIME policy mismatch");
+        return;
+      }
       const file = fields.get("file");
       if (!key?.startsWith("commission-private/") || !mime || !file) {
         response.writeHead(400).end("invalid private upload form");
