@@ -35,7 +35,7 @@ import {
 import { useCommerce } from "@/components/commerce";
 import { usePublicPathname } from "@/hooks/use-public-pathname";
 import { logRecovered } from "@/lib/log";
-import { workshopRoute } from "@/lib/making-route";
+import { commissionPollingRoute, workshopRoute } from "@/lib/making-route";
 
 type MakingContextValue = Omit<MakingActions, "submitDesign"> & {
   ready: boolean;
@@ -78,7 +78,12 @@ export function MakingProvider({ children }: { children: ReactNode }) {
   const pathname = usePublicPathname();
   const maker = staffCanUseWorkshop(user) && workshopRoute(pathname);
   return (
-    <MakingSession key={`${user?.id ?? "guest"}:${maker}`} maker={maker}>
+    <MakingSession
+      key={`${user?.id ?? "guest"}:${maker}`}
+      maker={maker}
+      signedIn={Boolean(user?.id)}
+      live={commissionPollingRoute(pathname)}
+    >
       {children}
     </MakingSession>
   );
@@ -87,47 +92,75 @@ export function MakingProvider({ children }: { children: ReactNode }) {
 function MakingSession({
   children,
   maker,
+  signedIn,
+  live,
 }: {
   children: ReactNode;
   maker: boolean;
+  signedIn: boolean;
+  live: boolean;
 }) {
   const [commissions, setCommissions] = useState<MakingCommission[]>([]);
   const [ready, setReady] = useState(false);
   const [loadError, setLoadError] = useState(false);
 
-  const loadRemote = useCallback(async () => {
-    try {
-      const remote = maker
-        ? await fetchWorkshopCommissions()
-        : await fetchMyCommissions();
-      if (Array.isArray(remote)) {
-        setCommissions((current) => mergeCommissions(current, remote));
-        setLoadError(false);
+  const remoteInFlight = useRef<Promise<void> | null>(null);
+  const lastRequestAt = useRef(0);
+
+  const loadRemote = useCallback((): Promise<void> => {
+    if (!signedIn) return Promise.resolve();
+    if (remoteInFlight.current) return remoteInFlight.current;
+    lastRequestAt.current = Date.now();
+    const request = (async () => {
+      try {
+        const remote = maker
+          ? await fetchWorkshopCommissions()
+          : await fetchMyCommissions();
+        if (Array.isArray(remote)) {
+          setCommissions((current) => mergeCommissions(current, remote));
+          setLoadError(false);
+        }
+      } catch (error) {
+        setLoadError(true);
+        logRecovered("commissions", error);
       }
-    } catch (error) {
-      setLoadError(true);
-      logRecovered("commissions", error);
-    }
-  }, [maker]);
+    })();
+    remoteInFlight.current = request;
+    void request.finally(() => {
+      if (remoteInFlight.current === request) remoteInFlight.current = null;
+    });
+    return request;
+  }, [maker, signedIn]);
 
   useEffect(() => {
     let cancelled = false;
     void loadRemote().finally(() => {
       if (!cancelled) setReady(true);
     });
-    const onFocus = () => {
-      void loadRemote();
-    };
-    window.addEventListener("focus", onFocus);
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible") void loadRemote();
-    }, 12_000);
     return () => {
       cancelled = true;
-      window.removeEventListener("focus", onFocus);
-      window.clearInterval(timer);
     };
   }, [loadRemote]);
+
+  useEffect(() => {
+    if (!signedIn || !live) return;
+    const refreshVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      // Focus and visibility events can fire together; don't immediately
+      // repeat the initial list request or overlap a slow request.
+      if (Date.now() - lastRequestAt.current < 5_000) return;
+      void loadRemote();
+    };
+    refreshVisible();
+    const timer = window.setInterval(refreshVisible, 30_000);
+    window.addEventListener("focus", refreshVisible);
+    document.addEventListener("visibilitychange", refreshVisible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshVisible);
+      document.removeEventListener("visibilitychange", refreshVisible);
+    };
+  }, [live, signedIn, loadRemote]);
 
   const saveQueues = useRef(new Map<string, Promise<unknown>>());
 
