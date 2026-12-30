@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import type { CommissionProductionView } from "@rad/types";
-import { Button } from "@rad/ui";
+import { Button, TextArea } from "@rad/ui";
 import { api } from "../lib/api";
 
 export function CommissionProductionPanel({
@@ -78,7 +78,7 @@ export function CommissionProductionPanel({
       {view ? (
         <>
           <p>
-            {view.operationalStatus} · بازنگری {view.revision}
+            {({ other: "هنوز وارد مرحله ساخت نشده", active: "در حال ساخت", paused: "متوقف", delayed: "با تأخیر" } as Record<string, string>)[view.operationalStatus] ?? view.operationalStatus} · بازنگری {view.revision}
             {view.blocking ? " · متوقف" : ""}
           </p>
           <ol>
@@ -136,7 +136,7 @@ export function CommissionProductionPanel({
           {canWrite ? (
             <label>
               یادداشت رسیدگی
-              <textarea
+              <TextArea
                 value={note}
                 onChange={(event) => setNote(event.target.value)}
               />
