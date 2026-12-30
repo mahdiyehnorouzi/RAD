@@ -4566,9 +4566,12 @@ th {
   font-weight: var(--font-weight-semibold);
 }
 
-.member-resend {
+.member-actions {
   grid-column: 2 / -1;
-  justify-self: start;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-start;
 }
 
 .member-row small {
