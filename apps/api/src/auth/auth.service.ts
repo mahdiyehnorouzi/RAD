@@ -141,6 +141,15 @@ export class AuthService {
       where: { verifiedPhone: phone },
     });
     if (existing) {
+      // A legacy staff verifiedPhone cannot bypass the separately managed
+      // admin OTP binding (including after a phone change or removal).
+      if (existing.adminRole) {
+        throw new UnauthorizedException({
+          message:
+            "برای ورود با موبایل به حساب مدیریتی، از پنل ادمین وارد شوید.",
+          code: "admin_phone_use_admin",
+        });
+      }
       if (existing.status === "invited") {
         throw new UnauthorizedException({
           message: "این حساب هنوز فعال نشده است.",
