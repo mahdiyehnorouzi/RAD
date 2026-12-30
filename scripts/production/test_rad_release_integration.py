@@ -267,6 +267,10 @@ class RealPostgresMigrationTests(unittest.TestCase):
              '  name text NOT NULL,'
              '  email text NOT NULL UNIQUE,'
              '  role text NOT NULL DEFAULT \'customer\', '
+             # These staff identity columns predate the migration manifest
+             # and already exist on the production User table.
+             '  "adminRole" text,'
+             '  status text NOT NULL DEFAULT \'active\','
              '  "passwordHash" text NOT NULL'
              ');'
              """INSERT INTO "User" (id, name, email, "passwordHash") VALUES
