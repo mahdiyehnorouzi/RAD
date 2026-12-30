@@ -817,6 +817,8 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       commissionId!,
       "commission.message.customer",
     );
+    await manager.page.getByRole("tab", { name: "یادداشت‌های داخلی" }).click();
+    await expect(manager.page.getByText("پیام مدیر از مرورگر آزمایشی")).toHaveCount(0);
     await manager.page.locator("#studio-private-note").fill(privateNote);
     await manager.page
       .getByRole("button", { name: "ثبت یادداشت داخلی" })
@@ -826,6 +828,8 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     ).toBeVisible();
     await manager.page.reload({ waitUntil: "domcontentloaded" });
     await manager.page.getByRole("tab", { name: "پیام‌ها" }).click();
+    await expect(manager.page.getByText(privateNote, { exact: true })).toHaveCount(0);
+    await manager.page.getByRole("tab", { name: "یادداشت‌های داخلی" }).click();
     await expect(
       manager.page.getByText(privateNote, { exact: true }),
     ).toHaveCount(1);
