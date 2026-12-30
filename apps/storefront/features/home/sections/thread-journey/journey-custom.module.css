@@ -168,13 +168,14 @@ html[dir="ltr"] .journeyCustomCard {
 }
 
 .journeyCustomCard.journeyCustomCard :global(.button) {
-  justify-self: stretch;
-  min-height: 40px;
-  margin-top: 0.3rem;
+  justify-self: start;
+  min-height: 44px;
+  margin-top: 0.2rem;
+  padding: 0.2rem 0.6rem;
   border-radius: 999px;
   background: var(--oxide);
   color: var(--paper);
-  font-size: clamp(0.74rem, 2.4vw, 0.95rem);
+  font-size: clamp(0.64rem, 2vw, 0.76rem);
 }
 
 .journeyCustomCard.journeyCustomCard :global(.button):hover {
@@ -428,6 +429,7 @@ html[dir="ltr"] .journeyCustomCard {
   }
 
   .journeyCustomCard.journeyCustomCard :global(.button) {
+    justify-self: stretch;
     min-height: 52px;
     padding-inline: 1.75rem;
     font-size: 1rem;

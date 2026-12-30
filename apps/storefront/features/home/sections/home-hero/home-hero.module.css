@@ -14,11 +14,12 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr) auto;
   justify-items: center;
-  gap: clamp(1.25rem, 3.5vh, 2.25rem);
-  height: max(
+  gap: clamp(0.55rem, 1.6vh, 1rem);
+  min-height: max(
     36rem,
     calc(100svh - var(--header-height) - 2.5rem - var(--hero-peek))
   );
+  height: auto;
   padding: clamp(2rem, 6vh, 3.75rem) var(--page)
     calc(var(--hero-edge-h) + clamp(1.25rem, 4vh, 2.5rem));
   overflow: clip;
@@ -50,7 +51,7 @@
     100% no-repeat;
   mask: var(--hero-rim) var(--hero-edge-x) 100% / var(--hero-edge-size) 100%
     no-repeat;
-  background: color-mix(in srgb, var(--paper) 55%, white);
+  background: var(--home-ready-works-bg);
 }
 
 .heroCopy {
@@ -67,6 +68,16 @@
   line-height: 1.25;
   letter-spacing: -0.025em;
   text-wrap: balance;
+}
+
+.heroDescription {
+  max-width: 22rem;
+  margin: 0.45rem auto 0;
+  color: var(--moss);
+  font-size: clamp(0.92rem, 2.4vw, 1.12rem);
+  font-weight: 500;
+  line-height: 1.75;
+  text-wrap: pretty;
 }
 
 .heroLine {
@@ -166,12 +177,13 @@ html[dir="ltr"] .heroStamp {
 
 @media (max-width: 700px) {
   .hero {
-    gap: 1.25rem;
-    height: max(
+    gap: 0.55rem;
+    min-height: max(
       34rem,
       calc(100svh - var(--header-height) - 2.5rem - var(--hero-peek))
     );
-    padding-top: 1.75rem;
+    height: auto;
+    padding-top: 1.15rem;
   }
 
   .heroCopy h1 {
@@ -179,10 +191,24 @@ html[dir="ltr"] .heroStamp {
     line-height: 1.35;
   }
 
+  .heroDescription {
+    max-width: 18.5rem;
+    margin-top: 0.4rem;
+    font-size: clamp(0.88rem, 3.8vw, 1rem);
+    line-height: 1.7;
+  }
+
   .hero .heroActions :global(.button) {
     min-height: 46px !important;
     padding-inline: 0.75rem !important;
     font-size: 0.9rem;
+  }
+}
+
+@media (--desktop) {
+  .heroDescription {
+    max-width: none;
+    white-space: nowrap;
   }
 }
 

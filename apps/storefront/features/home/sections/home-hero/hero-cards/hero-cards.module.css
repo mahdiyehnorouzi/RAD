@@ -18,9 +18,9 @@
 }
 
 .heroCardsStage {
-  --card-h: min(34rem, 94cqh, 108cqw);
+  --card-h: min(38rem, 98cqh, 112cqw);
   --card-w: calc(var(--card-h) * 0.73);
-  --spread: calc(var(--card-w) * 0.72);
+  --spread: calc(var(--card-w) * 0.82);
   --fan-turn: 0deg;
   --fan-tilt: 0deg;
   --fan-depth: 7rem;
@@ -41,21 +41,22 @@
 
 @media (--tablet) {
   .heroCardsStage {
-    --spread: calc(var(--card-w) * 0.42);
+    --card-h: min(30rem, 94cqh, 88cqw);
+    --spread: calc(var(--card-w) * 0.52);
     --fan-depth: 5.5rem;
   }
 }
 
 @media (--phone) {
   .heroCardsStage {
-    --card-h: min(24rem, 72cqh, 78cqw);
-    --spread: calc(var(--card-w) * 0.24);
+    --card-h: min(28rem, 94cqh, 90cqw);
+    --spread: calc(var(--card-w) * 0.48);
     --fan-depth: 4rem;
   }
 }
 
 @media (--hero-wide) {
   .heroCardsStage {
-    --spread: calc(var(--card-w) * 0.78);
+    --spread: calc(var(--card-w) * 0.86);
   }
 }

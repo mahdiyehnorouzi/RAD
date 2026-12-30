@@ -175,6 +175,46 @@ html[dir="rtl"] .certificateEyebrow svg {
   animation: certificate-rise 800ms cubic-bezier(0.22, 1, 0.36, 1) 320ms both;
 }
 
+@media (--tablet) {
+  .certificate {
+    --card-drop: clamp(2.4rem, 8dvh, 4.25rem);
+    min-height: max(22rem, calc(62svh - var(--header-height, 60px)));
+  }
+
+  .certificateEdition {
+    top: clamp(1.25rem, 4%, 2.5rem);
+    inset-inline-end: 14%;
+  }
+
+  .certificateEditionNumber {
+    font-size: clamp(3.2rem, 18vw, 5.4rem);
+  }
+
+  .certificateCard {
+    width: min(22.5rem, calc(100% - 2.5rem));
+    padding: 1.15rem 1.05rem 1.05rem;
+  }
+
+  .certificateEyebrow {
+    margin-bottom: 0.65rem;
+  }
+
+  .certificateCard h2 {
+    margin-bottom: 0.7rem;
+    font-size: clamp(1.2rem, 5.2vw, 1.55rem);
+  }
+
+  .certificateCard ul {
+    gap: 0.4rem;
+    padding-top: 0.7rem;
+  }
+
+  .certificateCard li {
+    font-size: 0.86rem;
+    line-height: 1.45;
+  }
+}
+
 @media (--desktop) {
   .certificate {
     --card-drop: clamp(4.5rem, 12dvh, 8rem);

@@ -21,10 +21,6 @@
   }
 }
 
-/* Without a workshop piece, ready opens the journey and clears the hero edge. */
-.journeyReady:first-child {
-  margin-top: calc(var(--hero-edge-h) + 1rem);
-}
 
 .journeyReadyPhoto {
   position: absolute;
