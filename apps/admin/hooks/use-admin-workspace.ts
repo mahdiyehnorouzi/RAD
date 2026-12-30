@@ -18,6 +18,7 @@ import {
   type AdminContactMessage,
   type AdminDamageReport,
   type AdminMember,
+  type MemberUpdate,
   type AdminOrder,
   type AdminCommissionPaymentEvidence,
   type AdminCommissionFinancialSummary,
@@ -905,15 +906,22 @@ export function useAdminWorkspace() {
           items.map((item) => (item.id === saved.id ? saved : item)),
         );
       },
-      async updateMember(member: AdminMember) {
-        const saved = await api<AdminMember>(`/admin/members/${member.id}`, {
-          method: "PATCH",
-          body: JSON.stringify({ role: member.role, status: member.status }),
-        });
+      async updateMember(id: string, input: MemberUpdate) {
+        const saved = await api<AdminMember>(
+          `/admin/members/${encodeURIComponent(id)}`,
+          { method: "PATCH", body: JSON.stringify(input) },
+        );
         bumpWrite("members");
         setMembers((items) =>
           items.map((item) => (item.id === saved.id ? saved : item)),
         );
+      },
+      async revokeMember(id: string) {
+        await api<{ ok: boolean }>(`/admin/members/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+        });
+        bumpWrite("members");
+        setMembers((items) => items.filter((item) => item.id !== id));
       },
       async beginCommissionReview(id: string) {
         const commission = commissions.find((item) => item.id === id);
