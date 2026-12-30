@@ -584,6 +584,12 @@ export class AdminController {
     @Req() request: AuthedRequest,
   ) {
     this.admin.assert(request.adminRole, "member.write");
-    return this.admin.updateMember(id, body);
+    return this.admin.updateMember(id, body, request.adminRole);
+  }
+
+  @Delete("members/:id")
+  revokeMember(@Param("id") id: string, @Req() request: AuthedRequest) {
+    this.admin.assert(request.adminRole, "member.write");
+    return this.admin.revokeMember(id, request.adminRole);
   }
 }

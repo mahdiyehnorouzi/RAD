@@ -262,10 +262,15 @@ export interface AdminContactMessage {
 export interface AdminMember {
   id: string;
   name: string;
-  email: string;
+  email: string | null;
+  adminPhone?: string | null;
   role: AdminRole;
   status: "active" | "invited";
 }
+
+export type MemberUpdate = Partial<
+  Pick<AdminMember, "name" | "adminPhone" | "role">
+>;
 
 export interface AdminUser {
   id: string;

@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { readRuntimeState } from "./state";
+import { gotoReady } from "./goto-ready";
 import { E2E_TEST_PRODUCT_SLUGS } from "./fixture";
 
 export { E2E_TEST_PRODUCT_SLUGS };
@@ -56,12 +57,12 @@ export async function addTestProductToCartAndStartCheckout(
   productSlug: string,
 ) {
   const { storefront } = urls();
-  await page.goto(`${storefront}/products/${productSlug}?lang=en`, NAV);
+  await gotoReady(page, `${storefront}/products/${productSlug}?lang=en`);
   await page.getByRole("button", { name: /add to bag/i }).click();
   // The add is a POST; wait for the button to flip to "In your bag" before
   // navigating away, so we don't race the request.
   await page.getByRole("button", { name: /in your bag/i }).waitFor();
-  await page.goto(`${storefront}/cart?lang=en`, NAV);
+  await gotoReady(page, `${storefront}/cart?lang=en`);
   await page.getByRole("link", { name: "Continue to checkout" }).click();
   await waitForUrl(page, /\/checkout(\?.*)?$/);
 }

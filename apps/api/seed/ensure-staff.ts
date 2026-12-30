@@ -103,10 +103,16 @@ export async function ensureStaff(dataSource: DataSource) {
       process.env.ADMIN_PHONE?.trim() ?? "",
     );
     if (adminPhone) {
-      await users.update(
-        { email: adminEmail },
-        { phone: adminPhone, verifiedPhone: adminPhone },
-      );
+      const owner = await users.findOneOrFail({ where: { email: adminEmail } });
+      if (owner.adminPhone !== adminPhone) {
+        await users.update(
+          { id: owner.id },
+          {
+            adminPhone,
+            adminPhoneVersion: owner.adminPhoneVersion + 1,
+          },
+        );
+      }
     }
   }
 

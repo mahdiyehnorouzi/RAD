@@ -1,27 +1,42 @@
 import type { Page, Response } from "@playwright/test";
 
 const NAV = { waitUntil: "domcontentloaded" } as const;
+const RETRYABLE_STATUS = new Set([500, 502, 503, 504]);
+const RETRYABLE_NETWORK_ERROR =
+  /ECONNRESET|net::ERR_(?:CONNECTION_RESET|CONNECTION_CLOSED|EMPTY_RESPONSE)/;
 
 /**
- * Next's dev proxy sometimes resets the first request to a making page and
- * leaves the browser on Internal Server Error. Retry until the document
- * response is successful.
+ * Next's dev proxy sometimes resets a document GET, leaving the browser on
+ * Internal Server Error. Retry only transient server/connection failures.
+ * Do not retry expected application errors, mutations, or UI assertions.
  */
-export async function gotoReady(page: Page, url: string): Promise<Response> {
-  let lastError: unknown;
-  let lastStatus = 0;
+async function readyDocument(
+  navigate: () => Promise<Response | null>,
+  url: string,
+): Promise<Response> {
   for (let attempt = 0; attempt < 3; attempt += 1) {
     try {
-      const response = await page.goto(url, NAV);
-      lastStatus = response?.status() ?? 0;
+      const response = await navigate();
       if (response?.ok()) return response;
+      const status = response?.status() ?? 0;
+      if (!RETRYABLE_STATUS.has(status) || attempt === 2) {
+        throw new Error(`Navigation to ${url} failed with HTTP ${status}`);
+      }
     } catch (error) {
-      lastError = error;
+      if (attempt === 2 || !RETRYABLE_NETWORK_ERROR.test(String(error))) {
+        throw error;
+      }
     }
-    if (attempt < 2) {
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
   }
-  if (lastError) throw lastError;
-  throw new Error(`Navigation to ${url} failed with HTTP ${lastStatus}`);
+  throw new Error(`Navigation to ${url} failed`);
+}
+
+export function gotoReady(page: Page, url: string): Promise<Response> {
+  return readyDocument(() => page.goto(url, NAV), url);
+}
+
+/** Reload the same GET document, retaining the current query/hash. */
+export function reloadReady(page: Page): Promise<Response> {
+  return readyDocument(() => page.reload(NAV), page.url());
 }
