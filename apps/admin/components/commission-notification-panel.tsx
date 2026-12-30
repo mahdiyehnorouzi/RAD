@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Button, NativeSelect } from "@rad/ui";
+import { Button, NativeSelect, TextField } from "@rad/ui";
 import {
   COMMISSION_NOTIFICATION_STATUS_OPTIONS,
   commissionNotificationEventLabel,
@@ -187,7 +187,7 @@ export function CommissionNotificationPanel({
       </div>
       <label>
         دلیل اقدام
-        <input
+        <TextField
           value={reason}
           data-testid="notification-reason"
           onChange={(event) => setReason(event.target.value)}
