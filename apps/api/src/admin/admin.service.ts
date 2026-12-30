@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import { hash } from "bcryptjs";
 import { DataSource, In, IsNull, Not, Repository } from "typeorm";
 import { generateVerificationCode } from "../auth/reset-token.util";
+import { isUniqueViolation } from "../auth/profile.service";
 import { MailService } from "../mail/mail.service";
 import { MelipayamakService } from "../sms/melipayamak.service";
 import { normalizeIranianMobile } from "../sms/phone";
@@ -634,7 +635,7 @@ export class AdminService {
     }
     if (phone) {
       const existingPhone = await this.users.findOne({
-        where: [{ phone }, { verifiedPhone: phone }],
+        where: [{ phone }, { verifiedPhone: phone }, { adminPhone: phone }],
       });
       if (existingPhone) {
         throw new ConflictException("این شماره موبایل قبلاً ثبت شده است.");
@@ -646,6 +647,8 @@ export class AdminService {
         name: input.name.trim(),
         email,
         phone,
+        adminPhone: phone,
+        adminPhoneVersion: phone ? 1 : 0,
         passwordHash: await hash(randomBytes(18).toString("hex"), 12),
         role: "admin",
         adminRole: input.role,
@@ -692,23 +695,128 @@ export class AdminService {
     await this.mail.sendAdminInvite(user.email, code);
   }
 
-  async updateMember(id: string, input: UpdateMemberDto) {
-    const user = await this.users.findOne({ where: { id } });
-    if (!user?.adminRole) throw new NotFoundException("عضو پیدا نشد.");
-    if (user.adminRole === "owner" && input.role && input.role !== "owner") {
-      throw new ForbiddenException("نقش مالک قابل تغییر نیست.");
+  async updateMember(id: string, input: UpdateMemberDto, actorRole?: string) {
+    if (!canAdmin(actorRole, "member.write")) {
+      throw new ForbiddenException("دسترسی مدیریت اعضا ندارید.");
     }
-    await this.users.update(
-      { id },
-      {
-        ...(input.role && user.adminRole !== "owner"
-          ? { adminRole: input.role }
-          : {}),
-        ...(input.status ? { status: input.status } : {}),
-      },
-    );
-    const updated = await this.users.findOneOrFail({ where: { id } });
-    return toAdminMember(updated);
+    try {
+      return await this.dataSource.transaction(async (manager) => {
+        const users = manager.getRepository(User);
+        const user = await users.findOne({
+          where: { id },
+          lock: { mode: "pessimistic_write" },
+        });
+        if (!user?.adminRole) throw new NotFoundException("عضو پیدا نشد.");
+        if (
+          (user.adminRole === "owner" && actorRole !== "owner") ||
+          (input.role === "owner" && user.adminRole !== "owner") ||
+          (user.adminRole === "owner" &&
+            ((input.role && input.role !== "owner") ||
+              input.status === "invited"))
+        ) {
+          throw new ForbiddenException("دسترسی مالک قابل تغییر نیست.");
+        }
+        const patch: Partial<User> = {};
+        if (input.name !== undefined) {
+          const name = typeof input.name === "string" ? input.name.trim() : "";
+          if (!name) throw new BadRequestException("نام را وارد کنید.");
+          patch.name = name;
+        }
+        if (input.role && user.adminRole !== "owner") {
+          patch.adminRole = input.role;
+        }
+        if (input.status && input.status !== user.status) {
+          // Activation is proof of invitation possession, not a role edit.
+          throw new ForbiddenException(
+            "فعال‌سازی فقط با پذیرش دعوت انجام می‌شود.",
+          );
+        }
+        if (input.adminPhone !== undefined) {
+          if (actorRole !== "owner") {
+            throw new ForbiddenException(
+              "فقط مالک می‌تواند شماره ورود اعضا را تغییر دهد.",
+            );
+          }
+          if (user.status !== "active") {
+            throw new ConflictException("ابتدا دعوت عضو باید پذیرفته شود.");
+          }
+          const raw = input.adminPhone?.trim() ?? "";
+          const phone = raw ? normalizeIranianMobile(raw) : null;
+          if (raw && !phone) {
+            throw new BadRequestException("شماره موبایل معتبر وارد کنید.");
+          }
+          if (!phone && !user.email) {
+            throw new ConflictException(
+              "حساب بدون ایمیل باید شماره ورود داشته باشد.",
+            );
+          }
+          if (phone !== user.adminPhone) {
+            if (
+              phone &&
+              (await users.findOne({ where: { adminPhone: phone } }))
+            ) {
+              throw new ConflictException(
+                "این شماره به عضو دیگری در ادمین متصل است.",
+              );
+            }
+            patch.adminPhone = phone;
+            patch.adminPhoneVersion = user.adminPhoneVersion + 1;
+          }
+        }
+        if (Object.keys(patch).length) await users.update({ id }, patch);
+        return toAdminMember(await users.findOneOrFail({ where: { id } }));
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException(
+          "این شماره به عضو دیگری در ادمین متصل است.",
+        );
+      }
+      throw error;
+    }
+  }
+
+  /** Revoke staff privileges without deleting the user or historical records. */
+  async revokeMember(id: string, actorRole?: string) {
+    if (actorRole !== "owner") {
+      throw new ForbiddenException("فقط مالک می‌تواند دسترسی عضو را حذف کند.");
+    }
+    return this.dataSource.transaction(async (manager) => {
+      const users = manager.getRepository(User);
+      const user = await users.findOne({
+        where: { id },
+        lock: { mode: "pessimistic_write" },
+      });
+      if (!user?.adminRole) throw new NotFoundException("عضو پیدا نشد.");
+      if (user.adminRole === "owner") {
+        throw new ForbiddenException("دسترسی مالک قابل حذف نیست.");
+      }
+      const assigned = await manager.query(
+        `SELECT 1 FROM "Commission"
+          WHERE lifecycle->>'assignedArtistId' = $1
+            AND lifecycle->>'phase' NOT IN ('delivered', 'declined', 'cancelled')
+          LIMIT 1`,
+        [id],
+      );
+      if (assigned.length) {
+        throw new ConflictException(
+          "ابتدا سفارش‌های اختصاصی فعال این عضو را واگذار کنید.",
+        );
+      }
+      await users.update(
+        { id },
+        {
+          role: "customer",
+          adminRole: null,
+          adminPhone: null,
+          adminPhoneVersion: user.adminPhoneVersion + 1,
+        },
+      );
+      if (user.status === "invited") {
+        await manager.getRepository(PasswordResetToken).delete({ userId: id });
+      }
+      return { ok: true };
+    });
   }
 
   private async nextSortOrder() {
