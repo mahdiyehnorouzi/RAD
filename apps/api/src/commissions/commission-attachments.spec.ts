@@ -261,3 +261,39 @@ test("verification retries are idempotent and cannot resurrect an upload claimed
   );
   assert.equal(verificationCalls, 2);
 });
+
+test("presigned private POST returns the exact MIME field required by its policy", async () => {
+  const values: Record<string, string> = {
+    SEAWEEDFS_ENDPOINT: "http://127.0.0.1:8333",
+    SEAWEEDFS_BUCKET: "public-test",
+    COMMISSION_MEDIA_BUCKET: "private-test",
+    COMMISSION_MEDIA_UPLOAD_URL: "https://example.invalid/storage",
+    SEAWEEDFS_ACCESS_KEY: "test-access",
+    SEAWEEDFS_SECRET_KEY: "test-secret",
+    SEAWEEDFS_REGION: "us-east-1",
+  };
+  const storage = new CommissionAttachmentStorageService({
+    get: (name: string) => values[name],
+  } as never);
+  for (const mime of ["image/png", "audio/webm", "application/pdf"]) {
+    const signed = await storage.signUpload("test-intent", mime, 100);
+    assert.equal(signed.fields["Content-Type"], mime);
+    const policy = JSON.parse(
+      Buffer.from(
+        (signed.fields.Policy ?? signed.fields.policy)!,
+        "base64",
+      ).toString("utf8"),
+    );
+    assert.ok(
+      policy.conditions.some(
+        (condition: unknown) =>
+          Array.isArray(condition) &&
+          condition[0] === "eq" &&
+          condition[1] === "$Content-Type" &&
+          condition[2] === mime,
+      ),
+    );
+    assert.match(new URL(signed.url).pathname, /^\/storage\/private-test\/?$/);
+    assert.ok(signed.objectKey.startsWith("commission-private/test-intent/"));
+  }
+});
