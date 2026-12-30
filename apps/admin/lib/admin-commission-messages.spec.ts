@@ -209,6 +209,8 @@ test("persisted staff-only note renders once, marked internal, without altering 
   const order = { ...commission, payload: { internalNotes: [note] } };
   const { root, host } = await mount(async () => {}, order);
   try {
+    assert.doesNotMatch(textOf(host), /یادداشت محرمانه QA/);
+    await press(elements(host, "button").find((node) => textOf(node) === "یادداشت‌های داخلی"));
     const thread = elements(host, "li").filter((node) =>
       textOf(node).includes(note.body.fa),
     );
@@ -220,4 +222,27 @@ test("persisted staff-only note renders once, marked internal, without altering 
   } finally {
     await act(async () => root.unmount());
   }
+});
+
+test("public and internal threads use different send paths", async () => {
+  const calls: unknown[][] = [];
+  const order = { ...commission, messages: [{
+    id: "public-1", author: "customer" as const, stageId: "making",
+    body: { fa: "پیام عمومی آزمایشی", en: "Public message" }, createdAt: 1,
+  }] };
+  const { host, root } = await mount(async (...args) => { calls.push(args); }, order);
+  try {
+    assert.match(textOf(host), /پیام عمومی آزمایشی/);
+    await press(elements(host, "button").find((node) => textOf(node) === "یادداشت‌های داخلی"));
+    assert.doesNotMatch(textOf(host), /پیام عمومی آزمایشی/);
+    const note = elements(host, "textarea").find((node) => node.getAttribute("id") === "studio-private-note");
+    assert.ok(note);
+    await type(note, "یادداشت خصوصی");
+    await press(elements(host, "button").find((node) => textOf(node) === "ثبت یادداشت داخلی"));
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.[2], true);
+    await press(elements(host, "button").find((node) => textOf(node) === "گفتگو با مشتری"));
+    assert.match(textOf(host), /پیام عمومی آزمایشی/);
+    assert.equal(elements(host, "textarea").some((node) => node.getAttribute("id") === "studio-private-note"), false);
+  } finally { await act(async () => root.unmount()); }
 });
