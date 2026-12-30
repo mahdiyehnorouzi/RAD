@@ -38,6 +38,7 @@ import {
   Radio,
   TextArea,
   TextField,
+  Tabs,
 } from "@rad/ui";
 import { CommissionProductionPanel } from "./commission-production-panel";
 import { CommissionNotificationPanel } from "./commission-notification-panel";
@@ -66,6 +67,7 @@ import { briefExcerpt } from "../lib/product-cover";
 import {
   commissionDetailTabs,
   defaultCommissionDetailTab,
+  commissionNextAction,
   type CommissionDetailTabId,
 } from "../lib/commission-detail-tabs";
 import {
@@ -77,6 +79,7 @@ import { StageMeter } from "@rad/ui";
 import { uploadCommissionConversationFile } from "../lib/commission-attachments";
 import {
   presentCustomerCommission,
+  CUSTOMER_MILESTONES,
   type CommissionNegotiationCommand,
 } from "@rad/types";
 import {
@@ -1094,7 +1097,7 @@ function CommissionReconciliationQueue({
               </p>
               <label>
                 شناسه مرجع درگاه
-                <input
+                <TextField
                   value={referenceById[item.id] ?? ""}
                   onChange={(event) =>
                     setReferenceById((items) => ({
@@ -1107,7 +1110,7 @@ function CommissionReconciliationQueue({
               </label>
               <label>
                 توضیح تطبیق
-                <input
+                <TextField
                   value={reasonById[item.id] ?? ""}
                   onChange={(event) =>
                     setReasonById((items) => ({
@@ -1198,12 +1201,22 @@ function CommissionDetail({
   onNegotiation: Parameters<typeof AdminCommissions>[0]["onNegotiation"];
 }) {
   const open =
-    commission.stage === "design_submitted" ||
-    (commission.stage === "feasibility" && commission.nextActor === "artist");
+    (!commission.lifecycle || commission.lifecycle.phase === "review") &&
+    (commission.stage === "design_submitted" ||
+      (commission.stage === "feasibility" && commission.nextActor === "artist"));
+  const payload = readPayload(commission.payload);
+  const action = commissionNextAction({
+    ...commission,
+    specificationStatus: payload.specifications?.at(-1)?.status,
+    quoteStatus: payload.quotes?.at(-1)?.status,
+    canWrite,
+    canAssign,
+    canReviewFinance,
+  });
   const [tab, setTab] = useState<CommissionDetailTabId>(() =>
     noticeFocus?.tab === "messages"
       ? "messages"
-      : defaultCommissionDetailTab(commission),
+      : action.tab ?? defaultCommissionDetailTab(commission),
   );
   const tabsRef = useRef<HTMLDivElement>(null);
   const readNotice = useOptionalAdminChrome()?.readNotice;
@@ -1246,7 +1259,6 @@ function CommissionDetail({
     readNotice(noticeKey);
   }, [readNotice, noticeKey, tab, noticeFocus?.messageId, messageRendered]);
   const meter = commissionMeter(commission);
-  const payload = readPayload(commission.payload);
   const brief = payload.brief;
   const images = brief?.images?.length
     ? brief.images
@@ -1264,6 +1276,10 @@ function CommissionDetail({
     canWrite,
     canReadNotifications: canWrite || canReviewFinance || canAssign,
   });
+
+  useEffect(() => {
+    if (!tabs.some((item) => item.id === tab)) setTab(action.tab ?? "summary");
+  }, [tab, tabs, action.tab]);
 
   return (
     <div className="commission-detail">
@@ -1294,6 +1310,16 @@ function CommissionDetail({
         nextKicker="مرحله بعد"
         nextLabel={meter.nextLabel}
       />
+      <section className="commission-next-step" aria-label="اقدام بعدی سفارش">
+        <small>اقدام بعدی · مسئول: {action.owner}</small>
+        <h4>{action.title}</h4>
+        <p>{action.description}</p>
+        {action.tab && tabs.some((item) => item.id === action.tab) ? (
+          <Button size="sm" onClick={() => setTab(action.tab!)}>
+            {tabs.find((item) => item.id === action.tab)?.label}
+          </Button>
+        ) : null}
+      </section>
       <div
         ref={tabsRef}
         className="commission-tabs"
@@ -1485,7 +1511,7 @@ function CommissionDetail({
 
       {tab === "messages" && (
         <CommissionMessages
-          key={commission.id}
+          key={`${commission.id}:${noticeFocus?.messageId ?? ""}`}
           commission={commission}
           canWrite={canWrite}
           onMessage={onMessage}
@@ -1525,6 +1551,53 @@ function CommissionDetail({
   );
 }
 
+const specificationLabels: Record<string, string> = {
+  category: "دسته‌بندی", concept: "شرح اثر", dimensions: "ابعاد",
+  material: "جنس و متریال", colors: "رنگ‌ها", finish: "نوع پرداخت و سطح",
+  intendedUse: "کاربرد", quantity: "تعداد", specialRequirements: "نیازهای ویژه",
+  limitations: "محدودیت‌های ساخت",
+};
+
+function agreementStatusLabel(status: string) {
+  return ({ submitted: "در انتظار تأیید مشتری", pending: "در انتظار تأیید مشتری", accepted: "تأیید شده", changes_requested: "نیاز به اصلاح", expired: "منقضی شده", superseded: "جایگزین شده" } as Record<string, string>)[status] ?? "وضعیت نامشخص";
+}
+
+function displaySpecificationValue(value: unknown): string {
+  if (value == null || value === "") return "—";
+  if (Array.isArray(value)) return value.map(displaySpecificationValue).join("، ") || "—";
+  if (typeof value === "object") return Object.values(value).map(displaySpecificationValue).join("؛ ") || "—";
+  if (typeof value === "boolean") return value ? "بله" : "خیر";
+  return String(value);
+}
+
+function SpecificationFields({ fields }: { fields: Record<string, unknown> }) {
+  return (
+    <div className="commission-spec-fields">
+      {Object.entries(specificationLabels).map(([key, label]) => (
+        <label key={key}>
+          {label}
+          {["concept", "specialRequirements", "limitations"].includes(key) ? (
+            <TextArea name={key} defaultValue={fields[key] == null || fields[key] === "" ? "" : displaySpecificationValue(fields[key])} required={key === "concept"} />
+          ) : (
+            <TextField name={key} type={key === "quantity" ? "number" : "text"} min={key === "quantity" ? 1 : undefined} step={key === "quantity" ? 1 : undefined}
+              defaultValue={key === "quantity" ? Number(fields[key] ?? 1) : fields[key] == null || fields[key] === "" || (Array.isArray(fields[key]) && !fields[key].length) ? "" : displaySpecificationValue(fields[key])}
+              placeholder={key === "colors" ? "رنگ‌ها را با ویرگول جدا کنید" : undefined} />
+          )}
+        </label>
+      ))}
+    </div>
+  );
+}
+
+function readSpecificationFields(form: FormData, previous?: Record<string, unknown>) {
+  const fields: Record<string, unknown> = { ...previous };
+  for (const key of Object.keys(specificationLabels)) {
+    const value = String(form.get(key) ?? "").trim();
+    fields[key] = key === "colors" ? value.split(/[،,]/).map((color) => color.trim()).filter(Boolean) : key === "quantity" ? Number(value || 1) : value;
+  }
+  return fields;
+}
+
 function CommissionAgreementPanel({
   commission,
   payload,
@@ -1555,21 +1628,14 @@ function CommissionAgreementPanel({
     try {
       let command: CommissionNegotiationCommand;
       if (kind === "specification") {
-        let fields: Record<string, unknown>;
-        try {
-          fields = JSON.parse(String(form.get("fields") ?? "{}")) as Record<
-            string,
-            unknown
-          >;
-        } catch {
-          throw new Error("مشخصات باید JSON معتبر باشد.");
-        }
+        const fields = readSpecificationFields(form, latestSpecification?.fields);
         command = { type: "submit_specification", fields };
       } else {
         const validUntil = Date.parse(String(form.get("validUntil") ?? ""));
         command = {
           type: "submit_quote",
-          specificationRevision: Number(form.get("specificationRevision")),
+          specificationRevision: combinedQuote ? (commission.lifecycle?.specificationRevision ?? 0) + 1 : commission.lifecycle?.acceptedSpecificationRevision ?? 0,
+          ...(combinedQuote ? { specificationFields: readSpecificationFields(form, latestSpecification?.fields) } : {}),
           artworkAmount: Number(form.get("artworkAmount")),
           depositAmount: Number(form.get("depositAmount")),
           shippingAmount:
@@ -1594,10 +1660,14 @@ function CommissionAgreementPanel({
       setBusy(false);
     }
   };
-  const canSubmitSpec = commission.lifecycle?.phase === "review";
+  const canSubmitSpec = commission.lifecycle?.phase === "review" &&
+    (!latestSpecification || latestSpecification.status === "changes_requested");
+  const combinedQuote = commission.lifecycle?.phase === "quote" &&
+    !commission.lifecycle.acceptedSpecificationRevision;
   const canSubmitQuote =
     ["review", "quote"].includes(commission.lifecycle?.phase ?? "") &&
-    Boolean(commission.lifecycle?.acceptedSpecificationRevision);
+    (combinedQuote || Boolean(commission.lifecycle?.acceptedSpecificationRevision)) &&
+    latestQuote?.status !== "pending" && latestQuote?.status !== "accepted";
   return (
     <section
       className="commission-agreement"
@@ -1611,11 +1681,16 @@ function CommissionAgreementPanel({
         <article className="commission-agreement-card">
           <h4>
             مشخصات نسخه {latestSpecification.revision} ·{" "}
-            {latestSpecification.status}
+            {agreementStatusLabel(latestSpecification.status)}
           </h4>
-          <pre dir="auto">
-            {JSON.stringify(latestSpecification.fields, null, 2)}
-          </pre>
+          <dl className="commission-facts">
+            {Object.entries(latestSpecification.fields).map(([key, value]) => (
+              <div key={key}>
+                <dt>{specificationLabels[key] ?? "سایر جزئیات"}</dt>
+                <dd>{displaySpecificationValue(value)}</dd>
+              </div>
+            ))}
+          </dl>
         </article>
       ) : (
         <p className="commission-empty-detail inline">
@@ -1624,7 +1699,7 @@ function CommissionAgreementPanel({
       )}
       {payload.specifications?.slice(0, -1).map((item) => (
         <p key={`spec-${item.revision}`}>
-          مشخصات نسخه {item.revision} · {item.status}
+          مشخصات نسخه {item.revision} · {agreementStatusLabel(item.status)}
         </p>
       ))}
       {canSubmitSpec ? (
@@ -1632,27 +1707,18 @@ function CommissionAgreementPanel({
           className="commission-agreement-form"
           onSubmit={(event) => void submit(event, "specification")}
         >
-          <label htmlFor="agreement-fields">مشخصات ساخت (JSON)</label>
-          <TextArea
-            id="agreement-fields"
-            name="fields"
-            defaultValue={JSON.stringify(
-              {
-                category: "",
-                concept: commission.concept,
-                dimensions: "",
-                material: commission.material,
-                colors: [],
-                finish: "",
-                intendedUse: commission.intendedUse,
-                quantity: 1,
-                specialRequirements: "",
-                limitations: "",
-              },
-              null,
-              2,
-            )}
-            required
+          <SpecificationFields
+            key={latestSpecification?.revision ?? 0}
+            fields={latestSpecification?.fields ?? {
+              category: payload.brief?.category ?? "",
+              concept: commission.concept,
+              dimensions: payload.brief?.dimensions ?? "",
+              material: commission.material,
+              colors: payload.brief?.colors ?? [],
+              finish: payload.brief?.finish ?? "",
+              intendedUse: commission.intendedUse,
+              quantity: 1,
+            }}
           />
           <Button type="submit" disabled={busy}>
             {busy ? "در حال ثبت…" : "ارسال مشخصات برای مشتری"}
@@ -1662,7 +1728,7 @@ function CommissionAgreementPanel({
       {latestQuote ? (
         <article className="commission-agreement-card">
           <h4>
-            پیشنهاد نسخه {latestQuote.revision} · {latestQuote.status}
+            پیشنهاد نسخه {latestQuote.revision} · {agreementStatusLabel(latestQuote.status)}
           </h4>
           <p>
             مبلغ کل: {toman.format(latestQuote.totalAmount)} ریال · بیعانه:{" "}
@@ -1680,21 +1746,24 @@ function CommissionAgreementPanel({
       )}
       {payload.quotes?.slice(0, -1).map((item) => (
         <p key={`quote-${item.revision}`}>
-          پیشنهاد نسخه {item.revision} · {item.status}
+          پیشنهاد نسخه {item.revision} · {agreementStatusLabel(item.status)}
         </p>
       ))}
+      {latestSpecification?.status === "submitted" && !combinedQuote ? <p className="commission-note">منتظر تأیید یا درخواست اصلاح مشخصات از طرف مشتری هستید.</p> : null}
+      {latestQuote?.status === "pending" ? <p className="commission-note">منتظر پاسخ مشتری به پیشنهاد مالی هستید.</p> : null}
       {canSubmitQuote ? (
         <form
           className="commission-agreement-form"
           onSubmit={(event) => void submit(event, "quote")}
         >
-          <input
-            type="hidden"
-            name="specificationRevision"
-            value={commission.lifecycle?.acceptedSpecificationRevision ?? 0}
-          />
+          {combinedQuote ? (
+            <>
+              <p>مشخصات همراه پیشنهاد مالی برای تأیید مشتری ارسال می‌شود.</p>
+              <SpecificationFields fields={latestSpecification?.fields ?? { category: payload.brief?.category ?? "", concept: commission.concept, dimensions: payload.brief?.dimensions ?? "", material: commission.material, colors: payload.brief?.colors ?? [], finish: payload.brief?.finish ?? "", intendedUse: commission.intendedUse, quantity: 1 }} />
+            </>
+          ) : null}
           <label htmlFor="quote-artwork">قیمت اثر (ریال)</label>
-          <input
+          <TextField
             id="quote-artwork"
             name="artworkAmount"
             type="number"
@@ -1703,7 +1772,7 @@ function CommissionAgreementPanel({
             required
           />
           <label htmlFor="quote-deposit">بیعانه (ریال)</label>
-          <input
+          <TextField
             id="quote-deposit"
             name="depositAmount"
             type="number"
@@ -1714,7 +1783,7 @@ function CommissionAgreementPanel({
           <label htmlFor="quote-shipping">
             هزینه ارسال (ریال؛ خالی برای شرایط توافق‌شده)
           </label>
-          <input
+          <TextField
             id="quote-shipping"
             name="shippingAmount"
             type="number"
@@ -1722,9 +1791,9 @@ function CommissionAgreementPanel({
             step="1"
           />
           <label htmlFor="quote-shipping-terms">شرایط ارسال</label>
-          <input id="quote-shipping-terms" name="shippingTerms" />
+          <TextField id="quote-shipping-terms" name="shippingTerms" />
           <label htmlFor="quote-days">مدت ساخت (روز)</label>
-          <input
+          <TextField
             id="quote-days"
             name="productionDays"
             type="number"
@@ -1733,9 +1802,9 @@ function CommissionAgreementPanel({
             required
           />
           <label htmlFor="quote-window">بازه تحویل</label>
-          <input id="quote-window" name="deliveryWindow" required />
+          <TextField id="quote-window" name="deliveryWindow" required />
           <label htmlFor="quote-expiry">اعتبار تا</label>
-          <input
+          <TextField
             id="quote-expiry"
             name="validUntil"
             type="datetime-local"
@@ -1896,7 +1965,7 @@ function CommissionAssignment({
           <label htmlFor="commission-assignment-reason">
             دلیل تخصیص یا واگذاری مجدد
           </label>
-          <input
+          <TextField
             id="commission-assignment-reason"
             value={reason}
             onChange={(event) => setReason(event.target.value)}
@@ -2252,7 +2321,7 @@ function CommissionPaymentReview({
                 <div className="commission-receipt-actions">
                   <label>
                     مرجع بانکی تکمیل بازپرداخت
-                    <input
+                    <TextField
                       value={refundReference}
                       onChange={(event) =>
                         setRefundReference(event.target.value)
@@ -2275,7 +2344,7 @@ function CommissionPaymentReview({
                   ) : null}
                   <label>
                     دلیل رد (در صورت رد)
-                    <input
+                    <TextField
                       value={refundReason}
                       onChange={(event) => setRefundReason(event.target.value)}
                       disabled={refundPending}
@@ -2345,7 +2414,7 @@ function CommissionPaymentReview({
           </label>
           <label>
             مبلغ به تومان
-            <input
+            <TextField
               type="number"
               min="1"
               step="1"
@@ -2356,7 +2425,7 @@ function CommissionPaymentReview({
           </label>
           <label>
             دلیل
-            <input
+            <TextField
               required
               minLength={5}
               maxLength={500}
@@ -2589,42 +2658,45 @@ function CommissionHistory({
   payload: CommissionPayloadShape;
   open: boolean;
 }) {
-  const currentIndex = commissionStageOrder.indexOf(commission.stage);
+  const lifecycleView = commission.lifecycle ? presentCustomerCommission({ lifecycle: commission.lifecycle }) : null;
+  const currentIndex = lifecycleView ? lifecycleView.index - 1 : commissionStageOrder.indexOf(commission.stage);
+  const stages = lifecycleView ? CUSTOMER_MILESTONES.map((item) => ({ id: item.id, label: item.fa })) : commissionStageOrder.map((stage) => ({ id: stage, label: commissionStageLabels[stage] }));
+  const terminal = commission.lifecycle?.phase === "declined" || commission.lifecycle?.phase === "cancelled" || commission.stage === "declined";
   const audit = [...(payload.audit ?? [])].sort((a, b) => b.at - a.at);
 
   return (
     <div className="commission-history">
       <div className="commission-history-stages">
-        {commissionStageOrder.map((stage, index) => {
+        {stages.map((stage, index) => {
           const status =
-            commission.stage === "declined"
-              ? "done"
+            terminal
+              ? "pending"
               : index < currentIndex
                 ? "done"
                 : index === currentIndex
                   ? "current"
                   : "pending";
           return (
-            <div key={stage} className={`commission-history-stage ${status}`}>
+            <div key={stage.id} className={`commission-history-stage ${status}`}>
               <span className="commission-history-stage-marker">
                 {status === "done" ? <Check /> : index + 1}
               </span>
-              <span>{commissionStageLabels[stage]}</span>
+              <span>{stage.label}</span>
             </div>
           );
         })}
-        {commission.stage === "declined" && (
+        {terminal && (
           <div className="commission-history-stage done declined">
             <span className="commission-history-stage-marker">
               <Check />
             </span>
-            <span>{commissionStageLabels.declined}</span>
+            <span>{commission.lifecycle?.phase === "cancelled" ? "لغو شده" : commissionStageLabels.declined}</span>
           </div>
         )}
       </div>
 
       <p className="commission-note commission-next-action">
-        {nextActionText(commission, open)}
+        {commission.lifecycle ? commissionNextAction({ ...commission, specificationStatus: payload.specifications?.at(-1)?.status, quoteStatus: payload.quotes?.at(-1)?.status }).description : nextActionText(commission, open)}
       </p>
 
       <h4 className="commission-history-heading">
@@ -2851,6 +2923,7 @@ export function CommissionMessages({
   canWrite: boolean;
   onMessage: Parameters<typeof AdminCommissions>[0]["onMessage"];
 }) {
+  const [messageTab, setMessageTab] = useState<"customer" | "internal">("customer");
   const [message, setMessage] = useState("");
   const [privateNote, setPrivateNote] = useState("");
   const [noteError, setNoteError] = useState("");
@@ -2947,10 +3020,22 @@ export function CommissionMessages({
         ),
       ].map((item) => [item.id, item]),
     ).values(),
-  ].sort((a, b) => a.createdAt - b.createdAt);
+  ].sort((a, b) => a.createdAt - b.createdAt).filter((item) =>
+    messageTab === "internal" ? item.internal === true : item.internal !== true,
+  );
 
   return (
     <div className="commission-messages-pane">
+      <Tabs<"customer" | "internal">
+        items={[
+          { id: "customer", label: "گفتگو با مشتری" },
+          { id: "internal", label: "یادداشت‌های داخلی" },
+        ]}
+        value={messageTab}
+        onChange={(next) => setMessageTab(next)}
+        ariaLabel="نوع گفتگو"
+      />
+      <div role="tabpanel" id={`panel-${messageTab}`} aria-labelledby={`tab-${messageTab}`}>
       <ol className="contact-message-thread commission-thread" dir="rtl">
         {thread.length ? (
           thread.map((item) => (
@@ -2964,13 +3049,12 @@ export function CommissionMessages({
         ) : (
           <li>
             <p>
-              هنوز پیامی رد و بدل نشده. تصمیم یا پیام شما برای مشتری در مسیر
-              ساخت ظاهر می‌شود.
+              {messageTab === "internal" ? "هنوز یادداشت داخلی ثبت نشده است." : "هنوز پیامی با مشتری رد و بدل نشده است."}
             </p>
           </li>
         )}
       </ol>
-      {canWrite ? (
+      {messageTab === "internal" && canWrite ? (
         <section className="commission-message" aria-label="یادداشت داخلی">
           <label htmlFor="studio-private-note">
             یادداشت داخلی (برای مشتری ارسال نمی‌شود)
@@ -3022,7 +3106,7 @@ export function CommissionMessages({
           {noteError ? <p role="alert">{noteError}</p> : null}
         </section>
       ) : null}
-      <div className="commission-message">
+      <div className="commission-message" style={messageTab !== "customer" ? { display: "none" } : undefined}>
         <label htmlFor="studio-message">پیام به مشتری</label>
         <AdminMessageComposer
           id="studio-message"
@@ -3062,7 +3146,7 @@ export function CommissionMessages({
                 <audio controls src={previewUrls[index]} />
               ) : null}
               {file.name} · {Math.ceil(file.size / 1024)} KB{" "}
-              <button
+              <Button
                 type="button"
                 disabled={sending}
                 onClick={() => {
@@ -3073,7 +3157,7 @@ export function CommissionMessages({
                 }}
               >
                 حذف
-              </button>
+              </Button>
             </span>
           ))}
           <FileInput
@@ -3088,7 +3172,7 @@ export function CommissionMessages({
               event.currentTarget.value = "";
             }}
           />
-          <button
+          <Button
             type="button"
             disabled={sending || recording || !canWrite}
             onClick={async () => {
@@ -3146,14 +3230,14 @@ export function CommissionMessages({
             }}
           >
             {recording ? "در حال ضبط" : "ضبط پیام صوتی"}
-          </button>
+          </Button>
           {recording ? (
             <>
               <span role="timer">
                 {String(Math.floor(recordingSeconds / 60)).padStart(2, "0")}:
                 {String(recordingSeconds % 60).padStart(2, "0")}
               </span>
-              <button
+              <Button
                 type="button"
                 onClick={() => {
                   mediaRecorder.current?.stop();
@@ -3161,22 +3245,23 @@ export function CommissionMessages({
                 }}
               >
                 پایان ضبط
-              </button>
+              </Button>
             </>
           ) : null}
           {uploadProgress !== null ? (
             <span role="status">
               بارگذاری {uploadProgress}%{" "}
-              <button
+              <Button
                 type="button"
                 onClick={() => abortUpload.current?.abort()}
               >
                 لغو
-              </button>
+              </Button>
             </span>
           ) : null}
           {recordingError ? <p role="alert">{recordingError}</p> : null}
         </div>
+      </div>
       </div>
     </div>
   );
@@ -3340,13 +3425,13 @@ function CommissionDecisionForm({
             onChange={(event) => setWhy(event.target.value)}
           />
           <label htmlFor="price">اثر بر قیمت</label>
-          <input
+          <TextField
             id="price"
             value={price}
             onChange={(event) => setPrice(event.target.value)}
           />
           <label htmlFor="time">اثر بر زمان</label>
-          <input
+          <TextField
             id="time"
             value={time}
             onChange={(event) => setTime(event.target.value)}
