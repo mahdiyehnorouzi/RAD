@@ -6,6 +6,7 @@ import { test } from "node:test";
 import {
   commissionDetailTabs,
   defaultCommissionDetailTab,
+  commissionNextAction,
 } from "./commission-detail-tabs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -168,4 +169,45 @@ test("notification monitoring is a separate tab and does not replace the base ta
     "history",
     "production",
   ]);
+});
+
+const lifecycle = {
+  version: 1 as const, phase: "review" as const, assignedArtistId: "artist-1",
+  specificationRevision: 0, acceptedSpecificationRevision: null,
+  quoteRevision: 0, acceptedQuoteRevision: null, depositStatus: "pending" as const,
+  balanceStatus: "pending" as const, shipmentStatus: "not_ready" as const,
+  blocked: false, reconciliation: [], revision: 1,
+};
+const actionInput = { stage: "feasibility", nextActor: "artist", canWrite: true, lifecycle };
+test("next action uses lifecycle and immutable version statuses", () => {
+  assert.equal(commissionNextAction(actionInput).tab, "agreement");
+  assert.equal(commissionNextAction({ ...actionInput, specificationStatus: "submitted" }).owner, "مشتری");
+  assert.equal(commissionNextAction({ ...actionInput, specificationStatus: "changes_requested" }).tab, "agreement");
+  assert.equal(commissionNextAction({ ...actionInput, canWrite: false }).tab, undefined);
+  assert.equal(commissionNextAction({
+    ...actionInput, lifecycle: { ...lifecycle, phase: "deposit", depositStatus: "under_review" },
+    canReviewFinance: true,
+  }).tab, "payments");
+  assert.equal(commissionNextAction({
+    ...actionInput, lifecycle: { ...lifecycle, phase: "deposit", depositStatus: "under_review" },
+  }).tab, undefined);
+  assert.equal(commissionNextAction({
+    ...actionInput, lifecycle: { ...lifecycle, phase: "making" },
+  }).tab, "production");
+  assert.equal(commissionNextAction({
+    ...actionInput, lifecycle: { ...lifecycle, phase: "making", blocked: true },
+  }).tab, undefined);
+  assert.equal(commissionNextAction({
+    ...actionInput, lifecycle: { ...lifecycle, phase: "cancelled", blocked: true },
+  }).owner, "—");
+});
+test("admin custom-order forms do not render feature-local native controls or raw specification JSON", () => {
+  const files = ["admin-commissions.tsx", "commission-production-panel.tsx", "commission-notification-panel.tsx"];
+  for (const file of files) {
+    const source = readFileSync(join(root, "components", file), "utf8");
+    assert.doesNotMatch(source, /<(input|textarea|button|select)\b/, file);
+  }
+  const source = readFileSync(join(root, "components/admin-commissions.tsx"), "utf8");
+  assert.doesNotMatch(source, /مشخصات ساخت \(JSON\)|JSON\.stringify\(latestSpecification\.fields/);
+  assert.match(source, /<SpecificationFields/);
 });
