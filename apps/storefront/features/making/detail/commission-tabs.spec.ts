@@ -27,7 +27,7 @@ test("the detail request effect does not depend on the selected tab", () => {
     source.indexOf("/* commission-fetch */"),
     source.indexOf("/* commission-fetch-end */"),
   );
-  assert.match(effect, /\[demo, id, user\]/);
+  assert.match(effect, /\[demo, id, userId\]/);
   assert.equal(effect.includes("setTab"), false);
   assert.equal(effect.includes("tab"), false);
 });
