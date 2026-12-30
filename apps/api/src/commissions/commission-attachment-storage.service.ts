@@ -88,6 +88,9 @@ export class CommissionAttachmentStorageService {
       Bucket: this.bucket,
       Key: key,
       Expires: 300,
+      // A multipart file part's MIME is not the POST policy form field.
+      // Return the exact signed field so both browser clients include it.
+      Fields: { "Content-Type": mimeType },
       Conditions: [
         ["content-length-range", 1, COMMISSION_MEDIA_TYPES[kind][mimeType]!],
         ["eq", "$Content-Type", mimeType],
