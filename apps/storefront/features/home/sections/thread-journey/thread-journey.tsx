@@ -21,9 +21,10 @@ const JourneyCustom = dynamic(() =>
 
 /**
  * The home page strung on one red thread, drawn as the page scrolls: from the
- * hero's torn edge through the paths, behind the `works`, on to write رَد,
- * through the `closing` certificate and into the footer's thread. The hero,
- * works and closing join the line by their own anchors.
+ * hero's torn edge through ready works, custom order, the letter, the
+ * workshop, the second ready-works path, collaboration, the certificate
+ * and into the footer's thread. The hero, works and closing join the line
+ * by their own anchors.
  */
 export function ThreadJourney({
   hero,
@@ -48,14 +49,23 @@ export function ThreadJourney({
   return (
     <div ref={ref} className={styles.threadHome}>
       {hero}
-      <section className={styles.journey} aria-label={journeyCopy[locale].aria}>
-        {workshopSlot}
-        <JourneyReady />
-        <JourneyCustom />
-      </section>
       {works}
-      <CollaborationBand />
+      <section
+        className={`${styles.journey} ${styles.journeyAfterWorks}`}
+        aria-label={journeyCopy[locale].aria}
+      >
+        <div id="home-custom-order">
+          <JourneyCustom />
+        </div>
+      </section>
       <JourneyAbout />
+      <section className={`${styles.journey} ${styles.journeyWorkshopBand}`}>
+        {workshopSlot}
+      </section>
+      <section className={`${styles.journey} ${styles.journeyReadyBand}`}>
+        <JourneyReady />
+      </section>
+      <CollaborationBand />
       {closing}
       <RedThread ref={svgRef} geometry={geometry} />
     </div>

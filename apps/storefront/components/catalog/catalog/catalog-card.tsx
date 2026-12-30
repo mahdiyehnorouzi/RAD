@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { Product } from "@rad/types";
 import { FavoriteButton } from "@/components/commerce";
+import { useCategories } from "../categories-provider";
 import { useLocale } from "@/components/i18n";
 import { useOpenProductTransition } from "@/features/product-detail";
 import {
@@ -11,6 +12,7 @@ import {
   ProductCardArtwork,
   ProductCardBadge,
   productCardCopy,
+  productCategoryLine,
   type ProductBadgeTone,
 } from "@/components/product/listing";
 import { useProductStatus } from "@/hooks/use-product-status";
@@ -31,8 +33,10 @@ export function CatalogCard({
   priority?: boolean;
 }) {
   const { locale, href, number } = useLocale();
+  const { labelOf } = useCategories();
   const c = productCardCopy[locale];
   const copy = productCopy(product, locale);
+  const categoryLine = productCategoryLine(product, labelOf, locale);
   const { status, label, inBag, reserved, purchasable } =
     useProductStatus(product);
 
@@ -97,6 +101,9 @@ export function CatalogCard({
           <Link href={productHref}>{copy.name}</Link>
         </h3>
         <div className="plp-card-meta">
+          {categoryLine ? (
+            <p className="plp-card-category">{categoryLine}</p>
+          ) : null}
           <p className="plp-card-maker">
             {c.by} {maker}
           </p>

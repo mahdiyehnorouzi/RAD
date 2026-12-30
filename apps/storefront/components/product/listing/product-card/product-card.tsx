@@ -3,15 +3,16 @@
 import Link from "next/link";
 import { useState } from "react";
 import type { Product } from "@rad/types";
+import { useCategories } from "@/components/catalog/categories-provider";
 import { useLocale } from "@/components/i18n";
 import { useProductStatus } from "@/hooks/use-product-status";
 import { hasStudioPhotos } from "@/lib/catalog/photo-works";
 import { productCopy } from "@/lib/catalog/products";
 import { productFullPriceParts } from "@/lib/money";
 import {
-  formatArtworkNumber,
   formatRadDigits,
   productCardCopy,
+  productCategoryLine,
 } from "../const";
 import type {
   ProductBadgeTone,
@@ -39,6 +40,7 @@ export function ProductCard({
   forceCategoryArtwork?: boolean;
 }) {
   const { locale, href, number } = useLocale();
+  const { labelOf } = useCategories();
   const c = productCardCopy[locale];
   const copy = productCopy(product, locale);
   const { status, label, inBag, reserved, purchasable } =
@@ -46,7 +48,7 @@ export function ProductCard({
   const [activeSlide, setActiveSlide] = useState(0);
 
   const productHref = href(`/products/${product.slug}`);
-  const artworkNumber = formatArtworkNumber(product, number, locale);
+  const categoryLine = productCategoryLine(product, labelOf, locale);
   const digits = Number(product.artworkNumber?.replace(/\D/g, "") || 0);
   const markDigits = digits ? formatRadDigits(digits, number, locale) : "";
   const price = productFullPriceParts(product, locale);
@@ -105,11 +107,7 @@ export function ProductCard({
       <p className="rad-card-maker">
         {c.by} <b>{maker}</b>
       </p>
-      {artworkNumber ? (
-        <span className="rad-card-no" dir="ltr">
-          {artworkNumber}
-        </span>
-      ) : null}
+      {categoryLine ? <p className="rad-card-meta">{categoryLine}</p> : null}
       <p className="rad-card-price">
         <b>{price.amount}</b>
         {price.unit ? <span>{price.unit}</span> : null}

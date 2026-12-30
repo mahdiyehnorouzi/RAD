@@ -32,6 +32,7 @@ export function HomeHero() {
             </span>
           </span>
         </h1>
+        <p className={styles.heroDescription}>{t("heroDescription")}</p>
       </div>
       <HeroCards />
       <div className={styles.heroActions}>

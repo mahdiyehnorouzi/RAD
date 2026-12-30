@@ -4,7 +4,7 @@
   --oxide: #8a4938;
   --pinbar-face: color-mix(in srgb, var(--paper) 88%, var(--canvas));
   position: fixed;
-  top: var(--header-height, 104px);
+  top: calc(var(--header-height, 104px) + var(--journey-bar-height, 0px));
   right: 0;
   left: 0;
   z-index: 45;
