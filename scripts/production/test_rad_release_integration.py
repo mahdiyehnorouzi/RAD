@@ -93,6 +93,7 @@ COMMISSION_FINANCIAL_LEDGER_MIGRATION = (
 )
 COMMISSION_PRODUCTION_MIGRATION = "1795000000000-AddCommissionProduction.ts"
 COMMISSION_NOTIFICATION_MIGRATION = "1795100000000-AddCommissionNotificationOutbox.ts"
+ADMIN_LOGIN_PHONE_MIGRATION = "1795200000000-AddAdminLoginPhone.ts"
 CLI_DATA_SOURCE = API_DIR / "src" / "database" / "cli-data-source.ts"
 
 DOCKER = shutil.which("docker")
@@ -418,8 +419,9 @@ class RealPostgresMigrationTests(unittest.TestCase):
         self.assertIn(COMMISSION_FINANCIAL_LEDGER_MIGRATION, names)
         self.assertIn(COMMISSION_PRODUCTION_MIGRATION, names)
         self.assertIn(COMMISSION_NOTIFICATION_MIGRATION, names)
+        self.assertIn(ADMIN_LOGIN_PHONE_MIGRATION, names)
         self.assertEqual(
-            names[-10:],
+            names[-11:],
             [
                 ORDER_GIFT_DELIVERY_MIGRATION,
                 BACKFILL_CONTACT_PHONE_MIGRATION,
@@ -431,6 +433,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 COMMISSION_FINANCIAL_LEDGER_MIGRATION,
                 COMMISSION_PRODUCTION_MIGRATION,
                 COMMISSION_NOTIFICATION_MIGRATION,
+                ADMIN_LOGIN_PHONE_MIGRATION,
             ],
         )
         return self.manifest_for(*files)
@@ -822,8 +825,31 @@ class RealPostgresMigrationTests(unittest.TestCase):
         )
         self.assertEqual(self.commission_rows(), commissions_before)
 
-        # Revert the notification outbox first. It is the newest additive
-        # migration and this isolated database has no notification rows, so
+        # Revert the independent admin phone schema first; the existing
+        # storefront contacts and order history must stay byte-for-byte unchanged.
+        def admin_phone_columns():
+            return broker.run(
+                broker.PSQL, self.database_url, "-tAc",
+                "SELECT column_name FROM information_schema.columns "
+                "WHERE table_name = 'User' AND column_name IN "
+                "('adminPhone', 'adminPhoneVersion') ORDER BY column_name;",
+            ).stdout.splitlines()
+        self.assertEqual(admin_phone_columns(), ["adminPhone", "adminPhoneVersion"])
+        broker.run(
+            NPM, "run", "migration:revert",
+            env={**broker.SAFE_ENV, "PATH": os.environ.get("PATH", ""),
+                 "DATABASE_URL": self.database_url, "RAD_ALLOW_REMOTE_DB_WRITE": "127.0.0.1"},
+            cwd=self.api_dir, timeout=1800)
+        self.assertEqual(admin_phone_columns(), [])
+        self.assertEqual(self.user_rows(), before)
+        self.assertEqual(self.order_rows(), orders_before)
+        shown_after_admin_phone_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
+        self.assertEqual(
+            [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_admin_phone_revert)],
+            [ADMIN_LOGIN_PHONE_MIGRATION],
+        )
+
+        # Revert the notification outbox next. This isolated database has no notification rows, so
         # the empty table can roll back. Production tables stay.
         broker.run(
             NPM, "run", "migration:revert",
@@ -835,7 +861,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after_notification_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_notification_revert)],
-            [COMMISSION_NOTIFICATION_MIGRATION],
+            [COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # Revert production next. It is additive and refuses to drop recorded
@@ -858,7 +884,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after_production_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_production_revert)],
-            [COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # Revert the financial ledger next. It is additive and refuses to drop
@@ -874,7 +900,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after_ledger_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_ledger_revert)],
-            [COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # Revert private commission attachment metadata next. This is additive;
@@ -888,7 +914,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after_attachment_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_attachment_revert)],
-            [COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # Revert the Phase 2 artist allocation schema next. The isolated
@@ -902,7 +928,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
         shown_after_artist_revert = broker.migration_show(NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_artist_revert)],
-            [ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # 4a. Reverting the commission lifecycle migration drops only the
@@ -966,7 +992,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_lifecycle_revert)],
-            [COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # 4b. Reverting categories drops only the Category table and
@@ -988,7 +1014,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_categories_revert)],
-            [CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # 4c. Reverting Notice.messageId (now the newest remaining
@@ -1006,7 +1032,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_notice_revert)],
-            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # 4d. Reverting the contact-phone backfill changes nothing for
@@ -1024,7 +1050,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_backfill_revert)],
-            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         def gift_delivery_columns():
@@ -1058,7 +1084,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
             NPM, self.api_dir, self.database_url, "127.0.0.1")
         self.assertEqual(
             [entry["name"] for entry in broker.reconcile_migrations(manifest, shown_after_gift_revert)],
-            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION],
+            [ORDER_GIFT_DELIVERY_MIGRATION, BACKFILL_CONTACT_PHONE_MIGRATION, ADD_NOTICE_MESSAGE_ID_MIGRATION, CATEGORIES_MIGRATION, COMMISSION_LIFECYCLE_MIGRATION, ARTIST_ASSIGNMENT_MIGRATION, COMMISSION_ATTACHMENTS_MIGRATION, COMMISSION_FINANCIAL_LEDGER_MIGRATION, COMMISSION_PRODUCTION_MIGRATION, COMMISSION_NOTIFICATION_MIGRATION, ADMIN_LOGIN_PHONE_MIGRATION],
         )
 
         # 5. Reverting order shipping drops only those
@@ -1096,6 +1122,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 COMMISSION_FINANCIAL_LEDGER_MIGRATION,
                 COMMISSION_PRODUCTION_MIGRATION,
                 COMMISSION_NOTIFICATION_MIGRATION,
+                ADMIN_LOGIN_PHONE_MIGRATION,
             ],
         )
 
@@ -1133,6 +1160,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 COMMISSION_FINANCIAL_LEDGER_MIGRATION,
                 COMMISSION_PRODUCTION_MIGRATION,
                 COMMISSION_NOTIFICATION_MIGRATION,
+                ADMIN_LOGIN_PHONE_MIGRATION,
             ],
         )
 
@@ -1167,6 +1195,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 COMMISSION_FINANCIAL_LEDGER_MIGRATION,
                 COMMISSION_PRODUCTION_MIGRATION,
                 COMMISSION_NOTIFICATION_MIGRATION,
+                ADMIN_LOGIN_PHONE_MIGRATION,
             ],
         )
 
@@ -1204,6 +1233,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 COMMISSION_FINANCIAL_LEDGER_MIGRATION,
                 COMMISSION_PRODUCTION_MIGRATION,
                 COMMISSION_NOTIFICATION_MIGRATION,
+                ADMIN_LOGIN_PHONE_MIGRATION,
             ],
         )
 
@@ -1242,6 +1272,7 @@ class RealPostgresMigrationTests(unittest.TestCase):
                 COMMISSION_FINANCIAL_LEDGER_MIGRATION,
                 COMMISSION_PRODUCTION_MIGRATION,
                 COMMISSION_NOTIFICATION_MIGRATION,
+                ADMIN_LOGIN_PHONE_MIGRATION,
             ],
         )
 
