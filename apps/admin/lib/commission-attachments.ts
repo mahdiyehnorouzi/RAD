@@ -37,6 +37,9 @@ export async function uploadCommissionConversationFile(
     Object.entries(signed.fields).forEach(([name, value]) =>
       data.append(name, value),
     );
+    // Older API deployments signed the MIME constraint without returning
+    // its form field. Keep the rollout compatible without duplicating it.
+    if (!data.has("Content-Type")) data.append("Content-Type", file.type);
     data.append("file", file);
     xhr.open("POST", signed.url);
     xhr.upload.onprogress = (event) => {

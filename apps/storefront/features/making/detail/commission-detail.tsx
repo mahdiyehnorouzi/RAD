@@ -166,10 +166,11 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     return () => window.removeEventListener("hashchange", apply);
   }, []);
 
+  const userId = user?.id ?? "";
   /* commission-fetch */
   useEffect(() => {
-    const requestKey = commissionDetailFetchKey(id, user?.id ?? "");
-    if (demo || !user || !requestKey) return;
+    const requestKey = commissionDetailFetchKey(id, userId);
+    if (demo || !requestKey) return;
     let cancelled = false;
     setDetailError(null);
     fetchCommission(id)
@@ -192,7 +193,7 @@ export function CustomerMakingDetail({ id }: { id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [demo, id, user]);
+  }, [demo, id, userId]);
   /* commission-fetch-end */
 
   useEffect(() => {

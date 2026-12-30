@@ -4628,3 +4628,57 @@ th {
   min-width: 0;
   box-sizing: border-box;
 }
+
+/* Commission workflow guidance and structured agreement form. */
+.commission-next-step {
+  display: grid;
+  gap: 0.5rem;
+  padding: 1rem;
+  margin-block: 0.75rem;
+  border: 1px solid var(--rad-color-border);
+  border-radius: var(--rad-radius-control);
+  background: var(--rad-color-surface);
+}
+.commission-next-step h4,
+.commission-next-step p {
+  margin: 0;
+}
+.commission-next-step small {
+  color: var(--rad-color-text-muted);
+}
+.commission-next-step .rad-button {
+  justify-self: start;
+  max-width: 100%;
+}
+.commission-spec-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+.commission-spec-fields label {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+  align-content: start;
+}
+.commission-spec-fields .rad-text-area {
+  min-height: 5rem;
+}
+.commission-spec-fields .rad-text-field,
+.commission-spec-fields .rad-text-area {
+  width: 100%;
+  min-width: 0;
+}
+.commission-agreement-card dd {
+  overflow-wrap: anywhere;
+}
+.commission-messages-pane [role="tabpanel"] {
+  display: grid;
+  min-width: 0;
+  gap: 0.75rem;
+}
+@media (max-width: 600px) {
+  .commission-spec-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

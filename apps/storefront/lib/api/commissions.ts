@@ -324,6 +324,9 @@ export async function uploadCommissionAttachment(
     const form = new FormData();
     for (const [name, value] of Object.entries(signed.fields))
       form.append(name, value);
+    // Older API deployments signed the MIME constraint without returning
+    // its form field. Keep the rollout compatible without duplicating it.
+    if (!form.has("Content-Type")) form.append("Content-Type", file.type);
     form.append("file", file);
     request.open("POST", signed.url);
     request.upload.onprogress = (event) => {

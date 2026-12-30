@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { workshopRoute } from "./making-route";
+import { workshopRoute, commissionPollingRoute } from "./making-route";
 
 describe("workshopRoute", () => {
   test("matches workshop paths only", () => {
@@ -11,4 +11,24 @@ describe("workshopRoute", () => {
     assert.equal(workshopRoute("/making/RAD-M-1"), false);
     assert.equal(workshopRoute("/studio/start"), false);
   });
+});
+
+test("commission polling is restricted to commission list/detail and workshop", () => {
+  for (const path of [
+    "/making",
+    "/making/RAD-M-1",
+    "/account/making",
+    "/en/workshop/RAD-M-1",
+    "/fa/account/making",
+  ])
+    assert.equal(commissionPollingRoute(path), true, path);
+  for (const path of [
+    "/account",
+    "/orders/123",
+    "/favorites",
+    "/studio/start",
+    "/account/making-other",
+    "/products",
+  ])
+    assert.equal(commissionPollingRoute(path), false, path);
 });

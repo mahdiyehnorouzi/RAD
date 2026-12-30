@@ -26,6 +26,15 @@ export function CommissionNegotiationPanel({
   const currentSpec = commission.specifications?.at(-1);
   const currentQuote = commission.quotes?.at(-1);
   const fa = locale === "fa";
+  const formatQuoteAmount = (rial: number) =>
+    fa
+      ? `${(rial / 10).toLocaleString("fa-IR", { maximumFractionDigits: 1 })} تومان`
+      : `${rial.toLocaleString("en")} IRR`;
+  const combinedPendingQuote =
+    currentSpec?.status === "submitted" &&
+    currentQuote?.status === "pending" &&
+    currentQuote.specificationRevision === currentSpec.revision &&
+    currentQuote.validUntil > Date.now();
 
   async function send(command: CommissionNegotiationCommand) {
     if (busy) return;
@@ -167,7 +176,9 @@ export function CommissionNegotiationPanel({
             : "No specification has been submitted yet."}
         </p>
       )}
-      {!artist && currentSpec?.status === "submitted" ? (
+      {!artist &&
+      currentSpec?.status === "submitted" &&
+      !combinedPendingQuote ? (
         <form
           className="negotiation-actions"
           onSubmit={(event) =>
@@ -231,39 +242,27 @@ export function CommissionNegotiationPanel({
           <dl>
             <div>
               <dt>{fa ? "قیمت اثر" : "Artwork"}</dt>
-              <dd>
-                {currentQuote.artworkAmount.toLocaleString(locale)}{" "}
-                {fa ? "ریال" : "IRR"}
-              </dd>
+              <dd>{formatQuoteAmount(currentQuote.artworkAmount)}</dd>
             </div>
             <div>
               <dt>{fa ? "ارسال" : "Shipping"}</dt>
               <dd>
                 {currentQuote.shippingAmount === null
                   ? currentQuote.shippingTerms
-                  : `${currentQuote.shippingAmount.toLocaleString(locale)} ${fa ? "ریال" : "IRR"}`}
+                  : formatQuoteAmount(currentQuote.shippingAmount)}
               </dd>
             </div>
             <div>
               <dt>{fa ? "مبلغ کل" : "Total"}</dt>
-              <dd>
-                {currentQuote.totalAmount.toLocaleString(locale)}{" "}
-                {fa ? "ریال" : "IRR"}
-              </dd>
+              <dd>{formatQuoteAmount(currentQuote.totalAmount)}</dd>
             </div>
             <div>
               <dt>{fa ? "بیعانه" : "Deposit"}</dt>
-              <dd>
-                {currentQuote.depositAmount.toLocaleString(locale)}{" "}
-                {fa ? "ریال" : "IRR"}
-              </dd>
+              <dd>{formatQuoteAmount(currentQuote.depositAmount)}</dd>
             </div>
             <div>
               <dt>{fa ? "مانده مبلغ" : "Remaining balance"}</dt>
-              <dd>
-                {currentQuote.balanceAmount.toLocaleString(locale)}{" "}
-                {fa ? "ریال" : "IRR"}
-              </dd>
+              <dd>{formatQuoteAmount(currentQuote.balanceAmount)}</dd>
             </div>
             <div>
               <dt>{fa ? "مدت ساخت" : "Production time"}</dt>
@@ -296,6 +295,13 @@ export function CommissionNegotiationPanel({
             void decide(event, "decide_quote", currentQuote.revision)
           }
         >
+          {combinedPendingQuote ? (
+            <p>
+              {fa
+                ? "با پذیرش توافق، مشخصات ساخت و پیشنهاد مالی با هم تأیید می‌شوند و امکان پرداخت پیش‌پرداخت فعال می‌شود."
+                : "Accepting this agreement approves both the specification and quote and enables deposit payment."}
+            </p>
+          ) : null}
           <label>
             {fa
               ? "برای درخواست تغییر قیمت یا زمان، دلیل را بنویسید"
@@ -371,7 +377,7 @@ export function CommissionNegotiationPanel({
           {commission.quotes.map((quote) => (
             <p key={quote.revision}>
               {fa ? "نسخه" : "Version"} {quote.revision} · {quote.status} ·{" "}
-              {quote.totalAmount.toLocaleString(locale)} {fa ? "ریال" : "IRR"}
+              {formatQuoteAmount(quote.totalAmount)}
             </p>
           ))}
         </details>

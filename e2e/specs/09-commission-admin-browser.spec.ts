@@ -819,6 +819,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       commissionId!,
       "commission.message.customer",
     );
+    await manager.page.getByRole("tab", { name: "یادداشت‌های داخلی" }).click();
+    await expect(
+      manager.page.getByText("پیام مدیر از مرورگر آزمایشی"),
+    ).toHaveCount(0);
     await manager.page.locator("#studio-private-note").fill(privateNote);
     await manager.page
       .getByRole("button", { name: "ثبت یادداشت داخلی" })
@@ -828,6 +832,10 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     ).toBeVisible();
     await manager.page.reload({ waitUntil: "domcontentloaded" });
     await manager.page.getByRole("tab", { name: "پیام‌ها" }).click();
+    await expect(
+      manager.page.getByText(privateNote, { exact: true }),
+    ).toHaveCount(0);
+    await manager.page.getByRole("tab", { name: "یادداشت‌های داخلی" }).click();
     await expect(
       manager.page.getByText(privateNote, { exact: true }),
     ).toHaveCount(1);
@@ -2676,6 +2684,127 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       manager.context.close(),
       other.context.close(),
     ]);
+  });
+  test("admin approves a request and sends a payable quote without a separate specification revision", async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    const customer = await openAs(browser, "customer", 390);
+    const manager = await openAs(browser, "manager");
+    const { apiUrl, adminUrl, storefrontUrl } = manager.state;
+    const order = await createOrderByApi(
+      customer.context,
+      apiUrl,
+      "آزمون درخواست قیمت از ادمین",
+    );
+    try {
+      let revision = order.lifecycle.revision;
+      if (!order.lifecycle.assignedArtistId) {
+        const assignment = await manager.context.request.post(
+          `${apiUrl}/admin/commissions/${order.id}/commands`,
+          {
+            data: {
+              operationId: randomUUID(),
+              expectedRevision: revision,
+              type: "assign",
+              data: {
+                artistId: "e2e-assigned-artist",
+                reason: { fa: "آزمایش", en: "Test assignment" },
+              },
+            },
+          },
+        );
+        expect(assignment.status(), await assignment.text()).toBe(201);
+        const row = await manager.context.request.get(
+          `${apiUrl}/admin/commissions/${order.id}`,
+        );
+        revision = (await row.json()).lifecycle.revision;
+      }
+      const started = await manager.context.request.post(
+        `${apiUrl}/admin/commissions/${order.id}/commands`,
+        {
+          data: {
+            operationId: randomUUID(),
+            expectedRevision: revision,
+            type: "start_review",
+          },
+        },
+      );
+      expect(started.status(), await started.text()).toBe(201);
+      await openAdminCommission(manager.page, adminUrl, order.id);
+      await manager.page
+        .getByRole("tab", { name: "تصمیم", exact: true })
+        .click();
+      await manager.page
+        .getByRole("button", { name: "ثبت تصمیم و اطلاع به مشتری" })
+        .click();
+      await manager.page
+        .getByRole("button", { name: "تأیید طرح", exact: true })
+        .click();
+      await expect(
+        manager.page.getByRole("button", {
+          name: "ثبت و ارسال پیشنهاد مالی",
+          exact: true,
+        }),
+      ).toBeVisible();
+      await manager.page
+        .getByRole("button", { name: "ثبت و ارسال پیشنهاد مالی", exact: true })
+        .click();
+      await manager.page.locator("#quote-artwork").fill("7000000");
+      await manager.page.locator("#quote-deposit").fill("3500000");
+      await manager.page.locator("#quote-shipping").fill("0");
+      await manager.page.locator("#quote-days").fill("30");
+      await manager.page.locator("#quote-window").fill("چهار هفته");
+      await manager.page
+        .getByRole("button", { name: "ارسال پیشنهاد مالی به مشتری" })
+        .click();
+      await expect(
+        manager.page.getByText("پیشنهاد مالی برای مشتری ارسال شد.", {
+          exact: false,
+        }),
+      ).toBeVisible();
+      const offered = await customer.context.request.get(
+        `${apiUrl}/commissions/${order.id}`,
+      );
+      const body = await offered.json();
+      expect(body.quotes.at(-1)).toMatchObject({
+        artworkAmount: 70000000,
+        depositAmount: 35000000,
+        status: "pending",
+      });
+      expect(body.lifecycle.acceptedSpecificationRevision).toBeNull();
+
+      await customer.page.goto(`${storefrontUrl}/making/${order.id}?lang=fa`, {
+        waitUntil: "domcontentloaded",
+      });
+      await openCustomerTab(customer.page, "agreement");
+      await expect(
+        customer.page.getByText("۷٬۰۰۰٬۰۰۰ تومان", { exact: true }).first(),
+      ).toBeVisible();
+      await customer.page.getByRole("button", { name: "پذیرش توافق" }).click();
+      await expect
+        .poll(async () => {
+          const response = await customer.context.request.get(
+            `${apiUrl}/commissions/${order.id}`,
+          );
+          return (await response.json()).lifecycle.phase;
+        })
+        .toBe("deposit");
+      await expect(
+        customer.page
+          .getByRole("button", { name: "پرداخت پیش‌پرداخت", exact: true })
+          .first(),
+      ).toBeVisible();
+      const payment = await customer.context.request.get(
+        `${apiUrl}/commissions/${order.id}/payments`,
+      );
+      expect((await payment.json()).financial.requiredDepositToman).toBe(
+        3500000,
+      );
+    } finally {
+      await manager.context.close();
+      await customer.context.close();
+    }
   });
 });
 
