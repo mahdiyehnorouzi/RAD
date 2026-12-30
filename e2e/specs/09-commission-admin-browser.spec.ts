@@ -16,7 +16,7 @@ import {
   acceptCommissionTerms,
   skipOptionalCommissionChoices,
 } from "../support/flows";
-import { gotoReady } from "../support/goto-ready";
+import { gotoReady, reloadReady } from "../support/goto-ready";
 import {
   expectNoNotification,
   expectNotification,
@@ -2340,7 +2340,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
     await expect(
       finance.page.getByText("رسید با ثبت دلیل رد شد."),
     ).toBeVisible();
-    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await reloadReady(customer.page);
     await expect(panel).toBeVisible({ timeout: 30_000 });
     await expect(
       panel.getByText("مبلغ رسید تسویه با مانده سفارش نمی‌خواند."),
@@ -2383,7 +2383,7 @@ test.describe("@commission targeted Storefront and Admin browser QA", () => {
       },
     );
     expect(replay.status()).toBeGreaterThanOrEqual(400);
-    await customer.page.reload({ waitUntil: "domcontentloaded" });
+    await reloadReady(customer.page);
     // DOMContentLoaded precedes hydration and the authenticated order fetch.
     // Wait for the actual payment panel; still require its verified UI state.
     await expect(panel).toBeVisible({ timeout: 30_000 });

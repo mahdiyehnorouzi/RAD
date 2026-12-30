@@ -43,8 +43,19 @@ test("verify_error (gateway unreachable at verify time) is safe to retry and nev
   // The buyer actually pays, but the verify call right after is simulated
   // as unreachable.
   await setGatewayOutcome(orderId, "verify_error");
+  const verification = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      new URL(response.url()).pathname ===
+        `/backend/orders/${orderId}/payment/verify`,
+  );
   await mockGatewayPay(page);
   await waitForUrl(page, new RegExp(`/checkout/${orderId}(\\?.*)?$`));
+
+  // The callback document arrives before hydration starts verification.
+  // Wait for that specific response before asserting persisted state.
+  const verified = await verification;
+  expect(verified.ok(), await verified.text()).toBe(true);
 
   await expect
     .poll(async () => {
