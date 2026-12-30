@@ -78,7 +78,15 @@ export function CommissionProductionPanel({
       {view ? (
         <>
           <p>
-            {({ other: "هنوز وارد مرحله ساخت نشده", active: "در حال ساخت", paused: "متوقف", delayed: "با تأخیر" } as Record<string, string>)[view.operationalStatus] ?? view.operationalStatus} · بازنگری {view.revision}
+            {(
+              {
+                other: "هنوز وارد مرحله ساخت نشده",
+                active: "در حال ساخت",
+                paused: "متوقف",
+                delayed: "با تأخیر",
+              } as Record<string, string>
+            )[view.operationalStatus] ?? view.operationalStatus}{" "}
+            · بازنگری {view.revision}
             {view.blocking ? " · متوقف" : ""}
           </p>
           <ol>
