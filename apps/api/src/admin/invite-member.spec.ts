@@ -5,7 +5,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import { ConfigService } from "@nestjs/config";
-import { ConflictException, NotFoundException } from "@nestjs/common";
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import EmbeddedPostgres from "embedded-postgres";
 import type { DataSource } from "typeorm";
 import { createAppDataSource } from "../database/data-source";
@@ -14,6 +19,8 @@ import {
   Commission,
   Favorite,
   Notice,
+  OtpCode,
+  OtpRequestLog,
   Order,
   PasswordResetToken,
   PaymentIntent,
@@ -29,6 +36,7 @@ import {
 } from "../database/entities";
 import { AdminService } from "./admin.service";
 import { AuthService } from "../auth/auth.service";
+import { OtpService } from "../auth/otp.service";
 import { InventoryService } from "../inventory/inventory.service";
 import { NoticesService } from "../notices/notices.service";
 import { MailService } from "../mail/mail.service";
@@ -371,5 +379,156 @@ describe("resending an invite", () => {
       .getRepository(User)
       .findOneOrFail({ where: { email: "active@rad.test" } });
     await assert.rejects(() => admin.resendInvite(user.id), ConflictException);
+  });
+});
+
+describe("staff login phone management", () => {
+  const phone = "09120001122";
+  const guest = { user: null, guestId: "member-otp-test" };
+  async function staff(email = "member@rad.test", role = "editor") {
+    const repo = dataSource.getRepository(User);
+    return repo.save(
+      repo.create({
+        name: "Staff member",
+        email,
+        role: "admin",
+        adminRole: role,
+        status: "active",
+        passwordHash: "fixture-password-hash",
+      }),
+    );
+  }
+
+  test("one mobile can independently sign into customer and existing staff accounts", async () => {
+    const repo = dataSource.getRepository(User);
+    const customer = await repo.save(
+      repo.create({
+        name: "Customer",
+        email: null,
+        phone,
+        verifiedPhone: phone,
+        role: "customer",
+        status: "active",
+        passwordHash: "customer-fixture-hash",
+      }),
+    );
+    const member = await staff("owner@rad.test", "owner");
+    await assert.rejects(
+      () => auth.ensureAdminOtpPhoneEligible(phone),
+      UnauthorizedException,
+    );
+    const updated = await admin.updateMember(
+      member.id,
+      { adminPhone: "۰۹۱۲۰۰۰۱۱۲۲" },
+      "owner",
+    );
+    assert.equal(updated.adminPhone, phone);
+    const binding = await auth.ensureAdminOtpPhoneEligible(phone);
+    assert.equal(binding.staffId, member.id);
+
+    const sent: string[] = [];
+    const otp = new OtpService(
+      dataSource.getRepository(OtpCode),
+      dataSource.getRepository(OtpRequestLog),
+      {
+        sendOtp: async (_phone: string, code: string) => {
+          sent.push(code);
+        },
+        usesOtpLogDelivery: () => false,
+      } as never,
+      dataSource,
+    );
+    await otp.requestCode(phone);
+    await otp.requestAdminCode(phone, binding.staffId, binding.version);
+    assert.equal(sent.length, 2);
+    await otp.verifyCode(phone, sent[0]);
+    const customerSession = await auth.signInWithPhone(phone, guest);
+    assert.equal(customerSession.user.id, customer.id);
+    assert.equal(customerSession.user.adminRole, null);
+    await otp.verifyCode(
+      phone,
+      sent[1],
+      "admin",
+      `${binding.staffId}:${binding.version}`,
+    );
+    const staffSession = await auth.signInWithPhoneForAdmin(binding, guest);
+    assert.equal(staffSession.user.id, member.id);
+    assert.equal(staffSession.user.adminRole, "owner");
+    const persisted = await repo.findOneOrFail({ where: { id: customer.id } });
+    assert.equal(persisted.phone, phone);
+    assert.equal(persisted.verifiedPhone, phone);
+    const persistedStaff = await repo.findOneOrFail({
+      where: { id: member.id },
+    });
+    assert.equal(persistedStaff.phone, null);
+    assert.equal(persistedStaff.verifiedPhone, null);
+  });
+
+  test("a changed or removed binding invalidates the old staff OTP and is unique among staff", async () => {
+    const first = await staff();
+    const other = await staff("other@rad.test");
+    await admin.updateMember(first.id, { adminPhone: phone }, "owner");
+    const binding = await auth.ensureAdminOtpPhoneEligible(phone);
+    await assert.rejects(
+      () => admin.updateMember(other.id, { adminPhone: phone }, "owner"),
+      ConflictException,
+    );
+    await admin.updateMember(first.id, { adminPhone: "09120002233" }, "owner");
+    await assert.rejects(
+      () => auth.signInWithPhoneForAdmin(binding, guest),
+      UnauthorizedException,
+    );
+    await admin.updateMember(first.id, { adminPhone: null }, "owner");
+    await assert.rejects(
+      () => auth.ensureAdminOtpPhoneEligible("09120002233"),
+      UnauthorizedException,
+    );
+    await admin.updateMember(other.id, { adminPhone: phone }, "owner");
+    await assert.rejects(
+      () => auth.signInWithPhoneForAdmin(binding, guest),
+      UnauthorizedException,
+    );
+  });
+
+  test("managers cannot alter login credentials, grant owner or revoke access; owner cannot be revoked", async () => {
+    const owner = await staff("owner@rad.test", "owner");
+    const member = await staff();
+    await assert.rejects(
+      () => admin.updateMember(owner.id, { name: "Changed" }, "manager"),
+      ForbiddenException,
+    );
+    await assert.rejects(
+      () => admin.updateMember(member.id, { adminPhone: phone }, "manager"),
+      ForbiddenException,
+    );
+    await assert.rejects(
+      () => admin.updateMember(member.id, { role: "owner" }, "owner"),
+      ForbiddenException,
+    );
+    await assert.rejects(
+      () => admin.revokeMember(member.id, "manager"),
+      ForbiddenException,
+    );
+    await assert.rejects(
+      () => admin.revokeMember(owner.id, "owner"),
+      ForbiddenException,
+    );
+    await admin.updateMember(
+      member.id,
+      { name: "Edited", adminPhone: phone },
+      "owner",
+    );
+    await admin.revokeMember(member.id, "owner");
+    const kept = await dataSource
+      .getRepository(User)
+      .findOneOrFail({ where: { id: member.id } });
+    assert.equal(kept.name, "Edited");
+    assert.equal(kept.adminRole, null);
+    assert.equal(kept.role, "customer");
+    assert.equal(kept.adminPhone, null);
+    await assert.rejects(
+      () => auth.ensureAdminOtpPhoneEligible(phone),
+      UnauthorizedException,
+    );
   });
 });
