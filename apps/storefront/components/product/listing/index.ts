@@ -1,4 +1,9 @@
-export { formatArtworkNumber, formatRadDigits, productCardCopy } from "./const";
+export {
+  formatArtworkNumber,
+  formatRadDigits,
+  productCardCopy,
+  productCategoryLine,
+} from "./const";
 export { LinkPending } from "./link-pending";
 export {
   ProductCard,

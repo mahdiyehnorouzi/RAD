@@ -2,6 +2,7 @@
   position: sticky;
   top: 0;
   z-index: 50;
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -27,8 +28,14 @@
   backdrop-filter: blur(18px);
 }
 
+html[data-journey-bar="visible"] .header {
+  border-bottom-color: transparent;
+}
+
 /* The bare mark, no frame: 52px on wide screens, 48px on phones. */
 .logo {
+  position: relative;
+  z-index: 2;
   display: block;
   flex: none;
   width: 52px;
@@ -64,6 +71,8 @@
 }
 
 .header-actions {
+  position: relative;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: 0;

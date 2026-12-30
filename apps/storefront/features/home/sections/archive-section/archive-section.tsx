@@ -28,6 +28,7 @@ export function ArchiveSection({
 
   return (
     <section
+      id="home-ready-works"
       ref={setSectionRef}
       className={`section ${styles.archiveSection} ${styles.homeReveal}${inView ? ` ${styles.visible}` : ""}`}
     >
@@ -63,7 +64,7 @@ export function ArchiveSection({
           {products.map((product, index) => (
             <ProductCard
               product={product}
-              variant={index === 0 ? "featured" : "standard"}
+              variant={index === 0 ? "featured" : "compact"}
               key={product.slug}
             />
           ))}

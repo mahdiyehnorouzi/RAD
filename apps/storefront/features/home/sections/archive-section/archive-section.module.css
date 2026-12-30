@@ -44,8 +44,14 @@
   --archive-gutter: var(--page);
   position: relative;
   overflow: visible;
-  padding-top: clamp(2.5rem, 6vw, 4rem);
-  background: color-mix(in srgb, var(--sand) 24%, var(--canvas));
+  margin-top: 0;
+  padding-top: 0;
+  background: var(--home-ready-works-bg);
+}
+
+/* Beat the shared .section padding-block so this band starts at the tear. */
+.archiveSection:global(.section) {
+  padding-top: 0;
 }
 
 /*
@@ -187,7 +193,7 @@
 
 @media (--desktop) {
   .archiveSection:global(.section) {
-    padding-block: clamp(3.25rem, 5.5vw, 5rem);
+    padding-block: 0 clamp(2.25rem, 4vw, 3.5rem);
   }
 }
 
@@ -197,17 +203,29 @@
   }
 }
 
+.homeProducts :global(.rad-card--compact) :global(.rad-card-stage) {
+  aspect-ratio: 4 / 3;
+}
+
+.homeProducts :global(.rad-card-body) {
+  padding: 0.8rem 0.85rem 0.85rem;
+}
+
 @media (--phone) {
   .archiveSection:global(.section) {
-    padding-block: 2rem;
+    padding-block: 0 1.5rem;
     padding-inline: 1rem;
   }
   .homeProducts {
     grid-template-columns: minmax(0, 1fr);
-    gap: 1.75rem;
+    gap: 1rem;
   }
   .homeProducts > :global(.rad-card--featured) {
     grid-column: auto;
+  }
+  .homeProducts :global(.rad-card--featured) :global(.rad-card-stage),
+  .homeProducts :global(.rad-card--compact) :global(.rad-card-stage) {
+    aspect-ratio: 4 / 3;
   }
 }
 
