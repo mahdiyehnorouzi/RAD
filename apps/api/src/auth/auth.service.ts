@@ -9,7 +9,7 @@ import { JwtService } from "@nestjs/jwt";
 import { InjectRepository } from "@nestjs/typeorm";
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { hash, compare } from "bcryptjs";
-import { MoreThan, Repository } from "typeorm";
+import { IsNull, MoreThan, Not, Repository } from "typeorm";
 import {
   CartItem,
   Commission,
@@ -179,20 +179,12 @@ export class AuthService {
    * verified an admin-scoped OTP (`OtpService` with `admin` audience).
    */
   async findAdminStaffByPhone(phone: string) {
-    return this.users
-      .createQueryBuilder("user")
-      .where(`"user"."adminRole" IS NOT NULL`)
-      .andWhere(
-        `("user"."verifiedPhone" = :phone OR "user"."phone" = :phone)`,
-        { phone },
-      )
-      .getOne();
+    return this.users.findOne({
+      where: { adminPhone: phone, adminRole: Not(IsNull()) },
+    });
   }
 
-  /**
-   * Refuse admin OTP SMS when the number is not on an active staff account,
-   * so Melipayamak is not wasted and the UI error appears before the code step.
-   */
+  /** Only the separately managed staff login destination can receive admin OTPs. */
   async ensureAdminOtpPhoneEligible(rawPhone: string) {
     const phone = normalizeIranianMobile(rawPhone);
     if (!phone) {
@@ -214,41 +206,33 @@ export class AuthService {
         code: "account_inactive",
       });
     }
-    return phone;
+    return {
+      phone,
+      staffId: staff.id,
+      version: staff.adminPhoneVersion,
+    };
   }
 
-  async signInWithPhoneForAdmin(phone: string, actor: Actor) {
-    const staff = await this.findAdminStaffByPhone(phone);
+  async signInWithPhoneForAdmin(
+    binding: { phone: string; staffId: string; version: number },
+    actor: Actor,
+  ) {
+    const staff = await this.users.findOne({
+      where: {
+        id: binding.staffId,
+        adminPhone: binding.phone,
+        adminPhoneVersion: binding.version,
+        adminRole: Not(IsNull()),
+        status: "active",
+      },
+    });
     if (!staff?.adminRole) {
       throw new UnauthorizedException({
         message: "این شماره به حساب مدیریتی فعال متصل نیست.",
         code: "admin_phone_unauthorized",
       });
     }
-    if (staff.status === "invited") {
-      throw new UnauthorizedException({
-        message: "این حساب هنوز فعال نشده است.",
-        code: "account_inactive",
-      });
-    }
-    if (staff.status !== "active") {
-      throw new UnauthorizedException({
-        message: "این حساب فعال نیست.",
-        code: "account_inactive",
-      });
-    }
-    if (!staff.verifiedPhone) {
-      try {
-        await this.users.update(
-          { id: staff.id },
-          { verifiedPhone: phone, phone: staff.phone ?? phone },
-        );
-        staff.verifiedPhone = phone;
-        if (!staff.phone) staff.phone = phone;
-      } catch (error) {
-        if (!isUniqueViolation(error)) throw error;
-      }
-    }
+    // Admin OTP never writes storefront phone/verifiedPhone or creates users.
     return this.openSession(toAuthUser(staff), actor);
   }
 
