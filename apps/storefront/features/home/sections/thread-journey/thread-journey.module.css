@@ -36,7 +36,7 @@
   --journey-edge: clamp(0.75rem, 3vw, 1.5rem);
   --tear: 10px;
   --tear-top: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 24' preserveAspectRatio='none'%3E%3Cpath d='M0 24V11l22 2 19-4 27 3 16-5 31 4 18-2 24 5 29-6 17 3 26-2 21 4 33-5 14 2 28-3 23 5 19-4 31 3 16-2 27 4 22-5 18 3 35-3 21 4 15-5 29 3 24-2 19 4 32-4 17 3 26-5 20 4 30-2 18 3 25-4 21 5 28-4 16 2 33-3 19 4 23-5 27 3 17-2 31 4 20-3 24 3 18-4 29 5 22-4 26 2 15-3 30 4 21-2 19 3V24Z'/%3E%3C/svg%3E");
-  --tear-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 24' preserveAspectRatio='none'%3E%3Cpath transform='matrix(-1 0 0 -1 1200 24)' d='M0 24V11l22 2 19-4 27 3 16-5 31 4 18-2 24 5 29-6 17 3 26-2 21 4 33-5 14 2 28-3 23 5 19-4 31 3 16-2 27 4 22-5 18 3 35-3 21 4 15-5 29 3 24-2 19 4 32-4 17 3 26-5 20 4 30-2 18 3 25-4 21 5 28-4 16 2 33-3 19 4 23-5 27 3 17-2 31 4 20-3 24 3 18-4 29 5 22-4 26 2 15-3 30 4 21-2 19 3V24Z'/%3E%3C/svg%3E");
+  /* --tear-bottom: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 24' preserveAspectRatio='none'%3E%3Cpath transform='matrix(-1 0 0 -1 1200 24)' d='M0 24V11l22 2 19-4 27 3 16-5 31 4 18-2 24 5 29-6 17 3 26-2 21 4 33-5 14 2 28-3 23 5 19-4 31 3 16-2 27 4 22-5 18 3 35-3 21 4 15-5 29 3 24-2 19 4 32-4 17 3 26-5 20 4 30-2 18 3 25-4 21 5 28-4 16 2 33-3 19 4 23-5 27 3 17-2 31 4 20-3 24 3 18-4 29 5 22-4 26 2 15-3 30 4 21-2 19 3V24Z'/%3E%3C/svg%3E"); */
   --tear-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 1200' preserveAspectRatio='none'%3E%3Cpath d='M24 0H11l2 22 -4 19 3 27 -5 16 4 31 -2 18 5 24 -6 29 3 17 -2 26 4 21 -5 33 2 14 -3 28 5 23 -4 19 3 31 -2 16 4 27 -5 22 3 18 -3 35 4 21 -5 15 3 29 -2 24 4 19 -4 32 3 17 -5 26 4 20 -2 30 3 18 -4 25 5 21 -4 28 2 16 -3 33 4 19 -5 23 3 27 -2 17 4 31 -3 20 3 24 -4 18 5 29 -4 22 2 26 -3 15 4 30 -2 21 3 19H24Z'/%3E%3C/svg%3E");
   --tear-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 1200' preserveAspectRatio='none'%3E%3Cpath transform='matrix(-1 0 0 1 24 0)' d='M24 0H11l2 22 -4 19 3 27 -5 16 4 31 -2 18 5 24 -6 29 3 17 -2 26 4 21 -5 33 2 14 -3 28 5 23 -4 19 3 31 -2 16 4 27 -5 22 3 18 -3 35 4 21 -5 15 3 29 -2 24 4 19 -4 32 3 17 -5 26 4 20 -2 30 3 18 -4 25 5 21 -4 28 2 16 -3 33 4 19 -5 23 3 27 -2 17 4 31 -3 20 3 24 -4 18 5 29 -4 22 2 26 -3 15 4 30 -2 21 3 19H24Z'/%3E%3C/svg%3E");
 
@@ -57,11 +57,21 @@
    opens onto the page rather than a hard cut. */
 .journeyAfterWorks {
   margin-top: 0;
-  padding-top: clamp(0.75rem, 2.4vw, 1.5rem);
+  padding-top: 0;
+}
+
+/* Desktop tears sit on the section edge and need to meet the neighbour.
+   Clip would hide that overlap and leave a straight cut. */
+@media (min-width: 1024px) {
+  .journeyAfterWorks,
+  .journeyWorkshopBand {
+    z-index: 2;
+    overflow: visible;
+  }
 }
 
 .journeyReadyBand {
-  padding-block: clamp(0.75rem, 2.4vw, 1.5rem);
+  padding-block: 0;
 }
 
 .journey::before {

@@ -1,7 +1,6 @@
-import Link from "next/link";
 import Image from "next/image";
-import { ArrowLeft, ArrowRight } from "lucide-react";
 import type { LivePiece } from "@/components/now/type";
+import { ButtonLink } from "@/components/ui/button-link";
 import { getTranslations } from "@/lib/i18n-server";
 import { journeyCopy, journeyMedia } from "./const";
 import { JourneySpark } from "./journey-spark";
@@ -35,10 +34,9 @@ export async function JourneyWorkshop({
 }: {
   piece?: Pick<LivePiece, "code" | "image"> | null;
 }) {
-  const { locale, t, href } = await getTranslations();
+  const { locale, t } = await getTranslations();
   const copy = journeyCopy[locale];
-  const Arrow = locale === "fa" ? ArrowLeft : ArrowRight;
-  const linkHref = piece?.code ? href(`/now/${piece.code}`) : href("/now");
+  const linkHref = piece?.code ? `/now/${piece.code}` : "/now";
 
   return (
     <article
@@ -67,10 +65,9 @@ export async function JourneyWorkshop({
       <div className={styles.journeyWorkshopSheet}>
         <h2 id="journey-workshop-title">{t("todayWorkshop")}</h2>
         <p>{copy.workshopLine}</p>
-        <Link href={linkHref} className={styles.journeyWorkshopLink}>
+        <ButtonLink href={linkHref} className={styles.journeyWorkshopLink}>
           {copy.workshopLink}
-          <Arrow aria-hidden="true" />
-        </Link>
+        </ButtonLink>
       </div>
       <JourneySpark className={styles.journeyWorkshopSpark} />
       {/* The thread just passes through here on its way to Ready Works - no decorative dot. */}

@@ -21,7 +21,6 @@
   }
 }
 
-
 .journeyReadyPhoto {
   position: absolute;
   inset: 0;
@@ -29,6 +28,7 @@
   border-radius: 12px;
   background: color-mix(in srgb, var(--sand) 40%, var(--canvas));
   box-shadow: 0 10px 22px -12px rgb(52 36 20 / 0.45);
+  margin-top: 10px;
 }
 
 /* Desktop-only: full-bleed photographic band, not a rounded card - no

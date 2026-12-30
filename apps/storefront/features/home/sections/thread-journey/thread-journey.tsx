@@ -59,7 +59,9 @@ export function ThreadJourney({
         </div>
       </section>
       <JourneyAbout />
-      <section className={styles.journey}>{workshopSlot}</section>
+      <section className={`${styles.journey} ${styles.journeyWorkshopBand}`}>
+        {workshopSlot}
+      </section>
       <section className={`${styles.journey} ${styles.journeyReadyBand}`}>
         <JourneyReady />
       </section>
