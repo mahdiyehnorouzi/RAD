@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLocale } from "@/components/i18n";
-import { useJourneyNav } from "./hooks/use-journey-nav";
+import { useJourneyNav } from "./hooks";
 import styles from "./journey-nav.module.css";
 
 export function JourneyNav({ placement }: { placement: "header" | "bar" }) {

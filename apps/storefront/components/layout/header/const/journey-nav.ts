@@ -1,4 +1,4 @@
-export type JourneyNavLinks = "both" | "ready" | "custom" | "none";
+type JourneyNavLinks = "both" | "ready" | "custom" | "none";
 
 export const HOME_INTRO_IDS = [
   "home-hero",
