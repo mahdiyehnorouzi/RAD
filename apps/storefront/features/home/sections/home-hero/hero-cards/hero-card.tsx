@@ -15,10 +15,10 @@ const HERO_PHOTO_SIZE: Record<string, { width: number; height: number }> = {
   "/home/hero/work-03-brass-incense-holder.webp": { width: 720, height: 900 },
   "/home/hero/work-04-ceramic-mug.webp": { width: 608, height: 976 },
   "/home/hero/work-05-ceramic-teapot.webp": { width: 644, height: 992 },
-  "/home/hero/work-06-mushroom-lamp.webp": { width: 869, height: 1086 },
-  "/home/hero/work-07-blue-bowl.webp": { width: 869, height: 1086 },
-  "/home/hero/work-08-olive-vessel.webp": { width: 819, height: 1024 },
-  "/home/hero/work-09-contour-jar.webp": { width: 819, height: 1024 },
+  "/home/hero/work-10-ivory-loop-vessel.webp": { width: 768, height: 1024 },
+  "/home/hero/work-11-terracotta-mirror.webp": { width: 768, height: 1024 },
+  "/home/hero/work-12-olive-candlestick.webp": { width: 768, height: 1024 },
+  "/home/hero/work-13-geometric-textile.webp": { width: 768, height: 1024 },
 };
 
 export function HeroCard({

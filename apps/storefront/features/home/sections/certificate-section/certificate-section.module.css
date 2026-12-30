@@ -80,8 +80,8 @@
   inset-inline-start: clamp(1.25rem, 5vw, var(--page));
   z-index: 2;
   isolation: isolate;
-  width: min(24.5rem, calc(100% - 4.75rem));
-  padding: 1.7rem 1.4rem 1.45rem;
+  width: min(19.25rem, calc(100% - 5.5rem));
+  padding: 1.15rem 1.05rem 1.05rem;
 }
 
 .certificatePaper {
@@ -175,6 +175,46 @@ html[dir="rtl"] .certificateEyebrow svg {
   animation: certificate-rise 800ms cubic-bezier(0.22, 1, 0.36, 1) 320ms both;
 }
 
+@media (--tablet) {
+  .certificate {
+    --card-drop: clamp(2.4rem, 8dvh, 4.25rem);
+    min-height: max(22rem, calc(62svh - var(--header-height, 60px)));
+  }
+
+  .certificateEdition {
+    top: clamp(1.25rem, 4%, 2.5rem);
+    inset-inline-end: 14%;
+  }
+
+  .certificateEditionNumber {
+    font-size: clamp(3.2rem, 18vw, 5.4rem);
+  }
+
+  .certificateCard {
+    width: min(17.75rem, calc(100% - 3.75rem));
+    padding: 0.95rem 0.9rem 0.9rem;
+  }
+
+  .certificateEyebrow {
+    margin-bottom: 0.65rem;
+  }
+
+  .certificateCard h2 {
+    margin-bottom: 0.7rem;
+    font-size: clamp(1.2rem, 5.2vw, 1.55rem);
+  }
+
+  .certificateCard ul {
+    gap: 0.4rem;
+    padding-top: 0.7rem;
+  }
+
+  .certificateCard li {
+    font-size: 0.86rem;
+    line-height: 1.45;
+  }
+}
+
 @media (--desktop) {
   .certificate {
     --card-drop: clamp(4.5rem, 12dvh, 8rem);
@@ -187,9 +227,9 @@ html[dir="rtl"] .certificateEyebrow svg {
 
   /* Between the vase and the stamp, over the plain wall */
   .certificateCard {
-    inset-inline-start: 34%;
-    width: min(28rem, 32vw);
-    padding: 2.1rem 1.9rem 1.8rem;
+    inset-inline-start: 32%;
+    width: min(34rem, 40vw);
+    padding: 2.35rem 2.15rem 2rem;
   }
 
   .certificateEyebrow {

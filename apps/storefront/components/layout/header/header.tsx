@@ -5,6 +5,7 @@ import { usePublicPathname } from "@/hooks/use-public-pathname";
 import { useEffect, useRef, useState } from "react";
 import { useCart } from "@/features/cart";
 import { useLocale } from "@/components/i18n";
+import { JourneyNav } from "./journey-nav";
 import { useHeaderMotion } from "./hooks";
 import {
   Bell,
@@ -118,139 +119,149 @@ export function Header() {
   );
 
   return (
-    <header
-      ref={headerRef}
-      className={`header${compact ? " is-compact" : ""}${open ? " menu-is-open" : ""}`}
-    >
-      <Link
-        href={href("/")}
-        className="logo"
-        aria-label={t("home")}
-        onClick={() => {
-          closeMenu();
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }}
+    <>
+      <header
+        ref={headerRef}
+        className={`header${compact ? " is-compact" : ""}${open ? " menu-is-open" : ""}`}
       >
-        <Image src="/rad-mark.webp" alt="" width={224} height={224} priority />
-      </Link>
-      {open && (
-        <div
-          className="header-backdrop"
-          aria-hidden="true"
-          onClick={dismissMenu}
-        />
-      )}
-      <nav
-        ref={navRef}
-        id="rad-primary-navigation"
-        className={open ? "nav open" : "nav"}
-        aria-label={t("navAria")}
-      >
-        <div className="mobile-nav-links">
-          <Link href={href("/account")} onClick={closeMenu}>
-            <span className="mobile-nav-lead">
-              <UserRound aria-hidden="true" />
-              {t("profile")}
-            </span>
-            <Chevron className="mobile-nav-chevron" aria-hidden="true" />
-          </Link>
-          <Link href={href("/orders")} onClick={closeMenu}>
-            <span className="mobile-nav-lead">
-              <ShoppingBag aria-hidden="true" />
-              {t("orders")}
-            </span>
-            <Chevron className="mobile-nav-chevron" aria-hidden="true" />
-          </Link>
-          <Link href={href("/favorites")} onClick={closeMenu}>
-            <span className="mobile-nav-lead">
-              <Heart aria-hidden="true" />
-              {t("favoritesTitle")}
-            </span>
-            <Chevron className="mobile-nav-chevron" aria-hidden="true" />
-          </Link>
-          {user && (
-            <Link href={href("/account/notifications")} onClick={closeMenu}>
+        <JourneyNav placement="header" />
+        <Link
+          href={href("/")}
+          className="logo"
+          aria-label={t("home")}
+          onClick={() => {
+            closeMenu();
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        >
+          <Image
+            src="/rad-mark.webp"
+            alt=""
+            width={224}
+            height={224}
+            priority
+          />
+        </Link>
+        {open && (
+          <div
+            className="header-backdrop"
+            aria-hidden="true"
+            onClick={dismissMenu}
+          />
+        )}
+        <nav
+          ref={navRef}
+          id="rad-primary-navigation"
+          className={open ? "nav open" : "nav"}
+          aria-label={t("navAria")}
+        >
+          <div className="mobile-nav-links">
+            <Link href={href("/account")} onClick={closeMenu}>
               <span className="mobile-nav-lead">
-                <Bell aria-hidden="true" />
-                {t("notifications")}
-                {unread > 0 && (
-                  <span className="menu-unread">
-                    {unread > 99 ? "99+" : number(unread)}
-                  </span>
-                )}
+                <UserRound aria-hidden="true" />
+                {t("profile")}
               </span>
               <Chevron className="mobile-nav-chevron" aria-hidden="true" />
             </Link>
-          )}
-          <Link href={href("/help")} onClick={closeMenu}>
-            <span className="mobile-nav-lead">
-              <CircleHelp aria-hidden="true" />
-              {t("menuHelp")}
-            </span>
-            <Chevron className="mobile-nav-chevron" aria-hidden="true" />
-          </Link>
-        </div>
-        <div className="mobile-language">{language("language-switch")}</div>
-      </nav>
-      <div className="header-actions">
-        {language("language-switch desktop-language")}
-        <Link
-          href={href("/account")}
-          className="utility-button header-account"
-          aria-label={t("profile")}
-          aria-current={active("/account")}
-          onClick={closeMenu}
-        >
-          <UserRound aria-hidden="true" />
-        </Link>
-        <Link
-          href={href("/favorites")}
-          className="utility-button header-favorites"
-          aria-label={t("favoritesTitle")}
-          onClick={closeMenu}
-        >
-          <Heart aria-hidden="true" />
-        </Link>
-        {user && (
+            <Link href={href("/orders")} onClick={closeMenu}>
+              <span className="mobile-nav-lead">
+                <ShoppingBag aria-hidden="true" />
+                {t("orders")}
+              </span>
+              <Chevron className="mobile-nav-chevron" aria-hidden="true" />
+            </Link>
+            <Link href={href("/favorites")} onClick={closeMenu}>
+              <span className="mobile-nav-lead">
+                <Heart aria-hidden="true" />
+                {t("favoritesTitle")}
+              </span>
+              <Chevron className="mobile-nav-chevron" aria-hidden="true" />
+            </Link>
+            {user && (
+              <Link href={href("/account/notifications")} onClick={closeMenu}>
+                <span className="mobile-nav-lead">
+                  <Bell aria-hidden="true" />
+                  {t("notifications")}
+                  {unread > 0 && (
+                    <span className="menu-unread">
+                      {unread > 99 ? "99+" : number(unread)}
+                    </span>
+                  )}
+                </span>
+                <Chevron className="mobile-nav-chevron" aria-hidden="true" />
+              </Link>
+            )}
+            <Link href={href("/help")} onClick={closeMenu}>
+              <span className="mobile-nav-lead">
+                <CircleHelp aria-hidden="true" />
+                {t("menuHelp")}
+              </span>
+              <Chevron className="mobile-nav-chevron" aria-hidden="true" />
+            </Link>
+          </div>
+          <div className="mobile-language">{language("language-switch")}</div>
+        </nav>
+        <div className="header-actions">
+          {language("language-switch desktop-language")}
           <Link
-            href={href("/account/notifications")}
-            className="utility-button header-notifications"
-            aria-label={t("notifications")}
+            href={href("/account")}
+            className="utility-button header-account"
+            aria-label={t("profile")}
+            aria-current={active("/account")}
             onClick={closeMenu}
           >
-            <Bell aria-hidden="true" />
-            {unread > 0 && <i>{unread > 99 ? "99+" : number(unread)}</i>}
+            <UserRound aria-hidden="true" />
           </Link>
-        )}
-        <Link
-          href={href("/cart")}
-          className="utility-button cart-button"
-          aria-label={t("bagAria")}
-          onClick={closeMenu}
-        >
-          <ShoppingBag aria-hidden="true" />
-          <i>{number(count)}</i>
-        </Link>
-        <button
-          ref={menuRef}
-          type="button"
-          className="menu"
-          onClick={() => {
-            if (open) dismissMenu();
-            else {
-              setOpen(true);
-              window.dispatchEvent(
-                new CustomEvent("rad:header-overlay", { detail: "menu" }),
-              );
-            }
-          }}
-          aria-controls="rad-primary-navigation"
-          aria-expanded={open}
-          aria-label={open ? t("closeMenu") : t("openMenu")}
-        >
-          {open ? <X aria-hidden="true" /> : <MenuIcon aria-hidden="true" />}
-        </button>
-      </div>
-    </header>
+          <Link
+            href={href("/favorites")}
+            className="utility-button header-favorites"
+            aria-label={t("favoritesTitle")}
+            onClick={closeMenu}
+          >
+            <Heart aria-hidden="true" />
+          </Link>
+          {user && (
+            <Link
+              href={href("/account/notifications")}
+              className="utility-button header-notifications"
+              aria-label={t("notifications")}
+              onClick={closeMenu}
+            >
+              <Bell aria-hidden="true" />
+              {unread > 0 && <i>{unread > 99 ? "99+" : number(unread)}</i>}
+            </Link>
+          )}
+          <Link
+            href={href("/cart")}
+            className="utility-button cart-button"
+            aria-label={t("bagAria")}
+            onClick={closeMenu}
+          >
+            <ShoppingBag aria-hidden="true" />
+            <i>{number(count)}</i>
+          </Link>
+          <button
+            ref={menuRef}
+            type="button"
+            className="menu"
+            onClick={() => {
+              if (open) dismissMenu();
+              else {
+                setOpen(true);
+                window.dispatchEvent(
+                  new CustomEvent("rad:header-overlay", { detail: "menu" }),
+                );
+              }
+            }}
+            aria-controls="rad-primary-navigation"
+            aria-expanded={open}
+            aria-label={open ? t("closeMenu") : t("openMenu")}
+          >
+            {open ? <X aria-hidden="true" /> : <MenuIcon aria-hidden="true" />}
+          </button>
+        </div>
+      </header>
+      <JourneyNav placement="bar" />
+    </>
   );
 }

@@ -7,7 +7,7 @@ export function CatalogIntro() {
   return (
     <div className="plp-banner-intro">
       <h1 className="plp-title">
-        {locale === "fa" ? "آثار یگانه" : "One-of-a-kind works"}
+        {locale === "fa" ? "آثار آماده" : "Ready works"}
       </h1>
       <p className="plp-lede">
         {locale === "fa"
