@@ -716,7 +716,9 @@ export class AdminService {
         ) {
           throw new ForbiddenException("دسترسی مالک قابل تغییر نیست.");
         }
-        const patch: Partial<User> = {};
+        const patch: Partial<
+          Pick<User, "name" | "adminRole" | "adminPhone" | "adminPhoneVersion">
+        > = {};
         if (input.name !== undefined) {
           const name = typeof input.name === "string" ? input.name.trim() : "";
           if (!name) throw new BadRequestException("نام را وارد کنید.");
